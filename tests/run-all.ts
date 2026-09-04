@@ -14,6 +14,7 @@ import { runExecutiveDigestTests } from './executive-digest.test';
 import { runPolicyAsCodeTests } from './policy-as-code.test';
 import { runBillingStripeTests } from './billing-stripe.test';
 import { runCloudWatchTests } from './cloudwatch.test';
+import { runCloudWasteTests } from './cloud-waste-cleaner.test';
 
 async function main() {
   const startTime = Date.now();
@@ -38,6 +39,7 @@ async function main() {
     await runPolicyAsCodeTests();
     await runBillingStripeTests();
     await runCloudWatchTests();
+    await runCloudWasteTests();
 
     const elapsed = Date.now() - startTime;
     console.log('\n=============================================================');
@@ -58,6 +60,7 @@ async function main() {
     console.log('   • Custom FinOps Policy as Code Engine (OPA Rego): 100% Validated');
     console.log('   • Multi-Tenant Customer Billing & Stripe Metering Gateway: 100% Validated');
     console.log('   • AWS CloudWatch Telemetry & Alarm Sentinel: 100% Validated');
+    console.log('   • Cloud Waste Garbage Collector & Safe-Cleaner: 100% Validated');
     console.log('=============================================================\n');
     process.exit(0);
   } catch (error: any) {
