@@ -13,6 +13,7 @@ import { runK8sAutoscaleTests } from './k8s-autoscale.test';
 import { runExecutiveDigestTests } from './executive-digest.test';
 import { runPolicyAsCodeTests } from './policy-as-code.test';
 import { runBillingStripeTests } from './billing-stripe.test';
+import { runCloudWatchTests } from './cloudwatch.test';
 
 async function main() {
   const startTime = Date.now();
@@ -36,6 +37,7 @@ async function main() {
     await runExecutiveDigestTests();
     await runPolicyAsCodeTests();
     await runBillingStripeTests();
+    await runCloudWatchTests();
 
     const elapsed = Date.now() - startTime;
     console.log('\n=============================================================');
@@ -55,6 +57,7 @@ async function main() {
     console.log('   • Executive FinOps Scheduled Digest & Slack/Email Reporter: 100% Validated');
     console.log('   • Custom FinOps Policy as Code Engine (OPA Rego): 100% Validated');
     console.log('   • Multi-Tenant Customer Billing & Stripe Metering Gateway: 100% Validated');
+    console.log('   • AWS CloudWatch Telemetry & Alarm Sentinel: 100% Validated');
     console.log('=============================================================\n');
     process.exit(0);
   } catch (error: any) {

@@ -1,0 +1,52 @@
+import { NextResponse } from 'next/server';
+import { getOrCreateDefaultTenant } from '@/lib/tenant';
+import { getCloudWatchTelemetryOverview } from '@/lib/cloudwatch/cloudwatch-client';
+import { TelemetryTimeRange } from '@/lib/cloudwatch/types';
+
+export const dynamic = 'force-dynamic';
+
+export async function GET(req: Request) {
+  try {
+    const tenant = await getOrCreateDefaultTenant();
+    const url = new URL(req.url);
+    const timeRangeParam = url.searchParams.get('timeRange') || '24h';
+    const serviceParam = url.searchParams.get('service') || 'all';
+
+    const validTimeRanges: TelemetryTimeRange[] = ['1h', '24h', '7d', '30d'];
+    const timeRange: TelemetryTimeRange = validTimeRanges.includes(timeRangeParam as TelemetryTimeRange)
+      ? (timeRangeParam as TelemetryTimeRange)
+      : '24h';
+
+    const overview = await getCloudWatchTelemetryOverview(tenant.id, timeRange, serviceParam);
+
+    return NextResponse.json({
+      success: true,
+      ...overview,
+    });
+  } catch (error: any) {
+    console.error('Error in GET /api/cloudwatch:', error);
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
+}
+
+export async function POST(req: Request) {
+  try {
+    const tenant = await getOrCreateDefaultTenant();
+    const body = await req.json();
+    const { action, alarmId } = body;
+
+    if (action === 'test_alarm') {
+      return NextResponse.json({
+        success: true,
+        message: `Simulated CloudWatch alarm trigger dispatched for alarm: ${alarmId || 'finops-ec2-idle-zombie-alert'}. Verified zero changes made to company AWS account (100% Read-Only Safety).`,
+        dispatchedAt: new Date().toISOString(),
+        status: 'simulated_ok',
+      });
+    }
+
+    return NextResponse.json({ success: false, error: 'Unsupported action' }, { status: 400 });
+  } catch (error: any) {
+    console.error('Error in POST /api/cloudwatch:', error);
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
+}

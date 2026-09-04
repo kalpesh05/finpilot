@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@aws-sdk/client-budgets": "^3.654.0",
+    "@aws-sdk/client-cloudwatch": "^3.967.0",
     "@aws-sdk/client-compute-optimizer": "^3.654.0",
     "@aws-sdk/client-cost-explorer": "^3.654.0",
     "@aws-sdk/client-ec2": "^3.929.0",

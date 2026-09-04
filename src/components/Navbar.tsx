@@ -26,7 +26,8 @@ import {
   Bell,
   Sliders,
   Mail,
-  CreditCard
+  CreditCard,
+  LineChart
 } from 'lucide-react';
 import AccountSwitcher from './AccountSwitcher';
 
@@ -92,6 +93,7 @@ export default function Navbar({
     { href: '/cicd', label: 'CI/CD Hub', icon: Cpu },
     { href: '/iac', label: 'IaC Guard', icon: FileCode },
     { href: '/governance', label: 'Guardrails', icon: ShieldCheck },
+    { href: '/cloudwatch', label: 'CloudWatch', icon: LineChart },
     { href: '/resilience', label: 'Resilience', icon: Activity },
     { href: '/alerts', label: 'Alerts Hub', icon: Bell },
     { href: '/digest', label: 'Exec Digest', icon: Mail },
