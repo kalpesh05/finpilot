@@ -138,7 +138,16 @@ export default function Navbar({
           </nav>
 
           {/* Right Controls */}
-          <div className="flex items-center space-x-3 shrink-0">
+          <div className="flex items-center space-x-2.5 shrink-0">
+            {/* SaaS Tour & Pricing Link */}
+            <Link
+              href="/landing"
+              className="hidden xl:inline-flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-blue-500/10 text-blue-300 border border-blue-500/20 hover:bg-blue-500/20 transition-all"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+              <span>SaaS Tour & Pricing</span>
+            </Link>
+
             {/* Demo Mode Switch */}
             <button
               onClick={handleToggleDemo}

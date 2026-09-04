@@ -6,6 +6,7 @@ import { runKubernetesTests } from './kubernetes-engine.test';
 import { runCopilotTests } from './copilot-engine.test';
 import { runMultiCloudTests } from './multicloud-providers.test';
 import { runIacGuardTests } from './iac-guard.test';
+import { runLandingMatrixTests } from './landing-matrix.test';
 
 async function main() {
   const startTime = Date.now();
@@ -22,6 +23,7 @@ async function main() {
     await runCopilotTests();
     await runMultiCloudTests();
     await runIacGuardTests();
+    await runLandingMatrixTests();
 
     const elapsed = Date.now() - startTime;
     console.log('\n=============================================================');
@@ -34,6 +36,7 @@ async function main() {
     console.log('   • AI FinOps Copilot Engine & Intents: 100% Validated');
     console.log('   • Multi-Cloud Framework (GCP & Azure): 100% Validated');
     console.log('   • IaC Cost Guard & Drift Radar: 100% Validated');
+    console.log('   • Commercial SaaS ROI & Pricing Matrix: 100% Validated');
     console.log('=============================================================\n');
     process.exit(0);
   } catch (error: any) {

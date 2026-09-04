@@ -1,0 +1,628 @@
+'use client';
+
+import React, { useState } from 'react';
+import Link from 'next/link';
+import {
+  Cloud,
+  TrendingDown,
+  ShieldCheck,
+  Zap,
+  Bot,
+  FileCode,
+  Radar,
+  Boxes,
+  Cpu,
+  Coins,
+  ArrowRight,
+  CheckCircle2,
+  DollarSign,
+  Sparkles,
+  Layers,
+  ChevronDown,
+  Lock,
+  Server,
+  Star,
+  Check,
+  Building2,
+  Users,
+  Globe,
+  HelpCircle
+} from 'lucide-react';
+
+export default function LandingPage() {
+  const [monthlySpend, setMonthlySpend] = useState<number>(25000);
+  const [isAnnual, setIsAnnual] = useState<boolean>(true);
+  const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
+
+  // ROI Calculator Math
+  const estimatedSavingsPercent = 0.28; // Industry standard 28% average waste
+  const projectedMonthlySavings = Math.round(monthlySpend * estimatedSavingsPercent);
+  const projectedAnnualSavings = projectedMonthlySavings * 12;
+  const hoursReclaimedWeekly = Math.min(25, Math.round(8 + (monthlySpend / 15000) * 3));
+  const annualToolCost = (isAnnual ? 159 : 199) * 12; // Growth plan
+  const roiMultiple = Math.max(2, Math.round(projectedAnnualSavings / annualToolCost));
+
+  // Pricing Tiers
+  const pricingTiers = [
+    {
+      name: 'Starter',
+      description: 'Ideal for early-stage startups and lean engineering teams taking control of AWS spending.',
+      monthlyPrice: isAnnual ? 39 : 49,
+      spendLimit: 'Up to $15k/mo cloud spend',
+      badge: null,
+      highlight: false,
+      features: [
+        '1 Connected AWS Account',
+        'Cost Explorer & 30-Day Spend Trends',
+        'Statistical Cost Anomaly Hunter (Z-Score)',
+        'Slack Daily Briefing Cards & Webhooks',
+        'Basic Idle Resource Detection',
+        'Community Support & Discord Access',
+      ],
+      ctaText: 'Start Free Trial',
+      ctaHref: '/connect',
+    },
+    {
+      name: 'Growth',
+      description: 'The complete DevOps & FinOps decision engine for fast-growing engineering organizations.',
+      monthlyPrice: isAnnual ? 159 : 199,
+      spendLimit: 'Up to $75k/mo cloud spend',
+      badge: 'MOST POPULAR',
+      highlight: true,
+      features: [
+        'Up to 5 Connected AWS Accounts',
+        'Shift-Left IaC Cost Guard (Terraform PRs)',
+        'Cloud Drift Radar & 1-Click Import HCL',
+        'Conversational AI FinOps Copilot',
+        'Kubernetes EKS Pod & Namespace Economics',
+        '1-Click DevOps Autopilot Fixes (gp2->gp3)',
+        'Role-Based Access Control (Admin, FinOps, Viewer)',
+        'Priority Email & Slack Support',
+      ],
+      ctaText: 'Get Started with Growth',
+      ctaHref: '/connect',
+    },
+    {
+      name: 'Agency & Enterprise',
+      description: 'White-label multi-cloud intelligence for MSPs, cloud consultancies, and large enterprises.',
+      monthlyPrice: isAnnual ? 399 : 499,
+      spendLimit: 'Unlimited cloud spend & accounts',
+      badge: 'WHITE-LABEL',
+      highlight: false,
+      features: [
+        'Unlimited Connected AWS, GCP & Azure Accounts',
+        'Custom Agency Branding & Logo Customization',
+        'White-Labeled PDF & CSV Audit Reports',
+        'Multi-Cloud Unified Spend Analytics',
+        'Custom CI/CD Pipeline FinOps Bot Integrations',
+        'Dedicated Solutions Architect & FinOps Review',
+        'Custom SLA & 99.9% Uptime Guarantee',
+        'Self-Hosted Docker / Air-Gapped Deployment',
+      ],
+      ctaText: 'Contact Enterprise Sales',
+      ctaHref: '/settings',
+    },
+  ];
+
+  // Core Pillars
+  const pillars = [
+    {
+      icon: FileCode,
+      title: 'Shift-Left IaC Cost Guard',
+      color: 'from-blue-600 to-cyan-500',
+      description:
+        'Stop runaway cloud bills before they hit production. Automatically evaluate Terraform plan JSON and CloudFormation templates in GitHub Actions pull requests to predict monthly spend deltas.',
+      tag: 'Pre-Deployment CI/CD',
+    },
+    {
+      icon: Radar,
+      title: 'Cloud Drift & Shadow Radar',
+      color: 'from-amber-500 to-orange-600',
+      description:
+        'Detect unmanaged shadow infrastructure and out-of-band console changes. Quantify monthly unbudgeted financial leakage and generate 1-click terraform import commands with valid HCL blocks.',
+      tag: 'Drift Detection',
+    },
+    {
+      icon: Zap,
+      title: '1-Click Autopilot Fixes',
+      color: 'from-emerald-500 to-teal-600',
+      description:
+        'Zero-downtime automated remediation directly via AWS SDK. Seamlessly convert legacy gp2 volumes to gp3 (saving 20%), delete zombie unattached EBS disks, and release idle Elastic IPs in 1 click.',
+      tag: 'Zero Downtime',
+    },
+    {
+      icon: Bot,
+      title: 'AI FinOps Copilot',
+      color: 'from-indigo-500 to-purple-600',
+      description:
+        'Query your live infrastructure using conversational natural language. Ask questions like "Why did NAT Gateway spike last Tuesday?" and receive instant diagnostic answers and copyable Terraform playbooks.',
+      tag: 'LLM Assisted',
+    },
+    {
+      icon: Boxes,
+      title: 'Kubernetes Pod Economics',
+      color: 'from-sky-500 to-blue-600',
+      description:
+        'Break monolithic EC2 node bills down into granular per-namespace and per-pod unit costs. Eliminate CPU/RAM overprovisioning with copyable YAML resource patches and Karpenter Spot NodePools.',
+      tag: 'EKS FinOps',
+    },
+    {
+      icon: Globe,
+      title: 'Multi-Cloud Aggregation',
+      color: 'from-violet-500 to-pink-600',
+      description:
+        'Unify telemetry across Amazon Web Services (AWS), Google Cloud Platform (GCP), and Microsoft Azure into a single pane of glass with cross-cloud architectural optimization playbooks.',
+      tag: 'AWS • GCP • Azure',
+    },
+  ];
+
+  // FAQs
+  const faqs = [
+    {
+      q: 'Does AWS Manager require write permissions to our AWS account?',
+      a: 'No! By default, AWS Manager operates in 100% Read-Only mode using standard AWS Cost Explorer, Compute Optimizer, and STS APIs. You connect via a cross-account IAM Role with an encrypted External ID, or direct read-only IAM keys. Autopilot write remediation is entirely optional and gated behind explicit user clicks.',
+    },
+    {
+      q: 'How does the Shift-Left IaC Cost Guard integrate into GitHub Actions?',
+      a: 'You simply add a 4-line GitHub Actions step that runs `terraform show -json tfplan.binary` and posts the JSON payload to AWS Manager. The platform evaluates FinOps policies, calculates the dollar diff, and automatically comments a clean Markdown card onto your Pull Request.',
+    },
+    {
+      q: 'Can we self-host AWS Manager inside our own private VPC or air-gapped network?',
+      a: 'Yes! AWS Manager includes an optimized multi-stage Dockerfile and a 1-command docker-compose.yml stack. You can run it on your local laptop, an EC2 instance, or an internal container platform with zero external dependencies.',
+    },
+    {
+      q: 'How quickly will we see cost savings?',
+      a: 'Instantly. Upon connecting your account or loading demo data, the engine audits your infrastructure for Quick Wins (e.g. converting legacy gp2 disks to gp3, terminating unattached zombie volumes, and right-sizing overprovisioned instances), generating savings within the first 5 minutes.',
+    },
+    {
+      q: 'Is there a free trial or demo mode?',
+      a: 'Yes! You can explore the entire platform right now using the built-in Interactive Demo Mode without connecting any AWS credentials or entering a credit card.',
+    },
+  ];
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-blue-600 selection:text-white">
+      {/* Top Banner */}
+      <div className="bg-gradient-to-r from-blue-900/60 via-indigo-900/60 to-slate-900 border-b border-blue-500/20 py-2 px-4 text-center text-xs font-medium text-blue-200 flex items-center justify-center space-x-2">
+        <Sparkles className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+        <span>AWS Manager v1.0.0 is officially released with Shift-Left IaC Cost Guard!</span>
+        <Link href="/" className="text-white underline hover:text-cyan-300 font-semibold ml-1">
+          Open Live App &rarr;
+        </Link>
+      </div>
+
+      {/* Navigation */}
+      <nav className="border-b border-slate-800/80 bg-slate-950/80 backdrop-blur-md sticky top-0 z-50">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+          <Link href="/" className="flex items-center space-x-3 group">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-cyan-500 flex items-center justify-center shadow-md shadow-blue-500/20 group-hover:scale-105 transition-transform">
+              <Cloud className="w-5 h-5 text-white" />
+            </div>
+            <div className="flex flex-col">
+              <div className="flex items-center space-x-2">
+                <span className="font-bold text-base text-white tracking-tight">AWS Manager</span>
+                <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20">
+                  FinOps SaaS
+                </span>
+              </div>
+              <span className="text-[11px] text-slate-400 -mt-0.5">DevOps Cost Copilot</span>
+            </div>
+          </Link>
+
+          <div className="hidden md:flex items-center space-x-6 text-xs font-medium text-slate-300">
+            <a href="#features" className="hover:text-white transition-colors">Features</a>
+            <a href="#calculator" className="hover:text-white transition-colors">ROI Calculator</a>
+            <a href="#pricing" className="hover:text-white transition-colors">Pricing</a>
+            <a href="#security" className="hover:text-white transition-colors">Security</a>
+            <a href="#faq" className="hover:text-white transition-colors">FAQ</a>
+          </div>
+
+          <div className="flex items-center space-x-3">
+            <Link
+              href="/"
+              className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition-all"
+            >
+              Sign In
+            </Link>
+            <Link
+              href="/connect"
+              className="px-4 py-2 rounded-lg text-xs font-semibold bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white shadow-md shadow-blue-600/20 transition-all flex items-center space-x-1.5"
+            >
+              <span>Connect Cloud</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+        </div>
+      </nav>
+
+      {/* HERO SECTION */}
+      <section className="relative overflow-hidden pt-20 pb-16 md:pt-28 md:pb-24 border-b border-slate-800/60">
+        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[300px] bg-blue-600/15 blur-[120px] rounded-full pointer-events-none" />
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center relative z-10 space-y-6">
+          <div className="inline-flex items-center space-x-2 px-3.5 py-1.5 rounded-full bg-slate-900 border border-slate-800 text-xs text-slate-300 shadow-sm">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            <span className="font-semibold text-white">Full-Scale DevOps & FinOps Decision Engine</span>
+            <span className="text-slate-500">•</span>
+            <span className="text-cyan-400">SOC2 Ready</span>
+          </div>
+
+          <h1 className="text-4xl sm:text-6xl font-extrabold tracking-tight text-white max-w-4xl mx-auto leading-tight">
+            Slash Cloud Waste by <span className="bg-gradient-to-r from-cyan-400 via-blue-400 to-indigo-400 bg-clip-text text-transparent">30%</span> Before and After You Deploy.
+          </h1>
+
+          <p className="text-base sm:text-lg text-slate-300 max-w-2xl mx-auto leading-relaxed">
+            Catch runaway Terraform costs in pull requests, detect unmanaged shadow infrastructure, and execute 1-click zero-downtime remediations across AWS, GCP, and Azure.
+          </p>
+
+          <div className="pt-4 flex flex-col sm:flex-row items-center justify-center gap-3">
+            <Link
+              href="/"
+              className="w-full sm:w-auto px-6 py-3.5 rounded-xl text-sm font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/30 transition-all flex items-center justify-center space-x-2"
+            >
+              <Sparkles className="w-4 h-4 text-cyan-300" />
+              <span>Launch Interactive Demo</span>
+            </Link>
+            <Link
+              href="/connect"
+              className="w-full sm:w-auto px-6 py-3.5 rounded-xl text-sm font-semibold bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-800 transition-all flex items-center justify-center space-x-2"
+            >
+              <ShieldCheck className="w-4 h-4 text-emerald-400" />
+              <span>Connect Read-Only AWS</span>
+            </Link>
+          </div>
+
+          {/* Trust Badges */}
+          <div className="pt-10 flex flex-wrap items-center justify-center gap-6 text-xs text-slate-400">
+            <div className="flex items-center space-x-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+              <span>100% Read-Only Safety Default</span>
+            </div>
+            <div className="flex items-center space-x-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+              <span>Zero Inbound Firewall Ports</span>
+            </div>
+            <div className="flex items-center space-x-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+              <span>AES-256-GCM Hardware Encrypted</span>
+            </div>
+            <div className="flex items-center space-x-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+              <span>Self-Hostable with Docker</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ROI CALCULATOR SECTION */}
+      <section id="calculator" className="py-20 bg-slate-900/40 border-b border-slate-800/60">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="text-center space-y-3 mb-12">
+            <span className="text-xs font-bold uppercase tracking-wider text-cyan-400">Financial Impact Model</span>
+            <h2 className="text-3xl sm:text-4xl font-bold text-white tracking-tight">
+              Calculate Your Instant FinOps Return on Investment
+            </h2>
+            <p className="text-sm text-slate-400 max-w-xl mx-auto">
+              Slide to match your current monthly cloud spending and see projected waste reduction and recovered engineering hours.
+            </p>
+          </div>
+
+          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 sm:p-10 shadow-xl space-y-8">
+            {/* Slider Control */}
+            <div className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-white">Your Current Monthly Cloud Spend:</span>
+                <span className="text-2xl sm:text-3xl font-extrabold text-cyan-400 font-mono">
+                  ${monthlySpend.toLocaleString()}/mo
+                </span>
+              </div>
+              <input
+                type="range"
+                min="2000"
+                max="150000"
+                step="1000"
+                value={monthlySpend}
+                onChange={(e) => setMonthlySpend(Number(e.target.value))}
+                className="w-full h-2.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-cyan-500"
+              />
+              <div className="flex justify-between text-[11px] text-slate-500 font-mono">
+                <span>$2,000/mo</span>
+                <span>$50,000/mo</span>
+                <span>$100,000/mo</span>
+                <span>$150,000+/mo</span>
+              </div>
+            </div>
+
+            {/* Calculated Metrics Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-slate-800">
+              <div className="bg-slate-950/80 border border-slate-800 p-5 rounded-xl space-y-1">
+                <span className="text-xs text-slate-400 font-medium">Projected Annual Savings</span>
+                <div className="text-3xl font-extrabold text-emerald-400 font-mono">
+                  ${projectedAnnualSavings.toLocaleString()}
+                </div>
+                <span className="text-[11px] text-slate-500 block pt-1">
+                  ~${projectedMonthlySavings.toLocaleString()}/mo waste eliminated
+                </span>
+              </div>
+
+              <div className="bg-slate-950/80 border border-slate-800 p-5 rounded-xl space-y-1">
+                <span className="text-xs text-slate-400 font-medium">Engineering Time Recovered</span>
+                <div className="text-3xl font-extrabold text-blue-400 font-mono">
+                  {hoursReclaimedWeekly} hrs/wk
+                </div>
+                <span className="text-[11px] text-slate-500 block pt-1">
+                  Replaces manual billing spreadsheets & audits
+                </span>
+              </div>
+
+              <div className="bg-slate-950/80 border border-slate-800 p-5 rounded-xl space-y-1">
+                <span className="text-xs text-slate-400 font-medium">Estimated Net ROI Multiple</span>
+                <div className="text-3xl font-extrabold text-purple-400 font-mono">
+                  {roiMultiple}x ROI
+                </div>
+                <span className="text-[11px] text-slate-500 block pt-1">
+                  Pays for itself in under 18 days
+                </span>
+              </div>
+            </div>
+
+            {/* Bottom CTA Inside Card */}
+            <div className="bg-blue-950/20 border border-blue-500/20 rounded-xl p-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+              <div className="flex items-center space-x-2 text-slate-300">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>Zero billable resources created. Connects via 100% read-only IAM in under 2 minutes.</span>
+              </div>
+              <Link
+                href="/connect"
+                className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold transition-all shrink-0"
+              >
+                Claim Savings Now &rarr;
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 6-PILLAR FEATURE SHOWCASE */}
+      <section id="features" className="py-20 border-b border-slate-800/60">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="text-center space-y-3 mb-16">
+            <span className="text-xs font-bold uppercase tracking-wider text-blue-400">Architecture & Capabilities</span>
+            <h2 className="text-3xl sm:text-4xl font-bold text-white tracking-tight">
+              Engineered for Enterprise DevOps Teams
+            </h2>
+            <p className="text-sm text-slate-400 max-w-xl mx-auto">
+              Everything required to enforce shift-left financial guardrails, eliminate shadow cloud drift, and automate continuous infrastructure rightsizing.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {pillars.map((p, idx) => {
+              const Icon = p.icon;
+              return (
+                <div
+                  key={idx}
+                  className="bg-slate-900/70 border border-slate-800/80 hover:border-slate-700 p-6 rounded-2xl transition-all hover:-translate-y-1 hover:shadow-xl group space-y-4"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className={`p-3 rounded-xl bg-gradient-to-tr ${p.color} text-white shadow-md`}>
+                      <Icon className="w-5 h-5" />
+                    </div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700 font-mono">
+                      {p.tag}
+                    </span>
+                  </div>
+                  <h3 className="text-base font-bold text-white group-hover:text-cyan-300 transition-colors">
+                    {p.title}
+                  </h3>
+                  <p className="text-xs text-slate-400 leading-relaxed">
+                    {p.description}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* PRICING MATRIX SECTION */}
+      <section id="pricing" className="py-20 bg-slate-900/30 border-b border-slate-800/60">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="text-center space-y-3 mb-12">
+            <span className="text-xs font-bold uppercase tracking-wider text-cyan-400">Transparent Subscription</span>
+            <h2 className="text-3xl sm:text-4xl font-bold text-white tracking-tight">
+              Predictable Pricing That Scales With Your Team
+            </h2>
+            <p className="text-sm text-slate-400 max-w-xl mx-auto">
+              No hidden fees, no percentage-of-savings commissions. Choose the plan that fits your engineering scope.
+            </p>
+
+            {/* Annual vs Monthly Toggle */}
+            <div className="pt-4 flex items-center justify-center space-x-3">
+              <span className={`text-xs font-medium ${!isAnnual ? 'text-white' : 'text-slate-400'}`}>Monthly</span>
+              <button
+                onClick={() => setIsAnnual(!isAnnual)}
+                className="w-12 h-6 bg-slate-800 rounded-full p-1 transition-colors relative"
+              >
+                <div
+                  className={`w-4 h-4 rounded-full bg-blue-500 transition-transform ${
+                    isAnnual ? 'translate-x-6' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+              <div className="flex items-center space-x-1.5">
+                <span className={`text-xs font-medium ${isAnnual ? 'text-white' : 'text-slate-400'}`}>
+                  Annual Billing
+                </span>
+                <span className="text-[10px] font-bold text-emerald-400 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20">
+                  Save 20%
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-stretch">
+            {pricingTiers.map((tier, idx) => (
+              <div
+                key={idx}
+                className={`rounded-2xl p-8 flex flex-col justify-between transition-all ${
+                  tier.highlight
+                    ? 'bg-gradient-to-b from-blue-950/60 via-slate-900 to-slate-950 border-2 border-blue-500 shadow-2xl shadow-blue-500/10 relative scale-105'
+                    : 'bg-slate-900/60 border border-slate-800 hover:border-slate-700'
+                }`}
+              >
+                {tier.badge && (
+                  <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 bg-gradient-to-r from-blue-600 to-cyan-500 text-white text-[10px] font-bold tracking-wider uppercase px-3 py-1 rounded-full shadow-md">
+                    {tier.badge}
+                  </div>
+                )}
+
+                <div className="space-y-6">
+                  <div>
+                    <h3 className="text-lg font-bold text-white">{tier.name}</h3>
+                    <p className="text-xs text-slate-400 mt-1 min-h-[36px]">{tier.description}</p>
+                  </div>
+
+                  <div className="pt-2 border-t border-slate-800/80">
+                    <div className="flex items-baseline space-x-1">
+                      <span className="text-4xl font-extrabold text-white font-mono">${tier.monthlyPrice}</span>
+                      <span className="text-xs text-slate-400">/ month</span>
+                    </div>
+                    <span className="text-[11px] text-cyan-400 font-medium block mt-1 font-mono">
+                      {tier.spendLimit}
+                    </span>
+                  </div>
+
+                  <ul className="space-y-3 pt-4 border-t border-slate-800/80 text-xs text-slate-300">
+                    {tier.features.map((feat, fIdx) => (
+                      <li key={fIdx} className="flex items-start space-x-2">
+                        <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                        <span>{feat}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="pt-8">
+                  <Link
+                    href={tier.ctaHref}
+                    className={`w-full py-3 rounded-xl text-xs font-semibold flex items-center justify-center space-x-1.5 transition-all ${
+                      tier.highlight
+                        ? 'bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/30'
+                        : 'bg-slate-800 hover:bg-slate-700 text-white border border-slate-700'
+                    }`}
+                  >
+                    <span>{tier.ctaText}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* SECURITY GUARANTEE SECTION */}
+      <section id="security" className="py-20 border-b border-slate-800/60">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="bg-gradient-to-r from-slate-900 via-slate-900/90 to-blue-950/30 border border-slate-800 rounded-2xl p-8 sm:p-12 space-y-6">
+            <div className="flex items-center space-x-3 text-emerald-400">
+              <ShieldCheck className="w-8 h-8" />
+              <div>
+                <h3 className="text-xl font-bold text-white">Enterprise Security & Compliance Guarantee</h3>
+                <p className="text-xs text-slate-400">Engineered from day one with a strict principle of least privilege.</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-4 text-xs text-slate-300">
+              <div className="space-y-2">
+                <div className="flex items-center space-x-2 font-semibold text-white">
+                  <Lock className="w-4 h-4 text-cyan-400" />
+                  <span>100% Read-Only Access</span>
+                </div>
+                <p className="text-slate-400 leading-relaxed">
+                  We never ask for root or administrative credentials. Read-only IAM roles with unique customer External IDs ensure absolute isolation.
+                </p>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center space-x-2 font-semibold text-white">
+                  <Server className="w-4 h-4 text-indigo-400" />
+                  <span>Zero Credential Retention</span>
+                </div>
+                <p className="text-slate-400 leading-relaxed">
+                  Temporary STS tokens expire in under 1 hour. All client external IDs are stored encrypted via hardware AES-256-GCM.
+                </p>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center space-x-2 font-semibold text-white">
+                  <Building2 className="w-4 h-4 text-emerald-400" />
+                  <span>Air-Gapped & Self-Hostable</span>
+                </div>
+                <p className="text-slate-400 leading-relaxed">
+                  Deploy internally in your own AWS VPC, on Docker Desktop, or on private Kubernetes clusters with complete data sovereignty.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* FAQ SECTION */}
+      <section id="faq" className="py-20 border-b border-slate-800/60">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="text-center space-y-3 mb-12">
+            <span className="text-xs font-bold uppercase tracking-wider text-blue-400">Got Questions?</span>
+            <h2 className="text-3xl font-bold text-white tracking-tight">Frequently Asked Questions</h2>
+          </div>
+
+          <div className="space-y-3">
+            {faqs.map((faq, idx) => (
+              <div
+                key={idx}
+                className="bg-slate-900/60 border border-slate-800 rounded-xl overflow-hidden transition-colors"
+              >
+                <button
+                  onClick={() => setOpenFaqIndex(openFaqIndex === idx ? null : idx)}
+                  className="w-full px-5 py-4 text-left flex items-center justify-between text-sm font-semibold text-white hover:text-cyan-300 transition-colors"
+                >
+                  <span>{faq.q}</span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-slate-400 transition-transform ${
+                      openFaqIndex === idx ? 'rotate-180 text-cyan-400' : ''
+                    }`}
+                  />
+                </button>
+                {openFaqIndex === idx && (
+                  <div className="px-5 pb-4 text-xs text-slate-300 leading-relaxed border-t border-slate-800/60 pt-3">
+                    {faq.a}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* FOOTER */}
+      <footer className="bg-slate-950 py-12 border-t border-slate-800/60 text-xs text-slate-500">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="flex items-center space-x-3">
+            <div className="w-6 h-6 rounded-lg bg-blue-600 flex items-center justify-center">
+              <Cloud className="w-3.5 h-3.5 text-white" />
+            </div>
+            <span className="text-slate-300 font-semibold">AWS Manager Platform</span>
+            <span>&copy; {new Date().getFullYear()} FinOps Open-Source & Commercial Decision Platform.</span>
+          </div>
+
+          <div className="flex items-center space-x-6 text-slate-400">
+            <Link href="/" className="hover:text-white transition-colors">App Dashboard</Link>
+            <Link href="/iac" className="hover:text-white transition-colors">IaC Guard</Link>
+            <Link href="/reports" className="hover:text-white transition-colors">Reports</Link>
+            <Link href="/connect" className="hover:text-white transition-colors">Connect</Link>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}
