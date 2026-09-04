@@ -25,7 +25,8 @@ import {
   Activity,
   Bell,
   Sliders,
-  Mail
+  Mail,
+  CreditCard
 } from 'lucide-react';
 import AccountSwitcher from './AccountSwitcher';
 
@@ -96,6 +97,7 @@ export default function Navbar({
     { href: '/digest', label: 'Exec Digest', icon: Mail },
     { href: '/reports', label: 'Report', icon: FileText },
     { href: '/connect', label: 'Connect', icon: KeyRound },
+    { href: '/billing', label: 'Billing', icon: CreditCard },
     { href: '/settings', label: 'Settings', icon: Settings },
   ];
 

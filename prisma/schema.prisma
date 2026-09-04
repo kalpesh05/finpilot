@@ -32,6 +32,8 @@ model Tenant {
   digestLogs            DigestDeliveryLog[]
   policies              FinOpsPolicy[]
   policyEvaluations     PolicyEvaluation[]
+  subscription          Subscription?
+  invoices              BillingInvoice[]
 }
 
 model BrandingConfig {
@@ -377,6 +379,42 @@ model PolicyEvaluation {
   evaluatedAt      DateTime @default(now())
   findingsJson     String?  // JSON stringified findings
   tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+}
+
+model Subscription {
+  id                   String   @id @default(uuid())
+  tenantId             String   @unique
+  planId               String   @default("growth") // starter, growth, enterprise
+  status               String   @default("active") // active, trialing, past_due, canceled
+  currentPeriodStart   DateTime @default(now())
+  currentPeriodEnd     DateTime
+  cancelAtPeriodEnd    Boolean  @default(false)
+  stripeCustomerId     String?
+  stripeSubscriptionId String?
+  priceMonthlyUsd      Float    @default(299.00)
+  maxConnectedAccounts Int      @default(10)
+  maxSpendMonitoredUsd Float    @default(100000.00)
+  maxSeats             Int      @default(10)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+  tenant               Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+model BillingInvoice {
+  id              String    @id @default(uuid())
+  tenantId        String
+  stripeInvoiceId String?
+  invoiceNumber   String    // INV-2026-001
+  amountUsd       Float
+  status          String    @default("paid") // paid, open, void
+  planName        String    // Growth Plan
+  billingPeriod   String    // Aug 2026
+  pdfUrl          String?
+  paidAt          DateTime? @default(now())
+  createdAt       DateTime  @default(now())
+  tenant          Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([tenantId])
 }
