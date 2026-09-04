@@ -109,6 +109,7 @@ export default function Navbar({
     { href: '/reports', label: 'Report', icon: FileText },
     { href: '/connect', label: 'Connect', icon: KeyRound },
     { href: '/billing', label: 'Billing', icon: CreditCard },
+    { href: '/unit-economics', label: 'Unit Economics', icon: LineChart },
     { href: '/settings', label: 'Settings', icon: Settings },
   ];
 
