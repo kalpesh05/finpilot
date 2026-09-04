@@ -23,6 +23,8 @@ model Tenant {
   webhooks              WebhookConfig[]
   remediationActions    RemediationAction[]
   branding              BrandingConfig?
+  iacScans              IacScan[]
+  cloudDrifts           CloudDrift[]
 }
 
 model BrandingConfig {
@@ -197,6 +199,50 @@ model RemediationAction {
   details      String?
   executedAt   DateTime @default(now())
   tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, resourceId])
+}
+
+model IacScan {
+  id                   String   @id @default(uuid())
+  tenantId             String
+  projectName          String   @default("Infrastructure")
+  toolType             String   @default("terraform") // terraform, cloudformation, cdk
+  environment          String   @default("production")
+  status               String   @default("passed") // passed, warning, blocked
+  currentMonthlyCost   Float    @default(0.0)
+  projectedMonthlyCost Float    @default(0.0)
+  monthlyCostDelta     Float    @default(0.0)
+  costChangePercent    Float    @default(0.0)
+  resourcesCreated     Int      @default(0)
+  resourcesUpdated     Int      @default(0)
+  resourcesDeleted     Int      @default(0)
+  policyViolations     String?  // JSON string array of policy violations
+  rawSummary           String?  // JSON string details of changes
+  author               String   @default("devops-engineer")
+  gitBranch            String?  @default("main")
+  gitCommitSha         String?
+  createdAt            DateTime @default(now())
+  tenant               Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+}
+
+model CloudDrift {
+  id                 String   @id @default(uuid())
+  tenantId           String
+  awsAccountId       String?
+  resourceId         String
+  resourceType       String   // aws_instance, aws_ebs_volume, aws_security_group, aws_s3_bucket, aws_nat_gateway
+  resourceName       String?
+  driftType          String   // unmanaged, modified_out_of_band, orphan_storage
+  expectedState      String?  // JSON
+  actualState        String?  // JSON
+  financialImpactUsd Float    @default(0.0)
+  severity           String   @default("medium") // low, medium, high, critical
+  status             String   @default("detected") // detected, resolved, ignored
+  detectedAt         DateTime @default(now())
+  tenant             Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, resourceId])
 }

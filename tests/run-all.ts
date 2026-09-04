@@ -5,6 +5,7 @@ import { runCiTroubleshooterTests } from './ci-troubleshooter.test';
 import { runKubernetesTests } from './kubernetes-engine.test';
 import { runCopilotTests } from './copilot-engine.test';
 import { runMultiCloudTests } from './multicloud-providers.test';
+import { runIacGuardTests } from './iac-guard.test';
 
 async function main() {
   const startTime = Date.now();
@@ -20,6 +21,7 @@ async function main() {
     await runKubernetesTests();
     await runCopilotTests();
     await runMultiCloudTests();
+    await runIacGuardTests();
 
     const elapsed = Date.now() - startTime;
     console.log('\n=============================================================');
@@ -31,6 +33,7 @@ async function main() {
     console.log('   • Kubernetes EKS Pod Economics Engine: 100% Validated');
     console.log('   • AI FinOps Copilot Engine & Intents: 100% Validated');
     console.log('   • Multi-Cloud Framework (GCP & Azure): 100% Validated');
+    console.log('   • IaC Cost Guard & Drift Radar: 100% Validated');
     console.log('=============================================================\n');
     process.exit(0);
   } catch (error: any) {

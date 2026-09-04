@@ -237,7 +237,7 @@ async function main() {
       if (status === 'RUNNING') {
         isReady = true;
         break;
-      } else if (status === 'CREATE_FAILED' || status === 'FAILED') {
+      } else if ((status as string) === 'CREATE_FAILED' || (status as string) === 'FAILED') {
         throw new Error(`App Runner deployment failed with status: ${status}`);
       }
     } catch (e: any) {
