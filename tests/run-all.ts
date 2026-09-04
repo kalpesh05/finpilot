@@ -16,6 +16,7 @@ import { runBillingStripeTests } from './billing-stripe.test';
 import { runCloudWatchTests } from './cloudwatch.test';
 import { runCloudWasteTests } from './cloud-waste-cleaner.test';
 import { runMigrationTcoTests } from './migration-tco.test';
+import { runCloudTrailTests } from './cloudtrail-audit.test';
 
 async function main() {
   const startTime = Date.now();
@@ -42,6 +43,7 @@ async function main() {
     await runCloudWatchTests();
     await runCloudWasteTests();
     await runMigrationTcoTests();
+    await runCloudTrailTests();
 
     const elapsed = Date.now() - startTime;
     console.log('\n=============================================================');
@@ -64,6 +66,7 @@ async function main() {
     console.log('   • AWS CloudWatch Telemetry & Alarm Sentinel: 100% Validated');
     console.log('   • Cloud Waste Garbage Collector & Safe-Cleaner: 100% Validated');
     console.log('   • Multi-Cloud Migration & TCO Parity Calculator: 100% Validated');
+    console.log('   • AWS CloudTrail FinOps & Security Audit Sentinel: 100% Validated');
     console.log('=============================================================\n');
     process.exit(0);
   } catch (error: any) {
