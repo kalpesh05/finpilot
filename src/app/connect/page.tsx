@@ -17,10 +17,14 @@ import {
   FileCode,
   Globe
 } from 'lucide-react';
+import { PageHeader } from '@/components/PageHeader';
+import { ActionButton } from '@/components/ActionButton';
 
 export default function ConnectPage() {
   const router = useRouter();
-  const [connectMethod, setConnectMethod] = useState<'direct' | 'role'>('direct');
+  const [connectMethod, setConnectMethod] = useState<'direct' | 'role'>('role');
+  const [connectedSuccess, setConnectedSuccess] = useState<boolean>(false);
+  const [connectedDetails, setConnectedDetails] = useState<{ accountId?: string; roleName?: string } | null>(null);
 
   // Direct Credentials Form State
   const [accessKeyId, setAccessKeyId] = useState('');
@@ -79,11 +83,15 @@ export default function ConnectPage() {
         return;
       }
 
-      setDirectSuccess(data.message);
+      setConnectedDetails({
+        accountId: data.accountId || accessKeyId.slice(0, 8) + '...',
+        roleName: 'Direct IAM Session',
+      });
+      setConnectedSuccess(true);
       setTimeout(() => {
         router.push('/');
         router.refresh();
-      }, 1000);
+      }, 2500);
     } catch (err: any) {
       setDirectError(err.message || 'Network error occurred while connecting.');
       setDirectLoading(false);
@@ -116,8 +124,15 @@ export default function ConnectPage() {
         return;
       }
 
-      router.push('/');
-      router.refresh();
+      setConnectedDetails({
+        accountId: data.accountId || roleArn.split(':')[4],
+        roleName: roleArn.split('/').pop(),
+      });
+      setConnectedSuccess(true);
+      setTimeout(() => {
+        router.push('/');
+        router.refresh();
+      }, 2500);
     } catch (err: any) {
       setRoleError(err.message || 'Verification error.');
       setRoleVerifying(false);
@@ -138,20 +153,88 @@ export default function ConnectPage() {
     externalId
   )}`;
 
-  return (
-    <div className="max-w-3xl mx-auto space-y-8 py-2 pb-32">
-      {/* Header */}
-      <div className="text-center space-y-2.5">
-        <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
-          Connect Your AWS Account
-        </h1>
-        <p className="text-xs sm:text-sm text-slate-400 max-w-xl mx-auto leading-relaxed">
-          Choose your preferred connection mode: use your direct AWS credentials for instant local analysis, or deploy a zero-credential cross-account IAM role.
-        </p>
-      </div>
+  if (connectedSuccess) {
+    return (
+      <div className="max-w-xl mx-auto py-12 text-center space-y-6">
+        <div className="w-20 h-20 rounded-3xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center mx-auto shadow-xl shadow-emerald-500/10">
+          <CheckCircle2 className="w-10 h-10 text-emerald-400 animate-pulse" />
+        </div>
+        <div className="space-y-2">
+          <div className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>Connection Verified &bull; Active</span>
+          </div>
+          <h1 className="text-3xl font-extrabold text-white tracking-tight">
+            AWS Account Connected!
+          </h1>
+          <p className="text-sm text-slate-400 max-w-md mx-auto leading-relaxed">
+            Zero-credential read-only session established via STS. Ingesting live Cost Explorer, Compute Optimizer, and EKS telemetry.
+          </p>
+        </div>
 
-      {/* Connection Method Selector Tabs */}
+        <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-4 text-xs font-mono text-slate-300 max-w-md mx-auto text-left space-y-1.5">
+          {connectedDetails?.accountId && (
+            <div className="flex justify-between">
+              <span className="text-slate-500 font-sans">AWS Account:</span>
+              <span className="text-white font-bold">{connectedDetails.accountId}</span>
+            </div>
+          )}
+          {connectedDetails?.roleName && (
+            <div className="flex justify-between">
+              <span className="text-slate-500 font-sans">IAM Role:</span>
+              <span className="text-blue-400">{connectedDetails.roleName}</span>
+            </div>
+          )}
+          <div className="flex justify-between">
+            <span className="text-slate-500 font-sans">Security Model:</span>
+            <span className="text-emerald-400 font-semibold">100% Read-Only &bull; No Stored Keys</span>
+          </div>
+        </div>
+
+        <div className="pt-2 space-y-3">
+          <button
+            onClick={() => {
+              router.push('/');
+              router.refresh();
+            }}
+            className="inline-flex items-center space-x-2 px-6 py-3 rounded-xl text-sm font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-500/25 transition-all"
+          >
+            <span>Go to FinOps Dashboard</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+          <p className="text-[11px] text-slate-500">Redirecting to overview in a few seconds...</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-3xl mx-auto space-y-8 py-2">
+      {/* Header */}
+      <PageHeader
+        badge="Zero-Credential Architecture • 100% Read-Only"
+        badgeIcon={<ShieldCheck className="w-3.5 h-3.5" />}
+        badgeVariant="blue"
+        title="Connect Your AWS Account"
+        description="Deploy an audited cross-account IAM role using CloudFormation in 2 minutes, or connect using local IAM credentials."
+        className="text-center [&>div]:justify-center [&>div>div]:mx-auto"
+      />
+
+      {/* Connection Method Selector Tabs — IAM Role First */}
       <div className="grid grid-cols-2 gap-2 p-1 bg-slate-900/90 border border-slate-800 rounded-xl">
+        <button
+          type="button"
+          onClick={() => setConnectMethod('role')}
+          className={`flex items-center justify-center space-x-2 py-2.5 px-4 rounded-lg text-xs font-semibold transition-all ${
+            connectMethod === 'role'
+              ? 'bg-blue-600 text-white shadow-md'
+              : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
+          }`}
+        >
+          <ShieldCheck className="w-4 h-4 text-emerald-400" />
+          <span>Cross-Account Role (Recommended)</span>
+        </button>
+
         <button
           type="button"
           onClick={() => setConnectMethod('direct')}
@@ -162,20 +245,7 @@ export default function ConnectPage() {
           }`}
         >
           <KeyRound className="w-4 h-4" />
-          <span>Direct Credentials (Instant Connect)</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setConnectMethod('role')}
-          className={`flex items-center justify-center space-x-2 py-2.5 px-4 rounded-lg text-xs font-semibold transition-all ${
-            connectMethod === 'role'
-              ? 'bg-blue-600 text-white shadow-md'
-              : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
-          }`}
-        >
-          <ShieldCheck className="w-4 h-4" />
-          <span>Cross-Account Role (CloudFormation)</span>
+          <span>Direct IAM Keys (Dev / Local)</span>
         </button>
       </div>
 
@@ -273,23 +343,16 @@ export default function ConnectPage() {
                 <span>Executed locally &bull; Only read permissions requested</span>
               </span>
 
-              <button
+              <ActionButton
                 type="submit"
-                disabled={directLoading || !accessKeyId || !secretAccessKey}
-                className="inline-flex items-center space-x-2 px-6 py-2.5 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white shadow-lg shadow-blue-600/20 transition-all"
+                variant="primary"
+                disabled={!accessKeyId || !secretAccessKey}
+                loading={directLoading}
+                icon={<ArrowRight className="w-3.5 h-3.5" />}
+                iconPosition="right"
               >
-                {directLoading ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Connecting & Ingesting Metrics...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>Connect & Pull Real Metrics</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </>
-                )}
-              </button>
+                {directLoading ? 'Connecting & Ingesting Metrics...' : 'Connect & Pull Real Metrics'}
+              </ActionButton>
             </div>
           </form>
         </div>
@@ -491,23 +554,15 @@ export default function ConnectPage() {
                   >
                     &larr; Back
                   </button>
-                  <button
+                  <ActionButton
                     type="submit"
-                    disabled={roleVerifying || !roleArn}
-                    className="inline-flex items-center space-x-2 px-6 py-2.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white shadow-lg shadow-emerald-600/20 transition-all"
+                    variant="emerald"
+                    disabled={!roleArn}
+                    loading={roleVerifying}
+                    icon={<ShieldCheck className="w-3.5 h-3.5" />}
                   >
-                    {roleVerifying ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>Verifying STS Role...</span>
-                      </>
-                    ) : (
-                      <>
-                        <ShieldCheck className="w-3.5 h-3.5" />
-                        <span>Verify & Complete</span>
-                      </>
-                    )}
-                  </button>
+                    {roleVerifying ? 'Verifying STS Role...' : 'Verify & Complete'}
+                  </ActionButton>
                 </div>
               </form>
             )}

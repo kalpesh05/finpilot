@@ -96,7 +96,7 @@ export default function MultiCloudPage() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto space-y-8 pb-32">
+    <div className="space-y-8 tabular-nums">
       {/* Header Banner */}
       <div className="bg-gradient-to-r from-indigo-950/40 via-slate-900 to-slate-950 border border-slate-800 rounded-2xl p-6 sm:p-8">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

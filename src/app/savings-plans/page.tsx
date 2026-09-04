@@ -14,6 +14,7 @@ import {
   ArrowRight,
   ExternalLink
 } from 'lucide-react';
+import { PageHeader } from '@/components/PageHeader';
 
 export const revalidate = 0;
 
@@ -39,36 +40,28 @@ export default async function SavingsPlansPage() {
   const analysis = calculateCommitmentScenarios(monthlyComputeSpend);
 
   return (
-    <div className="space-y-8 pb-32">
+    <div className="space-y-8 tabular-nums">
       {/* Hero Header */}
-      <div className="bg-gradient-to-r from-blue-950/40 via-slate-900 to-slate-950 border border-slate-800 rounded-2xl p-6 sm:p-8">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="space-y-2 max-w-2xl">
-            <div className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-              <Coins className="w-3.5 h-3.5" />
-              <span>Commitment Optimization</span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              AWS Savings Plans & Reserved Instances Analyzer
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-              Capture 28% to 52% discounts on steady-state EC2, Lambda, and RDS workloads without changing application code or refactoring infrastructure.
-            </p>
-          </div>
-
+      <PageHeader
+        badge="Commitment Optimization"
+        badgeIcon={<Coins className="w-3.5 h-3.5" />}
+        badgeVariant="emerald"
+        title="AWS Savings Plans & Reserved Instances Analyzer"
+        description="Capture 28% to 52% discounts on steady-state EC2, Lambda, and RDS workloads without changing application code or refactoring infrastructure."
+        rightWidget={
           <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-5 min-w-[220px] text-right space-y-1 shrink-0">
             <span className="text-xs text-slate-500 uppercase font-semibold block">
               Analyzed Compute Spend
             </span>
-            <div className="text-3xl font-extrabold text-white">
+            <div className="text-3xl font-extrabold text-white tabular-nums">
               ${analysis.totalMonthlyComputeSpend.toLocaleString(undefined, { minimumFractionDigits: 2 })}
             </div>
             <span className="text-[11px] text-amber-400 font-medium">
               100% Currently on On-Demand Rates
             </span>
           </div>
-        </div>
-      </div>
+        }
+      />
 
       {/* Commitment Scenarios Matrix */}
       <div className="space-y-4">
@@ -80,19 +73,31 @@ export default async function SavingsPlansPage() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {analysis.scenarios.map((scenario) => (
-            <div
-              key={scenario.id}
-              className="bg-slate-900/90 border border-slate-800 hover:border-slate-700 rounded-2xl p-6 space-y-5 shadow-sm transition-all"
-            >
-              <div className="flex items-start justify-between gap-4">
-                <div className="space-y-1.5">
-                  <div className="flex items-center space-x-2">
-                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-500/15 text-blue-400 border border-blue-500/30">
-                      {scenario.termYears}-Year Commitment
-                    </span>
-                    <span className="text-[11px] text-slate-400 bg-slate-950 px-2 py-0.5 rounded border border-slate-800">
-                      {scenario.riskLevel}
+          {analysis.scenarios.map((scenario, idx) => {
+            const isRecommended = idx === 0 || scenario.id === 'compute_1yr';
+            return (
+              <div
+                key={scenario.id}
+                className={`relative bg-slate-900/90 border rounded-2xl p-6 space-y-5 shadow-sm transition-all ${
+                  isRecommended
+                    ? 'border-blue-500/60 ring-1 ring-blue-500/20 shadow-blue-500/5'
+                    : 'border-slate-800 hover:border-slate-700'
+                }`}
+              >
+                {isRecommended && (
+                  <span className="absolute -top-2.5 right-6 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-blue-600 text-white shadow-md flex items-center space-x-1">
+                    <Sparkles className="w-3 h-3 text-cyan-300" />
+                    <span>Recommended</span>
+                  </span>
+                )}
+                <div className="flex items-start justify-between gap-4">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center space-x-2">
+                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-500/15 text-blue-400 border border-blue-500/30">
+                        {scenario.termYears}-Year Commitment
+                      </span>
+                      <span className="text-[11px] text-slate-400 bg-slate-950 px-2 py-0.5 rounded border border-slate-800">
+                        {scenario.riskLevel}
                     </span>
                   </div>
                   <h3 className="text-base font-bold text-white">{scenario.name}</h3>
@@ -159,7 +164,8 @@ export default async function SavingsPlansPage() {
                 </a>
               </div>
             </div>
-          ))}
+          );
+        })}
         </div>
       </div>
     </div>

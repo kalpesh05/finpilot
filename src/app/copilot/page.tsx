@@ -125,6 +125,29 @@ export default function CopilotPage() {
     }
   };
 
+  const handleResetChat = () => {
+    setMessages([
+      {
+        id: 'welcome',
+        sender: 'assistant',
+        text: `👋 **Welcome to your AI FinOps Copilot!**\n\nI have real-time read access to your connected AWS cost snapshots, detected anomalies, Kubernetes pod economics, and 1-click optimization playbooks.\n\nAsk me anything in plain English, or select a starter prompt below:`,
+        suggestions: [
+          'Why did NAT Gateway spike?',
+          'Show 1-click zero-downtime quick wins',
+          'How much can we save with Savings Plans?',
+          'Generate Terraform to upgrade gp2 to gp3',
+        ],
+        referencedLinks: [
+          { label: 'Executive Dashboard', href: '/' },
+          { label: 'Cost Anomaly Hunter', href: '/anomalies' },
+          { label: 'Cloud Architecture Topology', href: '/architecture' },
+        ],
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      },
+    ]);
+    setInputPrompt('');
+  };
+
   const handleCopy = (id: string, code: string) => {
     navigator.clipboard.writeText(code);
     setCopiedId(id);
@@ -132,30 +155,40 @@ export default function CopilotPage() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6 pb-28">
+    <div className="max-w-4xl mx-auto h-[calc(100vh-140px)] flex flex-col space-y-4">
       {/* Header */}
-      <div className="bg-gradient-to-r from-blue-950/40 via-slate-900 to-slate-950 border border-slate-800 rounded-2xl p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-1.5">
-          <div className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">
+      <div className="shrink-0 bg-gradient-to-r from-blue-950/40 via-slate-900 to-slate-950 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="space-y-1">
+          <div className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">
             <Bot className="w-3.5 h-3.5" />
             <span>AI FinOps & DevOps Copilot</span>
           </div>
-          <h1 className="text-2xl font-extrabold text-white tracking-tight">
+          <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
             Conversational Cloud Intelligence
           </h1>
           <p className="text-xs text-slate-400 max-w-xl leading-relaxed">
-            Query live spend metrics, trace sudden billing anomalies, generate Terraform scripts, and model Savings Plans with plain-English questions.
+            Query live spend metrics, trace sudden billing anomalies, generate Terraform scripts, and model Savings Plans.
           </p>
         </div>
 
-        <div className="flex items-center space-x-2 bg-slate-950/80 border border-slate-800 px-3.5 py-2 rounded-xl text-xs text-slate-400 shrink-0">
-          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-          <span>Live AWS Database Context</span>
+        <div className="flex items-center space-x-2 shrink-0">
+          <button
+            onClick={handleResetChat}
+            className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-slate-700 text-slate-300 hover:text-white transition-all text-xs"
+            title="Reset to new conversation"
+          >
+            <RefreshCw className="w-3 h-3 text-slate-400" />
+            <span>New Chat</span>
+          </button>
+          <div className="flex items-center space-x-1.5 bg-slate-950/80 border border-slate-800 px-3 py-1.5 rounded-xl text-xs text-slate-400">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            <span>Live DB</span>
+          </div>
         </div>
       </div>
 
       {/* Starter Prompts */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs">
+      <div className="shrink-0 flex items-center gap-2 overflow-x-auto pb-1 text-xs">
         {STARTER_PROMPTS.map((prompt) => {
           const Icon = prompt.icon;
           return (
@@ -163,7 +196,7 @@ export default function CopilotPage() {
               key={prompt.label}
               onClick={() => handleSend(prompt.label)}
               disabled={loading}
-              className="flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-800 hover:border-slate-700 text-slate-300 hover:text-white transition-all whitespace-nowrap shrink-0 shadow-sm disabled:opacity-50"
+              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-800 hover:border-slate-700 text-slate-300 hover:text-white transition-all whitespace-nowrap shrink-0 shadow-sm disabled:opacity-50 text-[11px]"
             >
               <Icon className="w-3.5 h-3.5 text-blue-400" />
               <span>{prompt.label}</span>
@@ -172,8 +205,8 @@ export default function CopilotPage() {
         })}
       </div>
 
-      {/* Conversation Window */}
-      <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 sm:p-6 space-y-6 min-h-[480px]">
+      {/* Conversation Window (Scrollable area) */}
+      <div className="flex-1 overflow-y-auto bg-slate-900/80 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-5">
         {messages.map((msg) => (
           <div
             key={msg.id}
@@ -277,13 +310,13 @@ export default function CopilotPage() {
         <div ref={chatEndRef} />
       </div>
 
-      {/* Query Input Box */}
+      {/* Query Input Box (Pinned to bottom) */}
       <form
         onSubmit={(e) => {
           e.preventDefault();
           handleSend();
         }}
-        className="relative flex items-center"
+        className="shrink-0 relative flex items-center pt-1"
       >
         <input
           type="text"

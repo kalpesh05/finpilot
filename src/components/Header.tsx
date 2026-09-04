@@ -1,0 +1,232 @@
+'use client';
+
+import React, { useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { Menu, Search, RefreshCw, CheckCircle2, AlertCircle } from 'lucide-react';
+import AccountSwitcher from './AccountSwitcher';
+import { useToast } from '@/lib/toast-context';
+
+// ─── Breadcrumb map ───────────────────────────────────────────────────────────
+const ROUTE_LABELS: Record<string, string> = {
+  '/': 'Overview',
+  '/copilot': 'AI Copilot',
+  '/services': 'Services Spend',
+  '/tags': 'Tags & Allocation',
+  '/anomalies': 'Cost Anomalies',
+  '/savings-plans': 'Savings Plans & RIs',
+  '/architecture': 'Architecture Topology',
+  '/kubernetes': 'Kubernetes',
+  '/devops': 'DevOps Playbooks',
+  '/cicd': 'CI/CD Cost Guard',
+  '/reports': 'Executive Reports',
+  '/connect': 'Cloud Connections',
+  '/settings': 'Platform Settings',
+};
+
+// ─── Types ────────────────────────────────────────────────────────────────────
+interface HeaderProps {
+  connectionStatus?: string;
+  isDemoMode?: boolean;
+  onMobileMenuOpen: () => void;
+}
+
+// ─── Component ────────────────────────────────────────────────────────────────
+export default function Header({
+  connectionStatus = 'disconnected',
+  isDemoMode = false,
+  onMobileMenuOpen,
+}: HeaderProps) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncSuccess, setSyncSuccess] = useState(false);
+  const [lastSyncedTime, setLastSyncedTime] = useState<string>('Just now');
+
+  // Derive breadcrumb from current route
+  const getBreadcrumb = () => {
+    // Handle nested routes like /services/rds
+    const segments = pathname.split('/').filter(Boolean);
+    if (segments.length === 0) return { section: 'FinOps', page: 'Overview' };
+
+    const topLevel = '/' + segments[0];
+    const pageLabel = ROUTE_LABELS[topLevel] ?? segments[0].charAt(0).toUpperCase() + segments[0].slice(1).replace(/-/g, ' ');
+
+    // Determine section group
+    const section =
+      ['/copilot', '/'].includes(topLevel)
+        ? 'FinOps'
+        : ['/services', '/tags', '/anomalies', '/savings-plans'].includes(topLevel)
+        ? 'Cost Intelligence'
+        : ['/architecture', '/kubernetes', '/devops', '/cicd'].includes(topLevel)
+        ? 'Infrastructure'
+        : 'Governance';
+
+    const subPage = segments.length > 1
+      ? segments[segments.length - 1].replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+      : null;
+
+    return { section, page: pageLabel, subPage };
+  };
+
+  const crumb = getBreadcrumb();
+
+  const { toast } = useToast();
+
+  const handleSync = async () => {
+    setIsSyncing(true);
+    setSyncSuccess(false);
+    try {
+      const res = await fetch('/api/sync', { method: 'POST' });
+      if (res.ok) {
+        setSyncSuccess(true);
+        setLastSyncedTime(
+          new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        );
+        toast.success('AWS telemetry and billing data synced successfully.', 'Sync Complete');
+        setTimeout(() => setSyncSuccess(false), 4000);
+        router.refresh();
+      } else {
+        toast.error('Failed to sync AWS telemetry. Please verify connection credentials.', 'Sync Error');
+      }
+    } catch (e) {
+      console.error(e);
+      toast.error('Network or server error occurred during AWS sync.', 'Sync Failed');
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  return (
+    <header className="h-14 shrink-0 sticky top-0 z-40 flex items-center border-b border-slate-800/80 bg-[#090d16]/90 backdrop-blur-md px-4 gap-4">
+      {/* ── Mobile menu toggle ───────────────────────────────────────────── */}
+      <button
+        onClick={onMobileMenuOpen}
+        aria-label="Open navigation menu"
+        className="md:hidden flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors shrink-0"
+      >
+        <Menu className="w-5 h-5" />
+      </button>
+
+      {/* ── Breadcrumb + Account Switcher ────────────────────────────────── */}
+      <div className="flex items-center gap-3 shrink-0">
+        {/* Breadcrumb */}
+        <nav aria-label="Breadcrumb" className="hidden sm:flex items-center text-xs">
+          <span className="text-slate-500">{crumb.section}</span>
+          <span className="text-slate-700 mx-1.5">/</span>
+          <span className="text-slate-200 font-medium">{crumb.page}</span>
+          {crumb.subPage && (
+            <>
+              <span className="text-slate-700 mx-1.5">/</span>
+              <span className="text-slate-300">{crumb.subPage}</span>
+            </>
+          )}
+        </nav>
+
+        {/* Vertical divider */}
+        <div className="hidden sm:block w-px h-5 bg-slate-800" />
+
+        {/* Account Switcher — moved from navbar to here */}
+        <AccountSwitcher />
+      </div>
+
+      {/* ── Global Search (center, flexible) ─────────────────────────────── */}
+      <div className="flex-1 max-w-md hidden md:block">
+        <button
+          type="button"
+          onClick={() => {
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('finpilot-open-command-palette'));
+            }
+          }}
+          className="w-full relative flex items-center bg-slate-900/80 border border-slate-800 hover:border-slate-700 rounded-lg pl-9 pr-3 py-1.5 text-xs text-slate-400 hover:text-slate-300 transition-all text-left group"
+          aria-label="Search services, playbooks, anomalies, or commands"
+        >
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500 group-hover:text-slate-400" />
+          <span className="truncate">Search services, playbooks, anomalies...</span>
+          <kbd className="ml-auto px-1.5 py-0.5 text-[10px] font-mono text-slate-500 bg-slate-800/80 rounded border border-slate-700/80">
+            ⌘K
+          </kbd>
+        </button>
+      </div>
+
+      {/* ── Right Controls ───────────────────────────────────────────────── */}
+      <div className="ml-auto flex items-center gap-3 shrink-0">
+        {/* Demo mode banner tag — shown inline in header if active */}
+        {isDemoMode && (
+          <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/25">
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+            Demo Mode
+          </span>
+        )}
+
+        {/* Sync button — only shown when live AWS connected */}
+        {connectionStatus === 'active' && (
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleSync}
+              disabled={isSyncing}
+              aria-label={isSyncing ? 'Syncing AWS data…' : 'Sync AWS data now'}
+              className={`
+                inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all
+                ${syncSuccess
+                  ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/30'
+                  : isSyncing
+                  ? 'bg-blue-600/20 text-blue-300 border border-blue-500/30 cursor-not-allowed'
+                  : 'bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-600/20'
+                }
+              `}
+            >
+              {syncSuccess ? (
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+              ) : (
+                <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+              )}
+              <span className="hidden sm:inline">
+                {isSyncing ? 'Syncing…' : syncSuccess ? 'Synced!' : 'Sync AWS'}
+              </span>
+            </button>
+
+            {syncSuccess && lastSyncedTime && (
+              <span className="hidden xl:inline text-[10px] text-slate-500 font-mono">
+                {lastSyncedTime}
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* Vertical divider */}
+        <div className="w-px h-5 bg-slate-800" />
+
+        {/* Connection status beacon */}
+        <div
+          className="flex items-center gap-1.5 text-xs"
+          aria-label={`Connection status: ${connectionStatus === 'active' ? (isDemoMode ? 'Demo Account' : 'AWS Live') : 'Not Connected'}`}
+        >
+          <span
+            className={`w-2 h-2 rounded-full ${
+              connectionStatus === 'active'
+                ? 'bg-emerald-400 ring-2 ring-emerald-500/25 animate-pulse'
+                : 'bg-slate-600'
+            }`}
+          />
+          <span className="hidden sm:inline text-[11px] font-medium text-slate-300">
+            {connectionStatus === 'active'
+              ? isDemoMode
+                ? 'Demo Account'
+                : 'AWS Live'
+              : 'Not Connected'}
+          </span>
+        </div>
+
+        {/* User avatar */}
+        <div
+          className="w-7 h-7 rounded-lg bg-indigo-600/25 border border-indigo-500/30 flex items-center justify-center text-[11px] font-bold text-indigo-300 cursor-default select-none"
+          title="Signed in"
+          aria-label="User profile"
+        >
+          FP
+        </div>
+      </div>
+    </header>
+  );
+}

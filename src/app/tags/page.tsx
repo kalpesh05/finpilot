@@ -15,6 +15,7 @@ import {
   Server,
   ArrowRight
 } from 'lucide-react';
+import { PageHeader } from '@/components/PageHeader';
 
 export const revalidate = 0;
 
@@ -29,39 +30,30 @@ export default async function TagAllocationPage() {
   const audit = analyzeTagAllocations(totalMonthlySpend);
 
   return (
-    <div className="space-y-8 pb-32">
+    <div className="space-y-8 tabular-nums">
       {/* Hero Header */}
-      <div className="bg-gradient-to-r from-blue-950/40 via-slate-900 to-slate-950 border border-slate-800 rounded-2xl p-6 sm:p-8">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="space-y-2 max-w-2xl">
-            <div className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">
-              <Tags className="w-3.5 h-3.5" />
-              <span>FinOps Chargeback & Governance</span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              Tag-Based Cost Allocation & Unit Economics
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-              Slice and dice your AWS infrastructure spend by Environment, Project, and Team tags. 
-              Identify untagged ghost resources leaking cloud budget without team accountability.
-            </p>
-          </div>
-
+      <PageHeader
+        badge="FinOps Chargeback & Governance"
+        badgeIcon={<Tags className="w-3.5 h-3.5" />}
+        badgeVariant="blue"
+        title="Tag-Based Cost Allocation & Unit Economics"
+        description="Slice and dice your AWS infrastructure spend by Environment, Project, and Team tags. Identify untagged ghost resources leaking cloud budget without team accountability."
+        rightWidget={
           <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-5 min-w-[220px] text-right space-y-1 shrink-0">
             <span className="text-xs text-slate-500 uppercase font-semibold block">
               Tagging Governance Score
             </span>
-            <div className="text-3xl font-extrabold text-white flex items-center justify-end space-x-2">
+            <div className="text-3xl font-extrabold text-white flex items-center justify-end space-x-2 tabular-nums">
               <span className={audit.governanceScorePercent >= 70 ? 'text-emerald-400' : 'text-amber-400'}>
                 {audit.governanceScorePercent}%
               </span>
             </div>
-            <span className="text-[11px] text-slate-400 block">
+            <span className="text-[11px] text-slate-400 block tabular-nums">
               ${audit.untaggedSpendUsd.toLocaleString()} untagged monthly spend
             </span>
           </div>
-        </div>
-      </div>
+        }
+      />
 
       {/* Untagged Infrastructure Warnings */}
       {audit.untaggedWarnings.length > 0 && (

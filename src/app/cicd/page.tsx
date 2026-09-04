@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import {
   Wrench,
   Terminal,
@@ -18,10 +19,13 @@ import {
   ArrowRight,
   Send,
   Zap,
-  CheckCircle2
+  CheckCircle2,
+  Bot
 } from 'lucide-react';
 import { DiagnosticResult } from '@/lib/devops/ci-troubleshooter';
 import { PipelineConfig, GeneratedPipeline } from '@/lib/devops/pipeline-generator';
+import { PageHeader } from '@/components/PageHeader';
+import { CodeBlock } from '@/components/CodeBlock';
 
 const SAMPLE_LOGS = {
   docker_socket: `[ERROR] Step 4/8 : RUN docker build -t my-app .
@@ -126,22 +130,34 @@ export default function CiCdPage() {
   };
 
   return (
-    <div className="max-w-5xl mx-auto space-y-8 pb-32">
+    <div className="space-y-8">
       {/* Hero Header */}
-      <div className="bg-gradient-to-r from-blue-950/40 via-slate-900 to-slate-950 border border-slate-800 rounded-2xl p-6 sm:p-8">
-        <div className="max-w-2xl space-y-2">
-          <div className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">
-            <Cpu className="w-3.5 h-3.5" />
-            <span>DevOps CI/CD Engineering Suite</span>
+      <PageHeader
+        badge="DevOps CI/CD Engineering Suite"
+        badgeIcon={<Cpu className="w-3.5 h-3.5" />}
+        badgeVariant="blue"
+        title="CI/CD Pipeline Architect & Troubleshooter"
+        description="Diagnose and fix broken Jenkins, GitHub Actions, or GitLab pipelines with root-cause insights. Or generate production-grade declarative pipelines with BuildKit caching, ECR deployment, and FinOps shift-left cost guardrails."
+      />
+
+      {/* AI Copilot Contextual Bridge */}
+      <div className="bg-gradient-to-r from-indigo-950/40 via-slate-900 to-slate-950 border border-indigo-800/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center space-x-3">
+          <div className="w-9 h-9 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 shrink-0">
+            <Bot className="w-5 h-5" />
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-            CI/CD Pipeline Architect & Troubleshooter
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-            Diagnose and fix broken Jenkins, GitHub Actions, or GitLab pipelines with root-cause insights. 
-            Or generate production-grade declarative pipelines with BuildKit caching, ECR deployment, and FinOps shift-left cost guardrails.
-          </p>
+          <div>
+            <h3 className="text-xs font-bold text-white">Need conversational CI/CD cost debugging?</h3>
+            <p className="text-[11px] text-slate-400">Ask the AI Copilot to analyze build minutes, container cache bloat, and runner sizing.</p>
+          </div>
         </div>
+        <Link
+          href="/copilot"
+          className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white shrink-0 shadow-sm transition-colors"
+        >
+          <span>Open Copilot</span>
+          <ArrowRight className="w-3.5 h-3.5" />
+        </Link>
       </div>
 
       {/* Navigation Tabs */}
@@ -298,24 +314,12 @@ export default function CiCdPage() {
                   </div>
 
                   {issue.copyableSnippet && (
-                    <div className="space-y-1.5 pt-2">
-                      <div className="flex items-center justify-between text-xs text-slate-400">
-                        <span className="font-semibold flex items-center space-x-1">
-                          <Terminal className="w-3.5 h-3.5 text-blue-400" />
-                          <span>Copyable Fix Command / Configuration Snippet</span>
-                        </span>
-                        <button
-                          onClick={() => handleCopy(issue.copyableSnippet)}
-                          className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors flex items-center space-x-1 text-[11px]"
-                        >
-                          {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                          <span>{copied ? 'Copied' : 'Copy Snippet'}</span>
-                        </button>
-                      </div>
-
-                      <pre className="bg-slate-950 border border-slate-800 rounded-xl p-4 text-xs font-mono text-cyan-300 overflow-x-auto leading-relaxed">
-                        <code>{issue.copyableSnippet}</code>
-                      </pre>
+                    <div className="pt-2">
+                      <CodeBlock
+                        code={issue.copyableSnippet}
+                        language="bash"
+                        title="Copyable Fix Command / Configuration Snippet"
+                      />
                     </div>
                   )}
 
@@ -463,9 +467,12 @@ export default function CiCdPage() {
                 </div>
               </div>
 
-              <pre className="bg-slate-950 border border-slate-800 rounded-xl p-4 text-xs font-mono text-emerald-300 overflow-x-auto leading-relaxed max-h-[500px]">
-                <code>{generatedPipeline.code}</code>
-              </pre>
+              <CodeBlock
+                code={generatedPipeline.code}
+                language={platform === 'jenkins' ? 'groovy' : 'yaml'}
+                title={generatedPipeline.filename}
+                maxHeight="max-h-[500px]"
+              />
 
               <div className="pt-2 border-t border-slate-800 space-y-1">
                 <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">

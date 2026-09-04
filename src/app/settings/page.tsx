@@ -26,8 +26,11 @@ import {
   UserX,
   UserPlus,
   Palette,
-  Eye
+  Eye,
+  Sliders
 } from 'lucide-react';
+import { PageHeader } from '@/components/PageHeader';
+import { useToast } from '@/lib/toast-context';
 
 interface AuditLogItem {
   id: string;
@@ -71,6 +74,7 @@ interface UserItem {
 
 export default function SettingsPage() {
   const router = useRouter();
+  const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<'accounts' | 'slack' | 'team' | 'branding' | 'audit'>('accounts');
 
   // Multi-Account state
@@ -187,14 +191,20 @@ export default function SettingsPage() {
       });
       const data = await res.json();
       if (!res.ok || data.error) {
-        setSlackFeedback({ type: 'error', message: data.error || 'Failed to save webhook.' });
+        const err = data.error || 'Failed to save webhook.';
+        setSlackFeedback({ type: 'error', message: err });
+        toast.error(err, 'Webhook Failed');
       } else {
-        setSlackFeedback({ type: 'success', message: 'Slack alert channel saved and activated!' });
+        const msg = 'Slack alert channel saved and activated!';
+        setSlackFeedback({ type: 'success', message: msg });
+        toast.success(msg, 'Slack Connected');
         setWebhooks((prev) => [data.webhook, ...prev]);
         setSlackUrl('');
       }
     } catch (err: any) {
-      setSlackFeedback({ type: 'error', message: err.message || 'Error saving webhook.' });
+      const errMsg = err.message || 'Error saving webhook.';
+      setSlackFeedback({ type: 'error', message: errMsg });
+      toast.error(errMsg, 'Webhook Error');
     } finally {
       setSlackSaving(false);
     }
@@ -218,15 +228,21 @@ export default function SettingsPage() {
       });
       const data = await res.json();
       if (!res.ok || data.error) {
-        setInviteFeedback({ type: 'error', message: data.error || 'Failed to add user' });
+        const err = data.error || 'Failed to add user';
+        setInviteFeedback({ type: 'error', message: err });
+        toast.error(err, 'Invite Failed');
       } else {
-        setInviteFeedback({ type: 'success', message: `Added ${inviteEmail} as ${inviteRole}!` });
+        const msg = `Added ${inviteEmail} as ${inviteRole}!`;
+        setInviteFeedback({ type: 'success', message: msg });
+        toast.success(msg, 'Team Member Invited');
         setUsers((prev) => [...prev, data.user]);
         setInviteEmail('');
         setInviteName('');
       }
     } catch (err: any) {
-      setInviteFeedback({ type: 'error', message: err.message || 'Error inviting user' });
+      const errMsg = err.message || 'Error inviting user';
+      setInviteFeedback({ type: 'error', message: errMsg });
+      toast.error(errMsg, 'Invite Error');
     } finally {
       setInviteLoading(false);
     }
@@ -242,8 +258,10 @@ export default function SettingsPage() {
       setUsers((prev) =>
         prev.map((u) => (u.id === userId ? { ...u, role: newRole } : u))
       );
+      toast.success(`Role updated to ${newRole}.`, 'Permissions Updated');
     } catch (err) {
       console.error(err);
+      toast.error('Failed to update role.', 'Update Failed');
     }
   };
 
@@ -265,13 +283,19 @@ export default function SettingsPage() {
       });
       const data = await res.json();
       if (!res.ok || data.error) {
-        setBrandingFeedback({ type: 'error', message: data.error || 'Failed to save branding' });
+        const err = data.error || 'Failed to save branding';
+        setBrandingFeedback({ type: 'error', message: err });
+        toast.error(err, 'Branding Error');
       } else {
-        setBrandingFeedback({ type: 'success', message: 'Agency branding and white-label theme updated!' });
+        const msg = 'Agency branding and white-label theme updated!';
+        setBrandingFeedback({ type: 'success', message: msg });
+        toast.success(msg, 'Branding Saved');
         router.refresh();
       }
     } catch (err: any) {
-      setBrandingFeedback({ type: 'error', message: err.message || 'Error saving branding' });
+      const errMsg = err.message || 'Error saving branding';
+      setBrandingFeedback({ type: 'error', message: errMsg });
+      toast.error(errMsg, 'Save Failed');
     } finally {
       setBrandingSaving(false);
     }
@@ -290,9 +314,11 @@ export default function SettingsPage() {
           isDefault: a.id === accountId,
         }))
       );
+      toast.success('Default active AWS account updated.', 'Account Switched');
       router.refresh();
     } catch (err) {
       console.error(err);
+      toast.error('Failed to switch default account.', 'Switch Failed');
     }
   };
 
@@ -308,8 +334,10 @@ export default function SettingsPage() {
         prev.map((a) => (a.id === accountId ? { ...a, accountName: renameValue } : a))
       );
       setEditingAccountId(null);
+      toast.success('Account alias updated successfully.', 'Account Renamed');
     } catch (err) {
       console.error(err);
+      toast.error('Failed to rename account.', 'Rename Failed');
     }
   };
 
@@ -318,6 +346,7 @@ export default function SettingsPage() {
     try {
       const res = await fetch('/api/disconnect', { method: 'POST' });
       if (res.ok) {
+        toast.warning('AWS account connection removed.', 'Disconnected');
         setDisconnected(true);
         setShowConfirm(false);
         router.refresh();
@@ -341,78 +370,102 @@ export default function SettingsPage() {
   const defaultAccount = accounts.find((a) => a.isDefault) || accounts[0];
 
   return (
-    <div className="max-w-4xl mx-auto space-y-8 pb-32">
-      <div>
-        <h1 className="text-2xl font-bold text-white tracking-tight">
-          Platform Settings & Configurations
-        </h1>
-        <p className="text-xs text-slate-400 mt-1">
-          Manage multi-account AWS connections, configure Slack alerts, assign team roles, customize white-label branding, and inspect audit trails.
-        </p>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        badge="Platform Governance"
+        badgeIcon={<Sliders className="w-3.5 h-3.5" />}
+        badgeVariant="blue"
+        title="Platform Settings & Configurations"
+        description="Manage multi-account AWS connections, configure Slack alerts, assign team roles, customize white-label branding, and inspect audit trails."
+      />
 
-      {/* Settings Navigation Tabs */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 pb-2 text-xs font-semibold">
-        <button
-          onClick={() => setActiveTab('accounts')}
-          className={`flex items-center space-x-2 px-3 py-2 rounded-lg transition-colors ${
-            activeTab === 'accounts'
-              ? 'bg-blue-600/15 text-blue-400 border border-blue-500/30'
-              : 'text-slate-400 hover:text-white'
-          }`}
-        >
-          <Building className="w-3.5 h-3.5" />
-          <span>AWS Accounts ({accounts.length})</span>
-        </button>
+      <div className="flex flex-col md:flex-row gap-6 items-start">
+        {/* Left Category Navigation Panel */}
+        <aside className="w-full md:w-56 shrink-0 bg-slate-900/80 border border-slate-800 rounded-2xl p-2 space-y-1">
+          <button
+            onClick={() => setActiveTab('accounts')}
+            className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
+              activeTab === 'accounts'
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+            }`}
+          >
+            <div className="flex items-center space-x-2.5">
+              <Building className="w-4 h-4" />
+              <span>AWS Accounts</span>
+            </div>
+            <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${
+              activeTab === 'accounts' ? 'bg-blue-500/30 text-white' : 'bg-slate-800 text-slate-400'
+            }`}>
+              {accounts.length}
+            </span>
+          </button>
 
-        <button
-          onClick={() => setActiveTab('slack')}
-          className={`flex items-center space-x-2 px-3 py-2 rounded-lg transition-colors ${
-            activeTab === 'slack'
-              ? 'bg-blue-600/15 text-blue-400 border border-blue-500/30'
-              : 'text-slate-400 hover:text-white'
-          }`}
-        >
-          <Bell className="w-3.5 h-3.5" />
-          <span>Slack Alerting ({webhooks.length})</span>
-        </button>
+          <button
+            onClick={() => setActiveTab('slack')}
+            className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
+              activeTab === 'slack'
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+            }`}
+          >
+            <div className="flex items-center space-x-2.5">
+              <Bell className="w-4 h-4" />
+              <span>Alert Notifications</span>
+            </div>
+            <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${
+              activeTab === 'slack' ? 'bg-blue-500/30 text-white' : 'bg-slate-800 text-slate-400'
+            }`}>
+              {webhooks.length}
+            </span>
+          </button>
 
-        <button
-          onClick={() => setActiveTab('team')}
-          className={`flex items-center space-x-2 px-3 py-2 rounded-lg transition-colors ${
-            activeTab === 'team'
-              ? 'bg-blue-600/15 text-blue-400 border border-blue-500/30'
-              : 'text-slate-400 hover:text-white'
-          }`}
-        >
-          <Users className="w-3.5 h-3.5" />
-          <span>Team & RBAC ({users.length})</span>
-        </button>
+          <button
+            onClick={() => setActiveTab('team')}
+            className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
+              activeTab === 'team'
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+            }`}
+          >
+            <div className="flex items-center space-x-2.5">
+              <Users className="w-4 h-4" />
+              <span>Team & RBAC</span>
+            </div>
+            <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${
+              activeTab === 'team' ? 'bg-blue-500/30 text-white' : 'bg-slate-800 text-slate-400'
+            }`}>
+              {users.length}
+            </span>
+          </button>
 
-        <button
-          onClick={() => setActiveTab('branding')}
-          className={`flex items-center space-x-2 px-3 py-2 rounded-lg transition-colors ${
-            activeTab === 'branding'
-              ? 'bg-blue-600/15 text-blue-400 border border-blue-500/30'
-              : 'text-slate-400 hover:text-white'
-          }`}
-        >
-          <Palette className="w-3.5 h-3.5" />
-          <span>Branding & White-Label</span>
-        </button>
+          <button
+            onClick={() => setActiveTab('branding')}
+            className={`w-full flex items-center space-x-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
+              activeTab === 'branding'
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+            }`}
+          >
+            <Palette className="w-4 h-4" />
+            <span>White-Label Branding</span>
+          </button>
 
-        <button
-          onClick={() => setActiveTab('audit')}
-          className={`flex items-center space-x-2 px-3 py-2 rounded-lg transition-colors ${
-            activeTab === 'audit'
-              ? 'bg-blue-600/15 text-blue-400 border border-blue-500/30'
-              : 'text-slate-400 hover:text-white'
-          }`}
-        >
-          <History className="w-3.5 h-3.5" />
-          <span>Audit Log & Disconnect</span>
-        </button>
-      </div>
+          <button
+            onClick={() => setActiveTab('audit')}
+            className={`w-full flex items-center space-x-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
+              activeTab === 'audit'
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+            }`}
+          >
+            <History className="w-4 h-4" />
+            <span>Audit Trail & Security</span>
+          </button>
+        </aside>
+
+        {/* Right Content Area */}
+        <div className="flex-1 min-w-0 w-full space-y-6">
 
       {/* Tab 1: Multi-Account Management */}
       {activeTab === 'accounts' && (
@@ -1120,6 +1173,8 @@ export default function SettingsPage() {
           </div>
         </div>
       )}
+        </div>
+      </div>
     </div>
   );
 }

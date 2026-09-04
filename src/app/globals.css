@@ -2,17 +2,34 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ─── Design Tokens ──────────────────────────────────────────────────────── */
 :root {
-  --background: #090d16;
-  --foreground: #f8fafc;
+  --surface-base:    #090d16;
+  --surface-card:    #0f172a;
+  --surface-raised:  #1e293b;
+  --border-default:  rgba(30, 41, 59, 0.7);
+  --border-strong:   rgba(51, 65, 85, 0.9);
+  --text-primary:    #f1f5f9;
+  --text-secondary:  #94a3b8;
+  --text-muted:      #64748b;
+  --signal-success:  #10b981;
+  --signal-warning:  #f59e0b;
+  --signal-danger:   #f43f5e;
+  --signal-info:     #3b82f6;
+  --accent-brand:    #6366f1;
+}
+
+/* ─── Base ───────────────────────────────────────────────────────────────── */
+html, body {
+  overflow-x: hidden;          /* eliminate horizontal scroll globally */
 }
 
 body {
-  color: #f8fafc;
+  color: #f1f5f9;
   background-color: #090d16;
-  background-image: 
-    radial-gradient(at 0% 0%, rgba(37, 99, 235, 0.08) 0px, transparent 50%),
-    radial-gradient(at 100% 0%, rgba(99, 102, 241, 0.06) 0px, transparent 50%);
+  background-image:
+    radial-gradient(at 0% 0%, rgba(37, 99, 235, 0.07) 0px, transparent 50%),
+    radial-gradient(at 100% 0%, rgba(99, 102, 241, 0.05) 0px, transparent 50%);
   background-attachment: fixed;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Inter', sans-serif;
   min-height: 100vh;
@@ -20,13 +37,21 @@ body {
   padding: 0;
 }
 
-/* Custom scrollbar */
+/* ─── Financial Typography ───────────────────────────────────────────────── */
+/* Apply to any element that shows currency / numeric data */
+.tabular-nums,
+[data-metric] {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+/* ─── Custom Scrollbars ──────────────────────────────────────────────────── */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 ::-webkit-scrollbar-track {
-  background: #090d16;
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
   background: #1e293b;
@@ -36,6 +61,45 @@ body {
   background: #334155;
 }
 
+/* ─── Code / Monospace ───────────────────────────────────────────────────── */
 pre, code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    "Liberation Mono", "Courier New", monospace;
 }
+
+/* All <pre> blocks scroll horizontally instead of overflowing the viewport */
+pre {
+  overflow-x: auto;
+  white-space: pre;
+}
+
+/* ─── Print Media Styles (Executive Reports & PDF generation) ────────────── */
+@media print {
+  aside,
+  header,
+  nav,
+  .print\:hidden {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    background-image: none !important;
+  }
+
+  main {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+  }
+
+  #report-print-area {
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+}
+
+

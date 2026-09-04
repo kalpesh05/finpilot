@@ -14,6 +14,8 @@ import {
   CheckCircle2,
   Loader2
 } from 'lucide-react';
+import { PageHeader } from '@/components/PageHeader';
+import { ActionButton } from '@/components/ActionButton';
 
 interface ReportData {
   tenantName: string;
@@ -21,7 +23,7 @@ interface ReportData {
   forecast: number;
   totalSavings: number;
   annualSavings: number;
-  services: Array<{ name: string; spend: number; percent: number }>;
+  services: Array<{ name: string; spend: number; percent: number; isEstimated?: boolean }>;
   recommendations: Array<{
     type: string;
     resourceId: string;
@@ -50,41 +52,30 @@ export default function ReportsPage() {
   useEffect(() => {
     async function loadReportData() {
       try {
-        const [tagRes, brandRes] = await Promise.all([
-          fetch('/api/tags'),
+        const [reportRes, brandRes] = await Promise.all([
+          fetch('/api/reports'),
           fetch('/api/branding'),
         ]);
 
-        const tagJson = await tagRes.json();
+        const reportJson = await reportRes.json();
         const brandJson = await brandRes.json();
 
         if (brandJson?.branding) {
           setBranding(brandJson.branding);
         }
 
-        const total = tagJson?.audit?.totalAnalyzedSpendUsd || 14350;
-
-        setData({
-          tenantName: brandJson?.branding?.companyName ? `${brandJson.branding.companyName} Client Account` : 'Primary Cloud Organization',
-          totalSpend: total,
-          forecast: Math.round(total * 1.05),
-          totalSavings: Math.round(total * 0.22),
-          annualSavings: Math.round(total * 0.22 * 12),
-          services: [
-            { name: 'Amazon Elastic Compute Cloud (EC2)', spend: Math.round(total * 0.42), percent: 42 },
-            { name: 'Amazon Relational Database Service (RDS)', spend: Math.round(total * 0.24), percent: 24 },
-            { name: 'Amazon Simple Storage Service (S3)', spend: Math.round(total * 0.14), percent: 14 },
-            { name: 'Amazon CloudFront', spend: Math.round(total * 0.08), percent: 8 },
-            { name: 'Amazon CloudWatch', spend: Math.round(total * 0.06), percent: 6 },
-            { name: 'Amazon Route 53', spend: Math.round(total * 0.03), percent: 3 },
-          ],
-          recommendations: [
-            { type: 'EBS', resourceId: 'gp2-modernization-pool', savings: 140, reason: 'Upgrade legacy gp2 volumes to gp3 for 20% storage cost reduction and 3,000 baseline IOPS.' },
-            { type: 'EC2', resourceId: 'graviton-migration-fleet', savings: 380, reason: 'Modernize x86 instances to ARM64 Graviton3 for 20% direct price reduction.' },
-            { type: 'VPC', resourceId: 'gateway-vpc-endpoints', savings: 195, reason: 'Deploy free S3 Gateway VPC Endpoints to bypass NAT Gateway $0.045/GB data fees.' },
-            { type: 'CloudWatch', resourceId: 'log-retention-enforcement', savings: 85, reason: 'Cap log group retention at 30 days to stop perpetual accumulation.' },
-          ],
-        });
+        const report = reportJson?.report;
+        if (report) {
+          setData({
+            tenantName: brandJson?.branding?.companyName ? `${brandJson.branding.companyName} Client Account` : 'Primary Cloud Organization',
+            totalSpend: report.totalSpend,
+            forecast: report.forecast,
+            totalSavings: report.totalSavings,
+            annualSavings: report.annualSavings,
+            services: report.services,
+            recommendations: report.recommendations,
+          });
+        }
       } catch (err) {
         console.error(err);
       } finally {
@@ -131,37 +122,41 @@ export default function ReportsPage() {
   }
 
   return (
-    <div className="max-w-4xl mx-auto space-y-8 pb-32">
+    <div className="max-w-4xl mx-auto space-y-8 tabular-nums">
       {/* Action Header (Hidden in Print) */}
-      <div className="flex items-center justify-between print:hidden">
-        <div>
-          <h1 className="text-2xl font-bold text-white tracking-tight">Executive FinOps Audit Report</h1>
-          <p className="text-xs text-slate-400 mt-0.5">
-            White-labeled, audit-ready PDF and CSV summary formatted for clients and stakeholders
-          </p>
-        </div>
+      <div className="print:hidden">
+        <PageHeader
+          badge="Executive Briefing & Client Export"
+          badgeIcon={<FileText className="w-3.5 h-3.5" />}
+          badgeVariant="blue"
+          title="Executive FinOps Audit Report"
+          description="White-labeled, audit-ready PDF and CSV summary formatted for clients and stakeholders."
+          rightWidget={
+            <div className="flex items-center space-x-2">
+              <ActionButton
+                variant="secondary"
+                size="sm"
+                onClick={handleDownloadCsv}
+                icon={<Download className="w-3.5 h-3.5 text-blue-400" />}
+              >
+                Download CSV
+              </ActionButton>
 
-        <div className="flex items-center space-x-2">
-          <button
-            onClick={handleDownloadCsv}
-            className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 transition-colors flex items-center space-x-1.5"
-          >
-            <Download className="w-3.5 h-3.5 text-blue-400" />
-            <span>Download CSV</span>
-          </button>
-
-          <button
-            onClick={handlePrint}
-            className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow transition-colors flex items-center space-x-1.5"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            <span>Print / Save as PDF</span>
-          </button>
-        </div>
+              <ActionButton
+                variant="primary"
+                size="sm"
+                onClick={handlePrint}
+                icon={<Printer className="w-3.5 h-3.5" />}
+              >
+                Print / Save as PDF
+              </ActionButton>
+            </div>
+          }
+        />
       </div>
 
       {/* Printable Report Canvas */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 sm:p-10 space-y-8 shadow-xl print:bg-white print:text-black print:border-none print:p-0 print:shadow-none">
+      <div id="report-print-area" className="bg-slate-900 border border-slate-800 rounded-2xl p-8 sm:p-10 space-y-8 shadow-xl print:bg-white print:text-black print:border-none print:p-0 print:shadow-none">
         {/* Document Header with White-Label Branding */}
         <div className="border-b border-slate-800 print:border-gray-200 pb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center space-x-3">
@@ -255,8 +250,13 @@ export default function ReportsPage() {
               <tbody className="divide-y divide-slate-800 print:divide-gray-200 font-mono">
                 {data.services.map((svc) => (
                   <tr key={svc.name}>
-                    <td className="py-2.5 px-4 font-sans font-medium text-slate-200 print:text-gray-800">
-                      {svc.name}
+                    <td className="py-2.5 px-4 font-sans font-medium text-slate-200 print:text-gray-800 flex items-center gap-2">
+                      <span>{svc.name}</span>
+                      {svc.isEstimated && (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] bg-amber-500/10 text-amber-400 border border-amber-500/20 font-sans font-normal">
+                          estimated
+                        </span>
+                      )}
                     </td>
                     <td className="py-2.5 px-4 text-slate-300 print:text-gray-700">
                       ${svc.spend.toLocaleString()}

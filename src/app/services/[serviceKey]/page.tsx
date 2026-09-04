@@ -79,7 +79,7 @@ export default async function ServiceDetailPage({ params }: ServicePageProps) {
   });
 
   return (
-    <div className="space-y-8 pb-32">
+    <div className="space-y-8 tabular-nums">
       {/* Navigation Breadcrumb */}
       <div>
         <Link

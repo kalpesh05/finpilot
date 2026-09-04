@@ -26,11 +26,17 @@ import {
   X
 } from 'lucide-react';
 import { ArchitectureTopology, TopologyNode, generateTopologyMermaid } from '@/lib/aws/topology-engine';
+import EmptyState from '@/components/EmptyState';
+import { PageHeader } from '@/components/PageHeader';
+import { ActionButton } from '@/components/ActionButton';
+import { CodeBlock } from '@/components/CodeBlock';
+import TopologyGraphCanvas from '@/components/TopologyGraphCanvas';
 
 export default function ArchitecturePage() {
   const [topology, setTopology] = useState<ArchitectureTopology | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedNode, setSelectedNode] = useState<TopologyNode | null>(null);
+  const [viewMode, setViewMode] = useState<'graph' | 'swimlanes'>('graph');
   const [copied, setCopied] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
   const [copiedMermaid, setCopiedMermaid] = useState(false);
@@ -54,6 +60,16 @@ export default function ArchitecturePage() {
     loadData();
   }, []);
 
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowExportModal(false);
+    };
+    if (showExportModal) {
+      window.addEventListener('keydown', handleKeyDown);
+    }
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showExportModal]);
+
   const handleCopy = (text: string) => {
     navigator.clipboard.writeText(text);
     setCopied(true);
@@ -69,7 +85,7 @@ export default function ArchitecturePage() {
   const handleDownloadMermaid = (mermaidCode: string) => {
     const blob = new Blob([mermaidCode], { type: 'text/markdown;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
+    const link = document.createElement('link');
     link.setAttribute('href', url);
     link.setAttribute('download', `aws-cloud-architecture-topology-${new Date().toISOString().slice(0, 10)}.md`);
     document.body.appendChild(link);
@@ -88,9 +104,21 @@ export default function ArchitecturePage() {
 
   if (!topology) {
     return (
-      <div className="max-w-5xl mx-auto p-8 text-center text-slate-400 text-xs">
-        Unable to load architecture topology.
-      </div>
+      <EmptyState
+        icon={Network}
+        iconColor="text-blue-400"
+        iconBg="bg-blue-500/10 border-blue-500/20"
+        title="Architecture Topology Unavailable"
+        description="Unable to generate service dependency map. Ensure your AWS connection has read access to VPC, EC2, and CloudWatch."
+        primaryAction={{
+          label: 'Retry Topology Scan',
+          onClick: () => window.location.reload(),
+        }}
+        secondaryAction={{
+          label: 'Verify AWS Permissions',
+          href: '/connect',
+        }}
+      />
     );
   }
 
@@ -115,41 +143,62 @@ export default function ArchitecturePage() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto space-y-8 pb-32">
+    <div className="space-y-8 tabular-nums">
       {/* Header Banner */}
-      <div className="bg-gradient-to-r from-blue-950/40 via-slate-900 to-slate-950 border border-slate-800 rounded-2xl p-6 sm:p-8">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-2">
-            <div className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">
-              <Network className="w-3.5 h-3.5" />
-              <span>Interactive Architecture Topology & Cost Map</span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              Live Cloud Cost Topology
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-400 leading-relaxed max-w-2xl">
-              Visual map of connected AWS network, compute, and database components with real-time monthly dollar cost overlays and actionable optimization playbooks.
-            </p>
-            <div>
-              <button
-                onClick={() => setShowExportModal(true)}
-                className="inline-flex items-center space-x-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-sm transition-all"
-              >
-                <Share2 className="w-3.5 h-3.5" />
-                <span>Export Mermaid Diagram</span>
-              </button>
-            </div>
-          </div>
-
+      <PageHeader
+        badge="Interactive Architecture Topology & Cost Map"
+        badgeIcon={<Network className="w-3.5 h-3.5" />}
+        badgeVariant="blue"
+        title="Live Cloud Cost Topology"
+        description="Visual map of connected AWS network, compute, and database components with real-time monthly dollar cost overlays and actionable optimization playbooks."
+        rightWidget={
           <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-4 text-right space-y-0.5 shrink-0">
             <span className="text-[11px] font-semibold text-slate-400">Total Monthly Topology Spend</span>
-            <div className="text-2xl font-black text-white font-mono">
+            <div className="text-2xl font-black text-white font-mono tabular-nums">
               ${topology.totalMonthlyArchitectureCost.toLocaleString()}
             </div>
             <span className="text-[10px] text-emerald-400 font-semibold">{topology.nodes.length} Connected Infrastructure Nodes</span>
           </div>
+        }
+      >
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-900 border border-slate-800 text-xs">
+            <button
+              type="button"
+              onClick={() => setViewMode('graph')}
+              className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-md font-medium transition-colors ${
+                viewMode === 'graph'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Network className="w-3.5 h-3.5" />
+              <span>Interactive Graph</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('swimlanes')}
+              className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-md font-medium transition-colors ${
+                viewMode === 'swimlanes'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Layer Swimlanes</span>
+            </button>
+          </div>
+
+          <ActionButton
+            variant="secondary"
+            size="sm"
+            onClick={() => setShowExportModal(true)}
+            icon={<Share2 className="w-3.5 h-3.5" />}
+          >
+            Export Mermaid
+          </ActionButton>
         </div>
-      </div>
+      </PageHeader>
 
       {/* Layer Cost Summary Row */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
@@ -173,11 +222,18 @@ export default function ArchitecturePage() {
 
       {/* Main Canvas & Detail Drawer Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left 2 Cols: Architectural Layers Swimlanes */}
+        {/* Left 2 Cols: Architectural Canvas or Swimlanes */}
         <div className="lg:col-span-2 space-y-6">
-          {topology.layers.map((layer) => {
-            const layerNodes = getNodesByLayer(layer.id);
-            if (layerNodes.length === 0) return null;
+          {viewMode === 'graph' ? (
+            <TopologyGraphCanvas
+              topology={topology}
+              selectedNode={selectedNode}
+              onSelectNode={setSelectedNode}
+            />
+          ) : (
+            topology.layers.map((layer) => {
+              const layerNodes = getNodesByLayer(layer.id);
+              if (layerNodes.length === 0) return null;
 
             return (
               <div
@@ -252,7 +308,7 @@ export default function ArchitecturePage() {
                 </div>
               </div>
             );
-          })}
+          }))}
         </div>
 
         {/* Right Col: Node Inspector & Remediation Drawer */}
@@ -339,19 +395,12 @@ export default function ArchitecturePage() {
 
                   {selectedNode.recommendation.actionableCmd && (
                     <div className="space-y-1.5 pt-1">
-                      <div className="flex items-center justify-between text-[10px] text-slate-400">
-                        <span>Actionable AWS CLI Fix</span>
-                        <button
-                          onClick={() => handleCopy(selectedNode.recommendation!.actionableCmd!)}
-                          className="flex items-center space-x-1 text-slate-300 hover:text-white"
-                        >
-                          {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                          <span>{copied ? 'Copied' : 'Copy'}</span>
-                        </button>
-                      </div>
-                      <pre className="bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-[10px] font-mono text-cyan-300 overflow-x-auto">
-                        <code>{selectedNode.recommendation.actionableCmd}</code>
-                      </pre>
+                      <span className="text-[10px] text-slate-400 font-semibold block">Actionable AWS CLI Fix</span>
+                      <CodeBlock
+                        code={selectedNode.recommendation.actionableCmd}
+                        language="bash"
+                        showCopy={true}
+                      />
                     </div>
                   )}
                 </div>
@@ -377,13 +426,23 @@ export default function ArchitecturePage() {
 
       {/* Export Mermaid Diagram Modal */}
       {showExportModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="modal-diagram-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowExportModal(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-in fade-in duration-200"
+        >
           <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-3xl w-full max-h-[85vh] overflow-hidden flex flex-col shadow-2xl">
             {/* Modal Header */}
             <div className="p-5 border-b border-slate-800 flex items-center justify-between">
               <div className="flex items-center space-x-2">
                 <Network className="w-4 h-4 text-blue-400" />
-                <h3 className="text-sm font-bold text-white">Export Cloud Architecture as Mermaid Diagram</h3>
+                <h3 id="modal-diagram-title" className="text-sm font-bold text-white">
+                  Export Cloud Architecture as Mermaid Diagram
+                </h3>
               </div>
               <button
                 onClick={() => setShowExportModal(false)}
@@ -420,9 +479,11 @@ export default function ArchitecturePage() {
                   </div>
                 </div>
 
-                <pre className="bg-slate-950 border border-slate-800 rounded-xl p-4 text-[11px] font-mono text-cyan-300 max-h-72 overflow-y-auto">
-                  <code>{mermaidCode}</code>
-                </pre>
+                <CodeBlock
+                  code={mermaidCode}
+                  language="markdown"
+                  showCopy={false}
+                />
               </div>
 
               {/* Embedding Help Card */}

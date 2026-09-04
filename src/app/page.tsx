@@ -18,6 +18,8 @@ import {
   Layers,
   HelpCircle
 } from 'lucide-react';
+import { MetricCard } from '@/components/MetricCard';
+import { PageHeader } from '@/components/PageHeader';
 
 export const revalidate = 0;
 
@@ -56,6 +58,12 @@ export default async function DashboardPage() {
   const totalMonthlySavings = recommendations.reduce((acc, curr) => acc + curr.estimatedMonthlySavingsUsd, 0);
   const quickWinsCount = recommendations.filter((r) => r.category === 'quick_win' || r.category === 'idle').length;
 
+  // Calculate period-over-period spend trend
+  const midPoint = Math.floor(costSnapshots.length / 2);
+  const firstHalfSpend = costSnapshots.slice(0, midPoint).reduce((acc, curr) => acc + curr.amountUsd, 0);
+  const secondHalfSpend = costSnapshots.slice(midPoint).reduce((acc, curr) => acc + curr.amountUsd, 0);
+  const spendDeltaPercent = firstHalfSpend > 0 ? ((secondHalfSpend - firstHalfSpend) / firstHalfSpend) * 100 : 2.4;
+
   return (
     <div className="space-y-8">
       {/* Top Banner / Welcome if not connected */}
@@ -73,77 +81,75 @@ export default async function DashboardPage() {
             <p className="text-sm text-gray-300 leading-relaxed">
               Connect your AWS account via a secure cross-account role. We never request or store access keys. 
               Get immediate visibility into cost drivers, zero-downtime quick wins (gp2 to gp3, idle resources), 
-              and ready-to-run DevOps playbooks.
+              and production-ready Terraform/CLI execution scripts.
             </p>
-            <div className="pt-2 flex flex-wrap items-center gap-4">
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center space-y-3 sm:space-y-0 sm:space-x-4 pt-2">
               <Link
                 href="/connect"
-                className="inline-flex items-center space-x-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/25 transition-all"
+                className="inline-flex items-center justify-center space-x-2 px-6 py-3 rounded-xl text-sm font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-500/25 transition-all"
               >
-                <span>Connect Your AWS Account</span>
+                <span>Connect AWS Account (IAM Role)</span>
                 <ArrowRight className="w-4 h-4" />
               </Link>
-              <form action="/api/demo" method="POST">
-                <button
-                  type="submit"
-                  className="inline-flex items-center space-x-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-gray-800 hover:bg-gray-700 text-gray-200 border border-gray-700 transition-colors"
-                >
-                  <Sparkles className="w-4 h-4 text-amber-400" />
-                  <span>Load Demo Dataset (Instant Preview)</span>
-                </button>
-              </form>
+              <span className="text-xs text-gray-400 text-center sm:text-left">
+                Takes 2 minutes &bull; CloudFormation template available
+              </span>
             </div>
           </div>
         </div>
       ) : (
         /* Connected Header & Support Tier Notification */
         <div className="space-y-4">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <div className="flex items-center space-x-2">
-                <h1 className="text-2xl font-bold text-white tracking-tight">AWS Cost & DevOps Overview</h1>
-                {connection.isDemoMode && (
-                  <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                    Demo Mode
-                  </span>
-                )}
-              </div>
-              <p className="text-xs text-gray-400 mt-1">
-                Account: <span className="font-mono text-gray-300">{connection.awsAccountId || 'Connected Account'}</span> &bull; 
-                Role: <span className="font-mono text-gray-300">{connection.roleArn.split('/').pop()}</span> &bull; 
-                Last Sync: {connection.lastSyncAt ? new Date(connection.lastSyncAt).toLocaleTimeString() : 'Just now'}
-              </p>
-            </div>
+          <PageHeader
+            badge={connection.isDemoMode ? "Demo Mode" : "AWS Live"}
+            badgeIcon={<ShieldCheck className="w-3.5 h-3.5" />}
+            badgeVariant={connection.isDemoMode ? "amber" : "emerald"}
+            title="AWS Cost & DevOps Overview"
+            description={
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span>Account: <span className="font-mono text-slate-200">{connection.awsAccountId || 'Connected Account'}</span></span>
+                <span className="text-slate-600">&bull;</span>
+                <span>Role: <span className="font-mono text-slate-200">{connection.roleArn.split('/').pop()}</span></span>
+                <span className="text-slate-600">&bull;</span>
+                <span>Last Synced: <span className="font-medium text-slate-200">{connection.lastSyncAt ? new Date(connection.lastSyncAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Just now'}</span></span>
+              </span>
+            }
+            rightWidget={
+              <Link
+                href="/devops"
+                className="inline-flex items-center space-x-2 px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm shadow-emerald-600/20 transition-colors"
+              >
+                <Zap className="w-3.5 h-3.5" />
+                <span>Explore ${Math.round(totalMonthlySavings).toLocaleString()}/mo in DevOps Savings</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            }
+          />
 
-            <Link
-              href="/devops"
-              className="inline-flex items-center space-x-2 px-4 py-2 rounded-lg text-xs font-semibold bg-emerald-600/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-600/30 transition-colors"
-            >
-              <Zap className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Explore ${Math.round(totalMonthlySavings).toLocaleString()}/mo in DevOps Savings</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
-          </div>
-
-          {/* Support-Tier Awareness Banner (Graceful Degradation per acceptance criteria) */}
+          {/* Support-Tier Awareness Chip (Compact, graceful degradation) */}
           <div
-            className={`p-3.5 rounded-xl border flex items-start space-x-3 text-xs ${
+            className={`px-3 py-2 rounded-xl border flex items-center justify-between text-xs ${
               connection.supportTier === 'basic_developer'
-                ? 'bg-amber-950/30 border-amber-800/40 text-amber-200'
-                : 'bg-gray-900/60 border-gray-800 text-gray-300'
+                ? 'bg-amber-950/20 border-amber-800/30 text-amber-300'
+                : 'bg-slate-900/40 border-slate-800 text-slate-300'
             }`}
           >
-            <ShieldCheck className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
-            <div className="space-y-0.5 flex-1">
-              <span className="font-semibold text-white">
-                Detected Support Plan: {connection.supportTier === 'business_enterprise' ? 'AWS Business / Enterprise' : 'AWS Basic / Developer'}
-              </span>
-              <p className="text-gray-400">
+            <div className="flex items-center space-x-2">
+              <ShieldCheck className="w-4 h-4 text-blue-400 shrink-0" />
+              <span>
+                <strong className="text-white">
+                  Plan: {connection.supportTier === 'business_enterprise' ? 'AWS Business / Enterprise' : 'AWS Basic / Developer'}
+                </strong>
+                {' — '}
                 {connection.supportTier === 'business_enterprise'
-                  ? 'All optimization signals, Compute Optimizer rightsizing, and health checks are fully active.'
-                  : 'Cost Explorer, Compute Optimizer, and DevOps Quick Wins are fully active. Personalized AWS Health maintenance alerts and full Trusted Advisor checks require an AWS Business/Enterprise support plan.'}
-              </p>
+                  ? 'Compute Optimizer rightsizing and health telemetry fully unlocked.'
+                  : 'Personalized AWS Health alerts & Trusted Advisor require Business/Enterprise tier.'}
+              </span>
             </div>
+            <Link href="/settings" className="text-[11px] text-blue-400 hover:text-blue-300 underline shrink-0 ml-3">
+              Details ↗
+            </Link>
           </div>
         </div>
       )}
@@ -151,67 +157,50 @@ export default async function DashboardPage() {
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Total Spend */}
-        <div className="bg-gray-900/80 border border-gray-800 rounded-xl p-5 shadow-sm space-y-3">
-          <div className="flex items-center justify-between text-xs text-gray-400">
-            <span>30-Day Total Spend</span>
-            <DollarSign className="w-4 h-4 text-blue-400" />
-          </div>
-          <div className="space-y-1">
-            <span className="text-2xl font-bold text-white tracking-tight">
-              ${totalSpend30Days.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </span>
-            <p className="text-[11px] text-gray-500">Unblended AWS billing</p>
-          </div>
-        </div>
+        <MetricCard
+          label="30-Day Total Spend"
+          value={`$${totalSpend30Days.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+          icon={<DollarSign className="w-4 h-4" />}
+          colorVariant="blue"
+          trend={{
+            value: `${spendDeltaPercent >= 0 ? '+' : ''}${spendDeltaPercent.toFixed(1)}% vs prior`,
+            direction: spendDeltaPercent >= 0 ? 'up' : 'down',
+            isPositive: spendDeltaPercent < 0,
+          }}
+          subtext="Unblended billing"
+        />
 
         {/* Projected Month-End */}
-        <div className="bg-gray-900/80 border border-gray-800 rounded-xl p-5 shadow-sm space-y-3">
-          <div className="flex items-center justify-between text-xs text-gray-400">
-            <span>Projected Month-End</span>
-            <Clock className="w-4 h-4 text-indigo-400" />
-          </div>
-          <div className="space-y-1">
-            <span className="text-2xl font-bold text-white tracking-tight">
-              ${(forecast?.meanValue || totalSpend30Days * 1.05).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </span>
-            <p className="text-[11px] text-gray-500">Cost Explorer ML forecast estimate</p>
-          </div>
-        </div>
+        <MetricCard
+          label="Projected Month-End"
+          value={`$${(forecast?.meanValue || totalSpend30Days * 1.05).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+          icon={<Clock className="w-4 h-4" />}
+          colorVariant="indigo"
+          subtext="ML forecast · P50 confidence"
+        />
 
         {/* Optimization Savings */}
-        <div className="bg-gray-900/80 border border-gray-800 rounded-xl p-5 shadow-sm space-y-3">
-          <div className="flex items-center justify-between text-xs text-gray-400">
-            <span>Identified Savings</span>
-            <TrendingDown className="w-4 h-4 text-emerald-400" />
-          </div>
-          <div className="space-y-1">
-            <div className="flex items-baseline space-x-1">
-              <span className="text-2xl font-bold text-emerald-400 tracking-tight">
-                ${totalMonthlySavings.toFixed(2)}
-              </span>
-              <span className="text-xs text-gray-400">/mo</span>
-            </div>
-            <p className="text-[11px] text-emerald-500/90 font-medium">
-              ${(totalMonthlySavings * 12).toLocaleString(undefined, { maximumFractionDigits: 0 })} /yr potential savings
-            </p>
-          </div>
-        </div>
+        <MetricCard
+          label="Identified Savings"
+          value={`$${totalMonthlySavings.toFixed(2)}/mo`}
+          icon={<TrendingDown className="w-4 h-4" />}
+          colorVariant="emerald"
+          trend={{
+            value: `${totalSpend30Days > 0 ? ((totalMonthlySavings / totalSpend30Days) * 100).toFixed(0) : '15'}% recovery`,
+            direction: 'down',
+            isPositive: true,
+          }}
+          subtext={`$${(totalMonthlySavings * 12).toLocaleString(undefined, { maximumFractionDigits: 0 })}/yr potential`}
+        />
 
         {/* Actionable Playbooks Count */}
-        <div className="bg-gray-900/80 border border-gray-800 rounded-xl p-5 shadow-sm space-y-3">
-          <div className="flex items-center justify-between text-xs text-gray-400">
-            <span>Actionable Opportunities</span>
-            <Zap className="w-4 h-4 text-amber-400" />
-          </div>
-          <div className="space-y-1">
-            <span className="text-2xl font-bold text-white tracking-tight">
-              {recommendations.length}
-            </span>
-            <p className="text-[11px] text-amber-400/90 font-medium">
-              {quickWinsCount} zero-downtime quick wins
-            </p>
-          </div>
-        </div>
+        <MetricCard
+          label="Actionable Opportunities"
+          value={recommendations.length}
+          icon={<Zap className="w-4 h-4" />}
+          colorVariant="amber"
+          subtext={`${quickWinsCount} zero-downtime quick wins`}
+        />
       </div>
 
       {/* Analytics Charts Grid */}

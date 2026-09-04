@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Zap,
   Check,
@@ -16,6 +16,9 @@ import {
   Loader2,
   CheckCircle2
 } from 'lucide-react';
+import { ActionButton } from '@/components/ActionButton';
+import { CodeBlock } from '@/components/CodeBlock';
+import { useToast } from '@/lib/toast-context';
 
 export interface PlaybookProps {
   id: string;
@@ -30,23 +33,42 @@ export interface PlaybookProps {
   consolePlaybook?: string | null;
 }
 
-export default function PlaybookCard({ item }: { item: PlaybookProps }) {
+export type PlaybookStatus = 'open' | 'in_progress' | 'implemented' | 'dismissed';
+
+export interface PlaybookCardProps {
+  item: PlaybookProps;
+  status?: PlaybookStatus;
+  onStatusChange?: (id: string, status: PlaybookStatus) => void;
+}
+
+export default function PlaybookCard({ item, status = 'open', onStatusChange }: PlaybookCardProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [activeTab, setActiveTab] = useState<'cli' | 'terraform' | 'console'>('cli');
-  const [copied, setCopied] = useState(false);
+  const [currentStatus, setCurrentStatus] = useState<PlaybookStatus>(status);
+
+  // Sync internal state if prop changes
+  useEffect(() => {
+    setCurrentStatus(status);
+  }, [status]);
 
   // 1-Click Remediation State
   const [remediating, setRemediating] = useState(false);
-  const [remediated, setRemediated] = useState(false);
+  const [remediated, setRemediated] = useState(status === 'implemented');
   const [remediationMsg, setRemediationMsg] = useState<string | null>(null);
   const [remediationError, setRemediationError] = useState<string | null>(null);
 
+  const { toast } = useToast();
   const annualSavings = Math.round(item.estimatedMonthlySavingsUsd * 12);
 
-  const handleCopy = (text: string) => {
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const handleStatusUpdate = (newStatus: PlaybookStatus) => {
+    setCurrentStatus(newStatus);
+    if (newStatus === 'implemented') {
+      setRemediated(true);
+    }
+    if (onStatusChange) {
+      onStatusChange(item.id, newStatus);
+    }
+    toast.info(`Playbook marked as ${newStatus.replace('_', ' ')}.`, 'Status Updated');
   };
 
   const handleApplyFix = async () => {
@@ -60,13 +82,20 @@ export default function PlaybookCard({ item }: { item: PlaybookProps }) {
       });
       const data = await res.json();
       if (!res.ok || data.error) {
-        setRemediationError(data.error || 'Remediation failed');
+        const errMsg = data.error || 'Remediation failed';
+        setRemediationError(errMsg);
+        toast.error(errMsg, 'Remediation Failed');
       } else {
+        const msg = data.result?.message || 'Resource upgraded successfully!';
         setRemediated(true);
-        setRemediationMsg(data.result?.message || 'Resource upgraded successfully!');
+        handleStatusUpdate('implemented');
+        setRemediationMsg(msg);
+        toast.success(msg, 'Fix Applied');
       }
     } catch (err: any) {
-      setRemediationError(err.message || 'Error executing remediation');
+      const errMsg = err.message || 'Error executing remediation';
+      setRemediationError(errMsg);
+      toast.error(errMsg, 'Remediation Error');
     } finally {
       setRemediating(false);
     }
@@ -135,9 +164,46 @@ export default function PlaybookCard({ item }: { item: PlaybookProps }) {
       ? item.terraformPlaybook || '# No Terraform snippet provided'
       : item.consolePlaybook || 'No console guide provided';
 
+  const getStatusBadge = (s: PlaybookStatus) => {
+    switch (s) {
+      case 'implemented':
+        return (
+          <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+            <CheckCircle2 className="w-3 h-3" />
+            <span>Implemented</span>
+          </span>
+        );
+      case 'in_progress':
+        return (
+          <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/30">
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
+            <span>In Progress</span>
+          </span>
+        );
+      case 'dismissed':
+        return (
+          <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-800 text-slate-500 border border-slate-700">
+            <span>Dismissed</span>
+          </span>
+        );
+      default:
+        return (
+          <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/25">
+            <span>Open</span>
+          </span>
+        );
+    }
+  };
+
   return (
-    <div className={`bg-slate-900/90 border rounded-xl overflow-hidden transition-all duration-200 ${
-      remediated ? 'border-emerald-500/50 bg-emerald-950/10' : 'border-slate-800 hover:border-slate-700'
+    <div className={`border rounded-xl overflow-hidden transition-all duration-200 ${
+      currentStatus === 'dismissed'
+        ? 'opacity-60 hover:opacity-100 bg-slate-900/40 border-slate-800/60'
+        : currentStatus === 'implemented' || remediated
+        ? 'border-emerald-500/50 bg-emerald-950/10'
+        : currentStatus === 'in_progress'
+        ? 'border-amber-500/40 bg-amber-950/10'
+        : 'bg-slate-900/90 border-slate-800 hover:border-slate-700'
     }`}>
       <div className="p-5">
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
@@ -145,11 +211,14 @@ export default function PlaybookCard({ item }: { item: PlaybookProps }) {
             <div className="flex flex-wrap items-center gap-2">
               {getCategoryBadge(item.category)}
               {getRiskBadge(item.riskLevel)}
+              {getStatusBadge(currentStatus)}
               <span className="text-xs font-mono text-slate-400 bg-slate-800 px-2 py-0.5 rounded">
                 {item.resourceType}: {item.resourceId}
               </span>
             </div>
-            <p className="text-sm text-slate-300 leading-relaxed font-normal">
+            <p className={`text-sm leading-relaxed font-normal ${
+              currentStatus === 'dismissed' ? 'line-through text-slate-500' : 'text-slate-300'
+            }`}>
               {item.findingReason}
             </p>
 
@@ -170,7 +239,9 @@ export default function PlaybookCard({ item }: { item: PlaybookProps }) {
 
           <div className="flex sm:flex-col items-baseline sm:items-end justify-between sm:justify-start pl-0 sm:pl-4 sm:border-l border-slate-800 min-w-[140px]">
             <div>
-              <span className="text-xl font-bold text-emerald-400">
+              <span className={`text-xl font-bold ${
+                currentStatus === 'dismissed' ? 'line-through text-slate-500' : 'text-emerald-400'
+              }`}>
                 ${item.estimatedMonthlySavingsUsd.toFixed(2)}
               </span>
               <span className="text-xs text-slate-400"> /mo</span>
@@ -183,26 +254,42 @@ export default function PlaybookCard({ item }: { item: PlaybookProps }) {
 
         {/* Action Bar */}
         <div className="mt-4 pt-3 border-t border-slate-800/60 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center space-x-2 text-xs text-slate-400">
-            <ShieldCheck className="w-4 h-4 text-blue-400" />
-            <span>Zero Downtime &bull; Verified Playbook</span>
+          <div className="flex items-center space-x-3 text-xs text-slate-400">
+            <div className="flex items-center space-x-1.5">
+              <ShieldCheck className="w-4 h-4 text-blue-400" />
+              <span>Zero Downtime &bull; Verified Playbook</span>
+            </div>
+
+            {/* Implementation Status Selector */}
+            <div className="flex items-center space-x-1.5 pl-3 border-l border-slate-800">
+              <span className="hidden sm:inline text-[11px] text-slate-500">Status:</span>
+              <select
+                value={currentStatus}
+                onChange={(e) => handleStatusUpdate(e.target.value as PlaybookStatus)}
+                className="bg-slate-800/80 border border-slate-700 hover:border-slate-600 text-slate-200 text-xs rounded-md px-2 py-1 outline-none focus:ring-1 focus:ring-blue-500 font-medium cursor-pointer"
+                aria-label="Change implementation status"
+              >
+                <option value="open">Open</option>
+                <option value="in_progress">In Progress</option>
+                <option value="implemented">Implemented</option>
+                <option value="dismissed">Dismissed</option>
+              </select>
+            </div>
           </div>
 
           <div className="flex items-center space-x-2">
             {/* 1-Click Autopilot Fix Button */}
-            {item.category === 'quick_win' && !remediated && (
-              <button
+            {item.category === 'quick_win' && !remediated && currentStatus !== 'implemented' && (
+              <ActionButton
+                variant="emerald"
+                size="sm"
+                loading={remediating}
+                success={remediated}
+                icon={<Zap className="w-3.5 h-3.5" />}
                 onClick={handleApplyFix}
-                disabled={remediating}
-                className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white shadow transition-all"
               >
-                {remediating ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Zap className="w-3.5 h-3.5 text-emerald-200" />
-                )}
-                <span>{remediating ? 'Applying Fix...' : 'Apply Fix Now (1-Click)'}</span>
-              </button>
+                {remediating ? 'Applying Fix...' : 'Apply Fix Now (1-Click)'}
+              </ActionButton>
             )}
 
             <button
@@ -218,58 +305,50 @@ export default function PlaybookCard({ item }: { item: PlaybookProps }) {
 
       {/* Expanded Code Drawer */}
       {isExpanded && (
-        <div className="bg-slate-950 border-t border-slate-800 p-5 space-y-4 animate-in fade-in duration-200">
-          <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-            <div className="flex items-center space-x-2">
-              <button
-                onClick={() => setActiveTab('cli')}
-                className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                  activeTab === 'cli'
-                    ? 'bg-blue-600/20 text-blue-400 border border-blue-500/30'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <Terminal className="w-3.5 h-3.5" />
-                <span>AWS CLI</span>
-              </button>
-
-              <button
-                onClick={() => setActiveTab('terraform')}
-                className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                  activeTab === 'terraform'
-                    ? 'bg-blue-600/20 text-blue-400 border border-blue-500/30'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <FileCode className="w-3.5 h-3.5" />
-                <span>Terraform IaC</span>
-              </button>
-
-              <button
-                onClick={() => setActiveTab('console')}
-                className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                  activeTab === 'console'
-                    ? 'bg-blue-600/20 text-blue-400 border border-blue-500/30'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <Sliders className="w-3.5 h-3.5" />
-                <span>AWS Console Guide</span>
-              </button>
-            </div>
+        <div className="bg-slate-950 border-t border-slate-800 p-5 space-y-3 animate-in fade-in duration-200">
+          <div className="flex items-center space-x-2 border-b border-slate-800 pb-2">
+            <button
+              onClick={() => setActiveTab('cli')}
+              className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                activeTab === 'cli'
+                  ? 'bg-blue-600/20 text-blue-400 border border-blue-500/30'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Terminal className="w-3.5 h-3.5" />
+              <span>AWS CLI</span>
+            </button>
 
             <button
-              onClick={() => handleCopy(currentSnippet)}
-              className="flex items-center space-x-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 transition-colors"
+              onClick={() => setActiveTab('terraform')}
+              className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                activeTab === 'terraform'
+                  ? 'bg-blue-600/20 text-blue-400 border border-blue-500/30'
+                  : 'text-slate-400 hover:text-white'
+              }`}
             >
-              {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copied ? 'Copied' : 'Copy'}</span>
+              <FileCode className="w-3.5 h-3.5" />
+              <span>Terraform IaC</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('console')}
+              className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                activeTab === 'console'
+                  ? 'bg-blue-600/20 text-blue-400 border border-blue-500/30'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Sliders className="w-3.5 h-3.5" />
+              <span>AWS Console Guide</span>
             </button>
           </div>
 
-          <pre className="p-4 rounded-lg bg-slate-900 border border-slate-800 font-mono text-xs text-slate-200 overflow-x-auto leading-relaxed">
-            <code>{currentSnippet}</code>
-          </pre>
+          <CodeBlock
+            code={currentSnippet}
+            language={activeTab === 'terraform' ? 'hcl' : activeTab === 'cli' ? 'bash' : 'markdown'}
+            showCopy={true}
+          />
         </div>
       )}
     </div>

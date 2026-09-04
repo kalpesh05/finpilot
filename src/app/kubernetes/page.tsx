@@ -19,12 +19,15 @@ import {
   Loader2
 } from 'lucide-react';
 import { KubernetesClusterSummary, KubernetesWorkloadAllocation } from '@/lib/aws/kubernetes-engine';
+import EmptyState from '@/components/EmptyState';
+import { PageHeader } from '@/components/PageHeader';
+import { MetricCard } from '@/components/MetricCard';
+import { CodeBlock } from '@/components/CodeBlock';
 
 export default function KubernetesPage() {
   const [cluster, setCluster] = useState<KubernetesClusterSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedWorkload, setSelectedWorkload] = useState<KubernetesWorkloadAllocation | null>(null);
-  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     async function loadData() {
@@ -44,12 +47,6 @@ export default function KubernetesPage() {
     loadData();
   }, []);
 
-  const handleCopy = (text: string) => {
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
   if (loading) {
     return (
       <div className="h-96 flex items-center justify-center text-slate-500 space-x-2 text-xs">
@@ -61,72 +58,75 @@ export default function KubernetesPage() {
 
   if (!cluster) {
     return (
-      <div className="max-w-5xl mx-auto p-8 text-center text-slate-400 text-xs">
-        No active Kubernetes clusters detected in this account.
-      </div>
+      <EmptyState
+        icon={Boxes}
+        iconColor="text-blue-400"
+        iconBg="bg-blue-500/10 border-blue-500/20"
+        title="No EKS Clusters Detected"
+        description="No active Amazon Elastic Kubernetes Service (EKS) clusters found in this AWS account, or IAM permissions need EKS DescribeCluster access."
+        primaryAction={{
+          label: 'Check AWS Connections',
+          href: '/connect',
+        }}
+        secondaryAction={{
+          label: 'Refresh Cluster List',
+          onClick: () => window.location.reload(),
+        }}
+      />
     );
   }
 
   return (
-    <div className="max-w-5xl mx-auto space-y-8 pb-32">
+    <div className="space-y-8 tabular-nums">
       {/* Header Banner */}
-      <div className="bg-gradient-to-r from-blue-950/40 via-slate-900 to-slate-950 border border-slate-800 rounded-2xl p-6 sm:p-8">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-2">
-            <div className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">
-              <Boxes className="w-3.5 h-3.5" />
-              <span>Kubernetes & Container Cost Allocation</span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              EKS Pod-Level FinOps Engine
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-400 leading-relaxed max-w-2xl">
-              Break down monolithic EC2 node bills into granular per-namespace and per-pod unit economics. 
-              Identify overprovisioned resource requests and reclaim idle cluster capacity.
-            </p>
-          </div>
-
+      <PageHeader
+        badge="Kubernetes & Container Cost Allocation"
+        badgeIcon={<Boxes className="w-3.5 h-3.5" />}
+        badgeVariant="blue"
+        title="EKS Pod-Level FinOps Engine"
+        description="Break down monolithic EC2 node bills into granular per-namespace and per-pod unit economics. Identify overprovisioned resource requests and reclaim idle cluster capacity."
+        rightWidget={
           <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3 text-right space-y-0.5 shrink-0 font-mono text-xs">
             <div className="text-slate-400">Cluster: <span className="text-white font-bold">{cluster.clusterName}</span></div>
             <div className="text-slate-400">EKS Version: <span className="text-blue-400">{cluster.kubernetesVersion}</span></div>
             <div className="text-slate-400">Nodes: <span className="text-emerald-400">{cluster.nodeCount} instances</span></div>
           </div>
-        </div>
-      </div>
+        }
+      />
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-        <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-1">
-          <span className="text-xs font-semibold text-slate-400">Total Monthly Cluster Spend</span>
-          <div className="text-2xl font-black text-white font-mono">
-            ${cluster.totalMonthlySpendUsd.toLocaleString()}
-          </div>
-          <span className="text-[11px] text-slate-500">EC2 Node Group compute</span>
-        </div>
+        <MetricCard
+          label="Total Monthly Cluster Spend"
+          value={`$${cluster.totalMonthlySpendUsd.toLocaleString()}`}
+          icon={<Layers className="w-4 h-4" />}
+          colorVariant="blue"
+          subtext="EC2 Node Group compute"
+        />
 
-        <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-1">
-          <span className="text-xs font-semibold text-slate-400">Allocated to Pods</span>
-          <div className="text-2xl font-black text-emerald-400 font-mono">
-            ${cluster.allocatedSpendUsd.toLocaleString()}
-          </div>
-          <span className="text-[11px] text-slate-500">Active container workloads</span>
-        </div>
+        <MetricCard
+          label="Allocated to Pods"
+          value={`$${cluster.allocatedSpendUsd.toLocaleString()}`}
+          icon={<Cpu className="w-4 h-4" />}
+          colorVariant="emerald"
+          subtext="Active container workloads"
+        />
 
-        <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-1">
-          <span className="text-xs font-semibold text-slate-400">Idle Headroom Waste</span>
-          <div className="text-2xl font-black text-rose-400 font-mono">
-            ${cluster.idleWasteUsd.toLocaleString()}
-          </div>
-          <span className="text-[11px] text-rose-400/80">Unallocated node capacity (28%)</span>
-        </div>
+        <MetricCard
+          label="Idle Headroom Waste"
+          value={`$${cluster.idleWasteUsd.toLocaleString()}`}
+          icon={<AlertTriangle className="w-4 h-4" />}
+          colorVariant="rose"
+          subtext="Unallocated node capacity (28%)"
+        />
 
-        <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-1">
-          <span className="text-xs font-semibold text-slate-400">Overall Cluster Efficiency</span>
-          <div className="text-2xl font-black text-blue-400 font-mono">
-            {cluster.overallClusterEfficiencyPercent}%
-          </div>
-          <span className="text-[11px] text-slate-500">Actual vs Requested resources</span>
-        </div>
+        <MetricCard
+          label="Cluster Efficiency"
+          value={`${cluster.overallClusterEfficiencyPercent}%`}
+          icon={<Boxes className="w-4 h-4" />}
+          colorVariant="indigo"
+          subtext="Actual vs Requested resources"
+        />
       </div>
 
       {/* Namespace Cost Allocation */}
@@ -246,18 +246,9 @@ export default function KubernetesPage() {
           <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-3">
             {selectedWorkload ? (
               <>
-                <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                  <div>
-                    <h3 className="text-xs font-bold text-white font-mono">{selectedWorkload.deploymentName}</h3>
-                    <span className="text-[10px] text-slate-400">Kubernetes Resource Patch</span>
-                  </div>
-                  <button
-                    onClick={() => handleCopy(selectedWorkload.yamlPatch)}
-                    className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors flex items-center space-x-1 text-[11px]"
-                  >
-                    {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                    <span>{copied ? 'Copied' : 'Copy Patch'}</span>
-                  </button>
+                <div className="border-b border-slate-800 pb-2">
+                  <h3 className="text-xs font-bold text-white font-mono">{selectedWorkload.deploymentName}</h3>
+                  <span className="text-[10px] text-slate-400">Kubernetes Resource Patch</span>
                 </div>
 
                 <div className="text-xs text-slate-300 space-y-1">
@@ -265,9 +256,11 @@ export default function KubernetesPage() {
                   <div>Recommended: <code className="font-mono text-emerald-300">{selectedWorkload.recommendedRequests.cpu} CPU / {selectedWorkload.recommendedRequests.memory} RAM</code></div>
                 </div>
 
-                <pre className="bg-slate-950 border border-slate-800 rounded-xl p-3 text-[11px] font-mono text-emerald-300 overflow-x-auto leading-relaxed">
-                  <code>{selectedWorkload.yamlPatch}</code>
-                </pre>
+                <CodeBlock
+                  code={selectedWorkload.yamlPatch}
+                  language="yaml"
+                  title={`${selectedWorkload.deploymentName}-patch.yaml`}
+                />
               </>
             ) : (
               <div className="text-center text-slate-500 text-xs py-8">
@@ -303,24 +296,12 @@ export default function KubernetesPage() {
           </div>
         </div>
 
-        <div className="space-y-2 pt-2 border-t border-slate-800/80">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span className="font-semibold flex items-center space-x-1">
-              <Terminal className="w-3.5 h-3.5 text-blue-400" />
-              <span>karpenter-nodepool.yaml (Ready to apply via kubectl)</span>
-            </span>
-            <button
-              onClick={() => handleCopy(cluster.karpenterOptimization.karpenterNodePoolYaml)}
-              className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors flex items-center space-x-1 text-[11px]"
-            >
-              {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-              <span>{copied ? 'Copied' : 'Copy Manifest'}</span>
-            </button>
-          </div>
-
-          <pre className="bg-slate-950 border border-slate-800 rounded-xl p-4 text-xs font-mono text-cyan-300 overflow-x-auto leading-relaxed">
-            <code>{cluster.karpenterOptimization.karpenterNodePoolYaml}</code>
-          </pre>
+        <div className="pt-2 border-t border-slate-800/80">
+          <CodeBlock
+            code={cluster.karpenterOptimization.karpenterNodePoolYaml}
+            language="yaml"
+            title="karpenter-nodepool.yaml (Apply via kubectl)"
+          />
         </div>
       </div>
     </div>

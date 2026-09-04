@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { db } from '@/lib/db';
 import { getOrCreateDefaultTenant } from '@/lib/tenant';
 import { SERVICE_STRATEGIES, getServiceStrategyKey } from '@/lib/aws/service-strategies';
+import ServicesList from '@/components/ServicesList';
 import {
   Layers,
   ArrowRight,
@@ -17,6 +18,7 @@ import {
   Sliders,
   Sparkles
 } from 'lucide-react';
+import { PageHeader } from '@/components/PageHeader';
 
 export const revalidate = 0;
 
@@ -80,80 +82,19 @@ export default async function ServicesCatalogPage() {
   return (
     <div className="space-y-8 pb-24">
       {/* Header */}
-      <div className="bg-gradient-to-r from-blue-950/40 via-slate-900 to-slate-950 border border-slate-800 rounded-2xl p-6 sm:p-8">
-        <div className="max-w-2xl space-y-2">
-          <div className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">
-            <Layers className="w-3.5 h-3.5" />
-            <span>Per-Service FinOps Intelligence</span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-            AWS Services Deep Analyzer
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-            Examine the microscopic line items driving your bill for each AWS service. 
-            Select any service below to view granular usage quantities, API call frequencies, and tailored 3-tier architectural strategies.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        badge="Per-Service FinOps Intelligence"
+        badgeIcon={<Layers className="w-3.5 h-3.5" />}
+        badgeVariant="blue"
+        title="AWS Services Deep Analyzer"
+        description="Examine the microscopic line items driving your bill for each AWS service. Select any service below to view granular usage quantities, API call frequencies, and tailored 3-tier architectural strategies."
+      />
 
-      {/* Active Services Grid */}
-      <div className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-bold text-white">
-            Active Services in Your Architecture ({activeServices.length})
-          </h2>
-          <span className="text-xs text-slate-500">
-            Click any service for tiny details & strategy
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {activeServices.map((svc) => (
-            <Link
-              key={svc.serviceName}
-              href={`/services/${svc.serviceKey !== 'other' ? svc.serviceKey : 'ec2'}`}
-              className="group bg-slate-900/90 border border-slate-800 hover:border-blue-500/50 rounded-xl p-5 shadow-sm transition-all duration-200 flex flex-col justify-between space-y-4"
-            >
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="w-10 h-10 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-center group-hover:scale-105 transition-transform">
-                    {getIcon(svc.serviceKey)}
-                  </div>
-                  <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider bg-slate-950 px-2 py-0.5 rounded border border-slate-800">
-                    {svc.strategyDef?.category || 'AWS Service'}
-                  </span>
-                </div>
-
-                <div>
-                  <h3 className="text-sm font-bold text-white group-hover:text-blue-400 transition-colors truncate">
-                    {svc.strategyDef?.serviceName || svc.serviceName}
-                  </h3>
-                  <p className="text-xs text-slate-400 line-clamp-2 mt-1">
-                    {svc.strategyDef?.description || 'Active service in your AWS account'}
-                  </p>
-                </div>
-              </div>
-
-              <div className="pt-3 border-t border-slate-800/80 flex items-end justify-between">
-                <div>
-                  <span className="text-xs text-slate-500 block">30-Day Spend</span>
-                  <span className="text-lg font-extrabold text-white">
-                    ${svc.amountUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  </span>
-                  <span className="text-[11px] text-slate-500 ml-1">
-                    ({svc.percentage.toFixed(1)}%)
-                  </span>
-                </div>
-
-                <div className="flex items-center space-x-1 text-xs font-semibold text-blue-400 group-hover:text-blue-300">
-                  <span>Deep Analyze</span>
-                  <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
-                </div>
-              </div>
-            </Link>
-          ))}
-        </div>
-      </div>
+      {/* Active Services Grid with Search Filter */}
+      <ServicesList
+        initialServices={activeServices}
+        catalogKeys={catalogKeys}
+      />
 
       {/* Strategic Playbook Catalog for All Key Services */}
       <div className="space-y-4 pt-6">
