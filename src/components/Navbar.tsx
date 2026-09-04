@@ -30,7 +30,8 @@ import {
   LineChart,
   Trash2,
   ArrowLeftRight,
-  ShieldAlert
+  ShieldAlert,
+  Tag
 } from 'lucide-react';
 import AccountSwitcher from './AccountSwitcher';
 
@@ -100,6 +101,7 @@ export default function Navbar({
     { href: '/cloudwatch', label: 'CloudWatch', icon: LineChart },
     { href: '/cleanup', label: 'Cloud Waste', icon: Trash2 },
     { href: '/cloudtrail', label: 'CloudTrail', icon: ShieldAlert },
+    { href: '/tag-enforcer', label: 'Tag Enforcer', icon: Tag },
     { href: '/resilience', label: 'Resilience', icon: Activity },
     { href: '/alerts', label: 'Alerts Hub', icon: Bell },
     { href: '/digest', label: 'Exec Digest', icon: Mail },
