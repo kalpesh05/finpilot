@@ -10,17 +10,40 @@ import { useToast } from '@/lib/toast-context';
 const ROUTE_LABELS: Record<string, string> = {
   '/': 'Overview',
   '/copilot': 'AI Copilot',
+  '/multicloud': 'Multi-Cloud Hub',
+  '/migration': 'Migration & TCO',
   '/services': 'Services Spend',
   '/tags': 'Tags & Allocation',
+  '/tag-enforcer': 'Tag Enforcer & PR Bot',
   '/anomalies': 'Cost Anomalies',
   '/savings-plans': 'Savings Plans & RIs',
+  '/sp-autopilot': 'SP Autopilot',
+  '/unit-economics': 'Unit Economics & COGS',
+  '/data-transfer': 'Data Transfer Radar',
+  '/forecast': 'Budget Forecast & Monte Carlo',
   '/architecture': 'Architecture Topology',
   '/kubernetes': 'Kubernetes',
+  '/k8s-autoscale': 'K8s Autoscale',
+  '/k8s-headroom': 'K8s Fleet Headroom',
   '/devops': 'DevOps Playbooks',
   '/cicd': 'CI/CD Cost Guard',
+  '/iac': 'IaC Guard & Drift',
+  '/cloudwatch': 'CloudWatch Sentinel',
+  '/cleanup': 'Cloud Waste Safe-Cleaner',
+  '/cloudtrail': 'CloudTrail Audit',
+  '/resilience': 'Resilience & DR',
+  '/alerts': 'Incident Alerts',
+  '/health-events': 'AWS Health & Deprecation',
+  '/organizations': 'AWS Organizations Tree',
+  '/trusted-advisor': 'AWS Trusted Advisor',
+  '/cost-categories': 'Cost Categories & Chargeback',
+  '/governance': 'Guardrails & Policies',
   '/reports': 'Executive Reports',
+  '/digest': 'Scheduled Digest',
+  '/billing': 'Customer Billing',
   '/connect': 'Cloud Connections',
   '/settings': 'Platform Settings',
+  '/admin': 'Platform Administration',
 };
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -46,20 +69,22 @@ export default function Header({
   const getBreadcrumb = () => {
     // Handle nested routes like /services/rds
     const segments = pathname.split('/').filter(Boolean);
-    if (segments.length === 0) return { section: 'FinOps', page: 'Overview' };
+    if (segments.length === 0) return { section: 'Core Platform', page: 'Overview' };
 
     const topLevel = '/' + segments[0];
     const pageLabel = ROUTE_LABELS[topLevel] ?? segments[0].charAt(0).toUpperCase() + segments[0].slice(1).replace(/-/g, ' ');
 
     // Determine section group
     const section =
-      ['/copilot', '/'].includes(topLevel)
-        ? 'FinOps'
-        : ['/services', '/tags', '/anomalies', '/savings-plans'].includes(topLevel)
+      ['/', '/copilot', '/multicloud', '/migration'].includes(topLevel)
+        ? 'Core Platform'
+        : ['/services', '/tags', '/tag-enforcer', '/anomalies', '/savings-plans', '/sp-autopilot', '/unit-economics'].includes(topLevel)
         ? 'Cost Intelligence'
-        : ['/architecture', '/kubernetes', '/devops', '/cicd'].includes(topLevel)
-        ? 'Infrastructure'
-        : 'Governance';
+        : ['/architecture', '/kubernetes', '/k8s-autoscale', '/k8s-headroom', '/devops', '/cicd', '/iac'].includes(topLevel)
+        ? 'Infrastructure & K8s'
+        : ['/health-events', '/cloudwatch', '/cleanup', '/cloudtrail', '/resilience', '/alerts'].includes(topLevel)
+        ? 'Operations & Reliability'
+        : 'Governance & Billing';
 
     const subPage = segments.length > 1
       ? segments[segments.length - 1].replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())

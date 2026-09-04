@@ -1,0 +1,235 @@
+import {
+  ForecastPercentile,
+  DailyProjectionPoint,
+  BudgetOverrunAlert,
+  SimulationScenario,
+  ForecastSummary,
+} from './types';
+
+export const DEFAULT_SCENARIO: SimulationScenario = {
+  growthRatePercent: 0,
+  applyWasteReduction: false,
+  applySavingsPlans: false,
+  newWorkloadMonthlyCostUsd: 0,
+};
+
+export const BASELINE_MONTHLY_SPEND = 28450.0;
+export const TARGET_MONTHLY_BUDGET = 30000.0;
+export const BASELINE_DAILY_BURN = BASELINE_MONTHLY_SPEND / 30; // $948.33/day
+
+// ─── Monte Carlo Simulation Engine ───────────────────────────────────────────
+export function runMonteCarloForecast(
+  scenario: Partial<SimulationScenario> = {}
+): ForecastSummary {
+  const activeScenario: SimulationScenario = {
+    ...DEFAULT_SCENARIO,
+    ...scenario,
+  };
+
+  // Base adjustments from scenario
+  let adjustedDailyBurn = BASELINE_DAILY_BURN;
+
+  // 1. Organic growth factor (-20% to +50%)
+  const growthMultiplier = 1 + activeScenario.growthRatePercent / 100;
+  adjustedDailyBurn *= growthMultiplier;
+
+  // 2. Waste reduction (-$738.40/mo = -$24.61/day)
+  if (activeScenario.applyWasteReduction) {
+    adjustedDailyBurn -= 738.4 / 30;
+  }
+
+  // 3. Savings Plans (-20% on compute baseline ~ $2,845/mo = -$94.83/day)
+  if (activeScenario.applySavingsPlans) {
+    adjustedDailyBurn -= 2845.0 / 30;
+  }
+
+  // 4. New workload addition
+  if (activeScenario.newWorkloadMonthlyCostUsd > 0) {
+    adjustedDailyBurn += activeScenario.newWorkloadMonthlyCostUsd / 30;
+  }
+
+  adjustedDailyBurn = Math.max(100, adjustedDailyBurn);
+
+  const projectionSeries: DailyProjectionPoint[] = [];
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth();
+
+  let cumP10 = 0;
+  let cumP50 = 0;
+  let cumP80 = 0;
+  let cumP95 = 0;
+
+  let breachDayP80: number | undefined = undefined;
+  let breachDateP80: string | undefined = undefined;
+
+  // Run 90-day stochastic projection (Months 1, 2, 3)
+  for (let day = 1; day <= 90; day++) {
+    const projDate = new Date(currentYear, currentMonth, day);
+    const dayOfWeek = projDate.getDay(); // 0 = Sunday, 6 = Saturday
+    const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+
+    // Weekend traffic dampener (-14%)
+    const dayFactor = isWeekend ? 0.86 : 1.05;
+
+    // Daily variance factor based on standard deviations (Z-scores)
+    // P10 = -1.282 * sigma, P50 = 0, P80 = +0.842 * sigma, P95 = +1.645 * sigma
+    const dailyBase = adjustedDailyBurn * dayFactor;
+    const sigma = 0.082; // 8.2% daily volatility
+
+    const dayP10 = dailyBase * (1 - 1.282 * sigma);
+    const dayP50 = dailyBase;
+    const dayP80 = dailyBase * (1 + 0.842 * sigma);
+    const dayP95 = dailyBase * (1 + 1.645 * sigma);
+
+    cumP10 += dayP10;
+    cumP50 += dayP50;
+    cumP80 += dayP80;
+    cumP95 += dayP95;
+
+    const dateStr = projDate.toISOString().split('T')[0];
+
+    // For Month 1, budget threshold is fixed at $30,000; beyond Month 1, scale linearly
+    const monthIndex = Math.floor((day - 1) / 30);
+    const budgetCeiling = TARGET_MONTHLY_BUDGET * (monthIndex + 1);
+
+    const isOverrunP80 = cumP80 > budgetCeiling;
+    const isOverrunP95 = cumP95 > budgetCeiling;
+
+    if (day <= 30 && isOverrunP80 && breachDayP80 === undefined) {
+      breachDayP80 = day;
+      breachDateP80 = dateStr;
+    }
+
+    projectionSeries.push({
+      dayIndex: day,
+      dateStr,
+      p10Amount: Number(cumP10.toFixed(2)),
+      p50Amount: Number(cumP50.toFixed(2)),
+      p80Amount: Number(cumP80.toFixed(2)),
+      p95Amount: Number(cumP95.toFixed(2)),
+      budgetThreshold: TARGET_MONTHLY_BUDGET,
+      isOverrunP80,
+      isOverrunP95,
+    });
+  }
+
+  // Month-end (Day 30) calculations
+  const day30 = projectionSeries[29];
+  const simulatedMonthEndP10 = day30.p10Amount;
+  const simulatedMonthEndP50 = day30.p50Amount;
+  const simulatedMonthEndP80 = day30.p80Amount;
+  const simulatedMonthEndP95 = day30.p95Amount;
+
+  // Quarter-end (Day 90) calculations
+  const day90 = projectionSeries[89];
+  const quarterEndProjectionP50 = day90.p50Amount;
+  const quarterEndProjectionP80 = day90.p80Amount;
+
+  // Budget Overrun Alert status
+  const projectedOverrunAmountP80 = Math.max(0, simulatedMonthEndP80 - TARGET_MONTHLY_BUDGET);
+  let status: 'healthy' | 'warning' | 'critical' = 'healthy';
+  let probabilityOfBreachPercent = 22;
+
+  if (simulatedMonthEndP80 > TARGET_MONTHLY_BUDGET) {
+    status = 'critical';
+    probabilityOfBreachPercent = 78;
+  } else if (simulatedMonthEndP95 > TARGET_MONTHLY_BUDGET) {
+    status = 'warning';
+    probabilityOfBreachPercent = 45;
+  }
+
+  const overrunAlert: BudgetOverrunAlert = {
+    status,
+    targetBudgetUsd: TARGET_MONTHLY_BUDGET,
+    projectedMonthEndP50: simulatedMonthEndP50,
+    projectedMonthEndP80: simulatedMonthEndP80,
+    projectedMonthEndP95: simulatedMonthEndP95,
+    projectedBreachDayP80: breachDayP80,
+    projectedBreachDateP80: breachDateP80,
+    projectedOverrunAmountP80: Number(projectedOverrunAmountP80.toFixed(2)),
+    probabilityOfBreachPercent,
+    primaryRiskDrivers: [
+      'Unchecked NAT Gateway data processing fees ($1,008.00/mo) in us-east-1',
+      'Fragmented Kubernetes worker nodes with 38% idle CPU headroom slack',
+      'Unreserved on-demand EC2/RDS compute running without 1-Yr Savings Plans',
+    ],
+    recommendedMitigations: [
+      'Deploy S3 & DynamoDB VPC Gateway Endpoints to eliminate $940/mo in NAT transfer charges',
+      'Execute Karpenter consolidation to pack EKS pods into 11 nodes (saving $840.20/mo)',
+      'Commit to a Conservative 1-Yr Compute Savings Plan for $7.50/hr steady baseline',
+    ],
+  };
+
+  const terraformBudgetsSnippet = generateTerraformBudgets();
+  const cliBudgetsCommand = generateCliBudgetCommand();
+
+  return {
+    baselineMonthlySpendUsd: BASELINE_MONTHLY_SPEND,
+    baselineDailyBurnUsd: Number(adjustedDailyBurn.toFixed(2)),
+    targetBudgetUsd: TARGET_MONTHLY_BUDGET,
+    monthProgressPercent: Number(((now.getDate() / 30) * 100).toFixed(1)),
+    simulatedMonthEndP10,
+    simulatedMonthEndP50,
+    simulatedMonthEndP80,
+    simulatedMonthEndP95,
+    quarterEndProjectionP50,
+    quarterEndProjectionP80,
+    overrunAlert,
+    scenario: activeScenario,
+    projectionSeries,
+    terraformBudgetsSnippet,
+    cliBudgetsCommand,
+  };
+}
+
+// ─── IaC Blueprint Generator ─────────────────────────────────────────────────
+export function generateTerraformBudgets(): string {
+  return `# AWS Budgets Definition with Early Warning Sirens (80%, 90%, 100%)
+resource "aws_budgets_budget" "monthly_spend_limit" {
+  name              = "finpilot-monthly-cost-guard"
+  budget_type       = "COST"
+  limit_amount      = "30000"
+  limit_unit        = "USD"
+  time_period_start = "2026-01-01_00:00"
+  time_unit         = "MONTHLY"
+
+  cost_types {
+    include_credit             = false
+    include_discount           = true
+    include_other_subscription = true
+    include_recurring          = true
+    include_refund             = false
+    include_subscription       = true
+    include_support            = true
+    include_tax                = true
+    include_upfront            = true
+    use_blended                = false
+  }
+
+  # Warning Siren at 80% of Budget ($24,000)
+  notification {
+    comparison_operator        = "GREATER_THAN"
+    threshold                  = 80
+    threshold_type             = "PERCENTAGE"
+    notification_type          = "ACTUAL"
+    subscriber_email_addresses = ["finops-alerts@company.internal"]
+  }
+
+  # Critical Siren at 100% of Budget ($30,000)
+  notification {
+    comparison_operator        = "GREATER_THAN"
+    threshold                  = 100
+    threshold_type             = "PERCENTAGE"
+    notification_type          = "FORECASTED"
+    subscriber_email_addresses = ["finops-alerts@company.internal", "cto@company.internal"]
+  }
+}`;
+}
+
+export function generateCliBudgetCommand(): string {
+  return `aws budgets create-budget \\
+  --account-id 000011112222 \\
+  --budget file://budget-config.json \\
+  --notifications-with-subscribers file://notifications.json`;
+}

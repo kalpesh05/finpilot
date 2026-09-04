@@ -21,6 +21,13 @@ import { runTagEnforcerTests } from './tag-enforcer.test';
 import { runSpAutopilotTests } from './sp-autopilot.test';
 import { runUnitEconomicsTests } from './unit-economics.test';
 import { runK8sHeadroomTests } from './k8s-headroom.test';
+import { runHealthEventsTests } from './health-events.test';
+import { runOrganizationsTests } from './organizations.test';
+import { runTrustedAdvisorTests } from './trusted-advisor.test';
+import { runDataTransferTests } from './data-transfer.test';
+import { runCostCategoriesTests } from './cost-categories.test';
+import { runAdminConsoleTests } from './admin-console.test';
+import { runForecastEngineTests } from './forecast-engine.test';
 
 async function main() {
   const startTime = Date.now();
@@ -52,6 +59,13 @@ async function main() {
     await runSpAutopilotTests();
     await runUnitEconomicsTests();
     await runK8sHeadroomTests();
+    await runHealthEventsTests();
+    await runOrganizationsTests();
+    await runTrustedAdvisorTests();
+    await runDataTransferTests();
+    await runCostCategoriesTests();
+    await runAdminConsoleTests();
+    await runForecastEngineTests();
 
     const elapsed = Date.now() - startTime;
     console.log('\n=============================================================');
@@ -79,6 +93,13 @@ async function main() {
     console.log('   • Savings Plans & RI Auto-Purchaser Simulator: 100% Validated');
     console.log('   • FinOps Unit Economics & SaaS COGS Margin Analyzer: 100% Validated');
     console.log('   • Container Fleet Rightsizing & K8s Headroom Optimizer: 100% Validated');
+    console.log('   • AWS Health & Deprecation Sentinel: 100% Validated');
+    console.log('   • AWS Organizations & Hierarchical Tree: 100% Validated');
+    console.log('   • AWS Trusted Advisor & Service Quota Sentinel: 100% Validated');
+    console.log('   • AWS Data Transfer Cost Radar & Egress Topology: 100% Validated');
+    console.log('   • AWS Cost Categories & Proportional Chargeback: 100% Validated');
+    console.log('   • FinPilot Internal Admin & Platform Operations: 100% Validated');
+    console.log('   • FinOps Budget Forecasting & Monte Carlo Simulation: 100% Validated');
     console.log('=============================================================\n');
     process.exit(0);
   } catch (error: any) {

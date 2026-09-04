@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Cloud,
+  TrendingUp,
   TrendingDown,
   Bot,
   Layers,
@@ -24,6 +25,19 @@ import {
   LayoutDashboard,
   ShieldCheck,
   PlaneTakeoff,
+  Tag,
+  Trash2,
+  ShieldAlert,
+  LineChart,
+  Activity,
+  Bell,
+  Mail,
+  CreditCard,
+  Sliders,
+  FileCode,
+  ArrowLeftRight,
+  FolderTree,
+  Award,
 } from 'lucide-react';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -52,10 +66,12 @@ interface SidebarProps {
 // ─── Navigation Structure ─────────────────────────────────────────────────────
 const NAV_SECTIONS: NavSection[] = [
   {
-    title: 'Core',
+    title: 'Core Platform',
     items: [
       { href: '/', label: 'Overview', icon: LayoutDashboard },
       { href: '/copilot', label: 'AI Copilot', icon: Bot, badge: 'AI', badgeColor: 'indigo' },
+      { href: '/multicloud', label: 'Multi-Cloud Hub', icon: Cloud },
+      { href: '/migration', label: 'Migration & TCO', icon: ArrowLeftRight },
     ],
   },
   {
@@ -63,25 +79,51 @@ const NAV_SECTIONS: NavSection[] = [
     items: [
       { href: '/services', label: 'Services Spend', icon: Layers },
       { href: '/tags', label: 'Tags & Allocation', icon: Tags },
+      { href: '/tag-enforcer', label: 'Tag Enforcer', icon: Tag, badge: 'PR Bot', badgeColor: 'indigo' },
       { href: '/anomalies', label: 'Cost Anomalies', icon: AlertTriangle },
       { href: '/savings-plans', label: 'Savings Plans & RIs', icon: Coins },
+      { href: '/sp-autopilot', label: 'SP Autopilot', icon: Coins, badge: 'Auto', badgeColor: 'amber' },
+      { href: '/unit-economics', label: 'Unit Economics & COGS', icon: LineChart, badge: 'SaaS', badgeColor: 'emerald' },
+      { href: '/data-transfer', label: 'Data Transfer Radar', icon: ArrowLeftRight, badge: 'Egress', badgeColor: 'blue' },
+      { href: '/forecast', label: 'Budget Forecast', icon: TrendingUp, badge: 'Monte Carlo', badgeColor: 'blue' },
     ],
   },
   {
-    title: 'Infrastructure',
+    title: 'Infrastructure & K8s',
     items: [
       { href: '/architecture', label: 'Architecture Topology', icon: Network },
       { href: '/kubernetes', label: 'Kubernetes (EKS)', icon: Boxes },
+      { href: '/k8s-autoscale', label: 'K8s Autoscale', icon: Sliders },
+      { href: '/k8s-headroom', label: 'K8s Fleet Headroom', icon: Boxes, badge: 'Karpenter', badgeColor: 'blue' },
       { href: '/devops', label: 'DevOps Playbooks', icon: Zap },
       { href: '/cicd', label: 'CI/CD Cost Guard', icon: Cpu },
+      { href: '/iac', label: 'IaC Guard & Drift', icon: FileCode },
     ],
   },
   {
-    title: 'Governance',
+    title: 'Operations & Reliability',
     items: [
+      { href: '/health-events', label: 'AWS Health & Deprecation', icon: Activity, badge: 'Health', badgeColor: 'rose' },
+      { href: '/cloudwatch', label: 'CloudWatch Sentinel', icon: LineChart },
+      { href: '/cleanup', label: 'Cloud Waste Cleaner', icon: Trash2 },
+      { href: '/cloudtrail', label: 'CloudTrail Audit', icon: ShieldAlert, badge: 'Audit', badgeColor: 'rose' },
+      { href: '/resilience', label: 'Resilience & DR', icon: Activity },
+      { href: '/alerts', label: 'Incident Alerts', icon: Bell },
+    ],
+  },
+  {
+    title: 'Governance & Billing',
+    items: [
+      { href: '/trusted-advisor', label: 'AWS Trusted Advisor', icon: Award, badge: '5-Pillar', badgeColor: 'emerald' },
+      { href: '/organizations', label: 'AWS Organizations Tree', icon: FolderTree, badge: 'Multi-Acc', badgeColor: 'indigo' },
+      { href: '/cost-categories', label: 'Cost Categories & Splits', icon: Layers, badge: 'Split', badgeColor: 'blue' },
+      { href: '/governance', label: 'Guardrails & Policies', icon: ShieldCheck },
       { href: '/reports', label: 'Executive Reports', icon: FileText },
+      { href: '/digest', label: 'Scheduled Digest', icon: Mail },
+      { href: '/billing', label: 'Customer Billing', icon: CreditCard },
       { href: '/connect', label: 'Cloud Connections', icon: KeyRound },
       { href: '/settings', label: 'Platform Settings', icon: Settings },
+      { href: '/admin', label: 'Platform Operations', icon: ShieldAlert, badge: 'Admin', badgeColor: 'rose' },
     ],
   },
 ];

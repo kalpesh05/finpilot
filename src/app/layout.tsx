@@ -6,6 +6,14 @@ import { getOrCreateDefaultTenant } from '@/lib/tenant';
 export const metadata = {
   title: 'FinPilot — FinOps & DevOps Decision Platform',
   description: 'Zero-credential, read-only AWS Cost Analyzer and Performance-Optimizing DevOps Platform.',
+  icons: {
+    icon: [
+      { url: '/icon.svg', type: 'image/svg+xml' },
+      { url: '/favicon.svg', type: 'image/svg+xml' },
+    ],
+    shortcut: '/icon.svg',
+    apple: '/icon.svg',
+  },
 };
 
 export default async function RootLayout({
