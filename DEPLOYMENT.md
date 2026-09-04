@@ -1,6 +1,6 @@
-# AWS Manager: Production Deployment Guide
+# FinPilot: Production Deployment Guide
 
-This guide covers deploying the **AWS Cost Analyzer & DevOps Decision Platform ("AWS Manager")** to production.
+This guide covers deploying the **AWS Cost Analyzer & DevOps Decision Platform ("FinPilot")** to production.
 
 ---
 

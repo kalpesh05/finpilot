@@ -159,16 +159,16 @@ export default function LandingPage() {
   // FAQs
   const faqs = [
     {
-      q: 'Does AWS Manager require write permissions to our AWS account?',
-      a: 'No! By default, AWS Manager operates in 100% Read-Only mode using standard AWS Cost Explorer, Compute Optimizer, and STS APIs. You connect via a cross-account IAM Role with an encrypted External ID, or direct read-only IAM keys. Autopilot write remediation is entirely optional and gated behind explicit user clicks.',
+      q: 'Does FinPilot require write permissions to our AWS account?',
+      a: 'No! By default, FinPilot operates in 100% Read-Only mode using standard AWS Cost Explorer, Compute Optimizer, and STS APIs. You connect via a cross-account IAM Role with an encrypted External ID, or direct read-only IAM keys. Autopilot write remediation is entirely optional and gated behind explicit user clicks.',
     },
     {
       q: 'How does the Shift-Left IaC Cost Guard integrate into GitHub Actions?',
-      a: 'You simply add a 4-line GitHub Actions step that runs `terraform show -json tfplan.binary` and posts the JSON payload to AWS Manager. The platform evaluates FinOps policies, calculates the dollar diff, and automatically comments a clean Markdown card onto your Pull Request.',
+      a: 'You simply add a 4-line GitHub Actions step that runs `terraform show -json tfplan.binary` and posts the JSON payload to FinPilot. The platform evaluates FinOps policies, calculates the dollar diff, and automatically comments a clean Markdown card onto your Pull Request.',
     },
     {
-      q: 'Can we self-host AWS Manager inside our own private VPC or air-gapped network?',
-      a: 'Yes! AWS Manager includes an optimized multi-stage Dockerfile and a 1-command docker-compose.yml stack. You can run it on your local laptop, an EC2 instance, or an internal container platform with zero external dependencies.',
+      q: 'Can we self-host FinPilot inside our own private VPC or air-gapped network?',
+      a: 'Yes! FinPilot includes an optimized multi-stage Dockerfile and a 1-command docker-compose.yml stack. You can run it on your local laptop, an EC2 instance, or an internal container platform with zero external dependencies.',
     },
     {
       q: 'How quickly will we see cost savings?',
@@ -185,7 +185,7 @@ export default function LandingPage() {
       {/* Top Banner */}
       <div className="bg-gradient-to-r from-blue-900/60 via-indigo-900/60 to-slate-900 border-b border-blue-500/20 py-2 px-4 text-center text-xs font-medium text-blue-200 flex items-center justify-center space-x-2">
         <Sparkles className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-        <span>AWS Manager v1.0.0 is officially released with Shift-Left IaC Cost Guard!</span>
+        <span>FinPilot v1.0.0 is officially released with Shift-Left IaC Cost Guard!</span>
         <Link href="/" className="text-white underline hover:text-cyan-300 font-semibold ml-1">
           Open Live App &rarr;
         </Link>
@@ -200,7 +200,7 @@ export default function LandingPage() {
             </div>
             <div className="flex flex-col">
               <div className="flex items-center space-x-2">
-                <span className="font-bold text-base text-white tracking-tight">AWS Manager</span>
+                <span className="font-bold text-base text-white tracking-tight">FinPilot</span>
                 <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20">
                   FinOps SaaS
                 </span>
@@ -611,7 +611,7 @@ export default function LandingPage() {
             <div className="w-6 h-6 rounded-lg bg-blue-600 flex items-center justify-center">
               <Cloud className="w-3.5 h-3.5 text-white" />
             </div>
-            <span className="text-slate-300 font-semibold">AWS Manager Platform</span>
+            <span className="text-slate-300 font-semibold">FinPilot Platform</span>
             <span>&copy; {new Date().getFullYear()} FinOps Open-Source & Commercial Decision Platform.</span>
           </div>
 

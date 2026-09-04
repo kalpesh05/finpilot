@@ -96,7 +96,7 @@ export default function SettingsPage() {
   const [inviteFeedback, setInviteFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Agency Branding & White-Label state
-  const [companyName, setCompanyName] = useState('AWS Manager');
+  const [companyName, setCompanyName] = useState('FinPilot');
   const [logoUrl, setLogoUrl] = useState('');
   const [primaryColor, setPrimaryColor] = useState('#3b82f6');
   const [supportEmail, setSupportEmail] = useState('');
@@ -136,7 +136,7 @@ export default function SettingsPage() {
         if (userJson.users) setUsers(userJson.users);
         if (userJson.currentUser) setCurrentUserRole(userJson.currentUser.role);
         if (brandJson.branding) {
-          setCompanyName(brandJson.branding.companyName || 'AWS Manager');
+          setCompanyName(brandJson.branding.companyName || 'FinPilot');
           setLogoUrl(brandJson.branding.logoUrl || '');
           setPrimaryColor(brandJson.branding.primaryColor || '#3b82f6');
           setSupportEmail(brandJson.branding.supportEmail || '');

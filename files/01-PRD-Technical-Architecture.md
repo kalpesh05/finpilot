@@ -11,7 +11,7 @@ A SaaS platform that connects to a customer's AWS account (read-only, cross-acco
 1. Deep cost analysis across all AWS services (not just top-line billing)
 2. Actionable optimization recommendations (advisory only in Phase 1 — no auto-remediation)
 3. Proactive notices on AWS maintenance events, deprecations, and account health signals
-4. A single "AWS Manager" dashboard that functions like a virtual DevOps/FinOps analyst
+4. A single "FinPilot" dashboard that functions like a virtual DevOps/FinOps analyst
 
 This document defines what to build, in what order, and how, so engineering can start immediately.
 

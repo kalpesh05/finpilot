@@ -20,11 +20,12 @@ import { runCloudTrailTests } from './cloudtrail-audit.test';
 import { runTagEnforcerTests } from './tag-enforcer.test';
 import { runSpAutopilotTests } from './sp-autopilot.test';
 import { runUnitEconomicsTests } from './unit-economics.test';
+import { runK8sHeadroomTests } from './k8s-headroom.test';
 
 async function main() {
   const startTime = Date.now();
   console.log('\n=============================================================');
-  console.log('🚀 AWS Manager - Automated Integration & Unit Test Suite');
+  console.log('🚀 FinPilot - Automated Integration & Unit Test Suite');
   console.log('=============================================================\n');
 
   try {
@@ -50,6 +51,7 @@ async function main() {
     await runTagEnforcerTests();
     await runSpAutopilotTests();
     await runUnitEconomicsTests();
+    await runK8sHeadroomTests();
 
     const elapsed = Date.now() - startTime;
     console.log('\n=============================================================');
@@ -76,6 +78,7 @@ async function main() {
     console.log('   • Cost Allocation Tags Hygiene & Enforcement Bot: 100% Validated');
     console.log('   • Savings Plans & RI Auto-Purchaser Simulator: 100% Validated');
     console.log('   • FinOps Unit Economics & SaaS COGS Margin Analyzer: 100% Validated');
+    console.log('   • Container Fleet Rightsizing & K8s Headroom Optimizer: 100% Validated');
     console.log('=============================================================\n');
     process.exit(0);
   } catch (error: any) {

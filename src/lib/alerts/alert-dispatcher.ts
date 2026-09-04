@@ -38,7 +38,7 @@ export function formatSlackPayload(event: FinOpsAlertEvent) {
       type: 'header',
       text: {
         type: 'plain_text',
-        text: `⚡ AWS Manager: ${event.title}`,
+        text: `⚡ FinPilot: ${event.title}`,
         emoji: true,
       },
     },
@@ -77,7 +77,7 @@ export function formatSlackPayload(event: FinOpsAlertEvent) {
           type: 'button',
           text: {
             type: 'plain_text',
-            text: event.ctaText || 'Inspect in AWS Manager',
+            text: event.ctaText || 'Inspect in FinPilot',
             emoji: true,
           },
           url: event.ctaUrl,
@@ -119,7 +119,7 @@ export function formatDiscordPayload(event: FinOpsAlertEvent) {
   }
 
   return {
-    username: 'AWS Manager FinOps Sentinel',
+    username: 'FinPilot FinOps Sentinel',
     avatar_url: 'https://raw.githubusercontent.com/lucide-icons/lucide/main/icons/cloud.png',
     embeds: [
       {
@@ -128,7 +128,7 @@ export function formatDiscordPayload(event: FinOpsAlertEvent) {
         color: colorMap[event.severity] || 3899894,
         fields,
         footer: {
-          text: 'AWS Manager • Autonomous Cloud Decision Engine',
+          text: 'FinPilot • Autonomous Cloud Decision Engine',
         },
         timestamp: new Date().toISOString(),
       },
@@ -205,7 +205,7 @@ export function formatTeamsPayload(event: FinOpsAlertEvent) {
           body: [
             {
               type: 'TextBlock',
-              text: `AWS Manager: ${event.title}`,
+              text: `FinPilot: ${event.title}`,
               weight: 'Bolder',
               size: 'Medium',
               color: themeColor,

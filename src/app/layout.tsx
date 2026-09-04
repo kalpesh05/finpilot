@@ -4,8 +4,8 @@ import Navbar from '@/components/Navbar';
 import { getOrCreateDefaultTenant } from '@/lib/tenant';
 
 export const metadata = {
-  title: 'AWS Manager - FinOps & DevOps Decision Platform',
-  description: 'Zero-credential, read-only AWS Cost Analyzer and Performance-Optimizing DevOps Platform.',
+  title: 'FinPilot — Open-Source FinOps & DevOps Autopilot for AWS',
+  description: "Don't just see your cloud costs. Fix them. FinPilot is the autonomous FinOps & DevOps platform for AWS — anomaly detection, architecture cost maps, AI Copilot, Kubernetes FinOps, and 1-click autopilot fixes.",
 };
 
 export default async function RootLayout({
@@ -47,7 +47,7 @@ export default async function RootLayout({
               <span>100% Read-Only Zero-Credential Architecture &bull; Temporary STS Sessions &bull; Scoped IAM Roles</span>
             </div>
             <div>
-              <span>AWS Manager Platform &bull; Phase 1 MVP</span>
+              <span>FinPilot • Open-Source FinOps &amp; DevOps Autopilot</span>
             </div>
           </div>
         </footer>

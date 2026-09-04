@@ -279,7 +279,7 @@ Cluster: \`${k8sSummary.clusterName}\` (${k8sSummary.nodeCount} nodes &bull; EKS
   }
 
   // --- DEFAULT / EXECUTIVE SUMMARY ---
-  const company = branding?.companyName || 'AWS Manager';
+  const company = branding?.companyName || 'FinPilot';
   const defaultIdlePercent = Math.round((k8sSummary.idleWasteUsd / Math.max(k8sSummary.totalMonthlySpendUsd, 1)) * 100);
   const reply = `### 🤖 ${company} FinOps Executive Summary
 Here is the current state of your connected AWS cloud infrastructure:

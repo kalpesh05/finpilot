@@ -245,7 +245,7 @@ export function generateSlackDigestPayload(data: ExecutiveDigestData) {
           type: 'button',
           text: {
             type: 'plain_text',
-            text: 'Open AWS Manager FinOps Console',
+            text: 'Open FinPilot FinOps Console',
             emoji: true,
           },
           url: 'http://localhost:3000/',
@@ -391,7 +391,7 @@ export function generateHtmlEmailDigest(data: ExecutiveDigestData): string {
       </div>
     </div>
     <div class="footer">
-      Generated automatically by AWS Manager • Autonomous Cloud FinOps & Resilience Platform<br>
+      Generated automatically by FinPilot • Autonomous Cloud FinOps & Resilience Platform<br>
       Strict Read-Only Local Sentinel • Zero billable infrastructure spend
     </div>
   </div>
@@ -446,7 +446,7 @@ ${data.recommendedActions
   .join('\n')}
 
 ---
-*Report compiled by AWS Manager FinOps Copilot. Read-only audit telemetry.*
+*Report compiled by FinPilot FinOps Copilot. Read-only audit telemetry.*
 `;
 }
 

@@ -8,6 +8,7 @@ import {
   ShieldCheck,
   Zap,
   TrendingDown,
+  PlaneTakeoff,
   Settings,
   RefreshCw,
   Sparkles,
@@ -95,6 +96,7 @@ export default function Navbar({
     { href: '/architecture', label: 'Topology', icon: Network },
     { href: '/kubernetes', label: 'Kubernetes', icon: Boxes },
     { href: '/k8s-autoscale', label: 'K8s Autoscale', icon: Sliders },
+    { href: '/k8s-headroom', label: 'K8s Headroom', icon: Boxes },
     { href: '/devops', label: 'DevOps & Fixes', icon: Zap },
     { href: '/cicd', label: 'CI/CD Hub', icon: Cpu },
     { href: '/iac', label: 'IaC Guard', icon: FileCode },
@@ -121,16 +123,16 @@ export default function Navbar({
           <div className="flex items-center space-x-3 shrink-0">
             <Link href="/" className="flex items-center space-x-3 group">
               <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-cyan-500 flex items-center justify-center shadow-md shadow-blue-500/20 group-hover:scale-105 transition-transform">
-                <Cloud className="w-5 h-5 text-white" />
+                <PlaneTakeoff className="w-5 h-5 text-white" />
               </div>
               <div className="flex flex-col">
                 <div className="flex items-center space-x-2">
-                  <span className="font-bold text-base text-white tracking-tight">AWS Manager</span>
+                  <span className="font-bold text-base text-white tracking-tight">FinPilot</span>
                   <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20">
                     FinOps
                   </span>
                 </div>
-                <span className="text-[11px] text-slate-400 -mt-0.5">DevOps Cost Copilot</span>
+                <span className="text-[11px] text-slate-400 -mt-0.5">Don&apos;t just see costs. Fix them.</span>
               </div>
             </Link>
             <div className="hidden sm:block pl-2 border-l border-slate-800">

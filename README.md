@@ -1,6 +1,8 @@
-# AWS Manager: Open-Source FinOps & DevOps Decision Platform
+# FinPilot ✈️ — Open-Source FinOps & DevOps Autopilot for AWS
 
 <div align="center">
+
+> **"Don't just see your cloud costs. Fix them."**
 
 ![Next.js 14](https://img.shields.io/badge/Next.js-14.2-black?style=for-the-badge&logo=next.js)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.6-blue?style=for-the-badge&logo=typescript)
@@ -19,7 +21,7 @@
 
 ## 💡 Overview
 
-**AWS Manager** is an enterprise-ready, open-source FinOps platform engineered to solve the AWS billing black box. It goes beyond static dashboards by acting as an **autonomous DevOps assistant**: ingesting live AWS Cost Explorer and Compute Optimizer data, detecting statistical spend anomalies (>2.0σ), mapping real-time cloud architecture topologies with dollar overlays, analyzing Kubernetes/EKS pod unit economics, and executing **1-click zero-downtime infrastructure modernizations** directly on AWS.
+**FinPilot** is an enterprise-ready, open-source FinOps platform engineered to solve the AWS billing black box. It goes beyond static dashboards by acting as an **autonomous DevOps co-pilot**: ingesting live AWS Cost Explorer and Compute Optimizer data, detecting statistical spend anomalies (>2.0σ), mapping real-time cloud architecture topologies with dollar overlays, analyzing Kubernetes/EKS pod unit economics, and executing **1-click zero-downtime infrastructure modernizations** directly on AWS.
 
 Designed for DevOps engineers, CTOs, and MSP consultancies delivering branded FinOps audits to clients.
 
@@ -36,7 +38,7 @@ flowchart TD
         GitHubActions["GitHub Actions Bot<br/>(PR Terraform Check)"]
     end
 
-    subgraph AppServer["AWS Manager App Engine (Docker / Next.js Standalone)"]
+    subgraph AppServer["FinPilot App Engine (Docker / Next.js Standalone)"]
         HealthProbe["/api/health<br/>(ALB / ECS Probe)"]
         RBAC["Auth & RBAC Matrix<br/>(Admin / FinOps Lead / Viewer)"]
         
@@ -144,7 +146,7 @@ npm test
 
 ```
 =============================================================
-🚀 AWS Manager - Automated Integration & Unit Test Suite
+🚀 FinPilot - Automated Integration & Unit Test Suite
 =============================================================
 
   🧪 Running Cost Anomaly Hunter Tests...

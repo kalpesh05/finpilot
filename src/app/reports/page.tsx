@@ -41,7 +41,7 @@ interface BrandingData {
 export default function ReportsPage() {
   const [data, setData] = useState<ReportData | null>(null);
   const [branding, setBranding] = useState<BrandingData>({
-    companyName: 'AWS Manager',
+    companyName: 'FinPilot',
     primaryColor: '#3b82f6',
     reportDisclaimer: 'Confidential FinOps & DevOps Audit Report prepared for client infrastructure.',
   });

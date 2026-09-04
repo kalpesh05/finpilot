@@ -34,7 +34,7 @@ export async function POST(req: Request) {
     if (action === 'test') {
       await sendSlackNotification(webhookUrl, {
         title: 'Test Notification Received',
-        summary: 'Your Slack integration with **AWS Manager** has been successfully verified! You will receive proactive budget alerts, cost spikes, and DevOps recommendations here.',
+        summary: 'Your Slack integration with **FinPilot** has been successfully verified! You will receive proactive budget alerts, cost spikes, and DevOps recommendations here.',
         severity: 'info',
         fields: [
           { label: 'Environment', value: 'Production' },

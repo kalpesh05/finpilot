@@ -20,7 +20,7 @@ export async function sendSlackNotification(webhookUrl: string, payload: {
       type: 'header',
       text: {
         type: 'plain_text',
-        text: `⚡ AWS Manager: ${payload.title}`,
+        text: `⚡ FinPilot: ${payload.title}`,
         emoji: true,
       },
     },
@@ -51,7 +51,7 @@ export async function sendSlackNotification(webhookUrl: string, payload: {
           type: 'button',
           text: {
             type: 'plain_text',
-            text: payload.ctaText || 'Open AWS Manager',
+            text: payload.ctaText || 'Open FinPilot',
             emoji: true,
           },
           url: payload.ctaUrl,

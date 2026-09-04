@@ -375,7 +375,7 @@ export default function DigestPage() {
             <div className="bg-slate-950 border border-slate-800 rounded-xl p-6 flex justify-center">
               <div className="w-full max-w-2xl bg-[#1a1d21] border-l-4 border-l-emerald-500 rounded-r-lg p-5 space-y-4 text-slate-200 text-xs font-sans shadow-2xl">
                 <div className="flex items-center space-x-2 text-slate-400 text-[11px]">
-                  <span className="font-bold text-white">AWS Manager FinOps Bot</span>
+                  <span className="font-bold text-white">FinPilot FinOps Bot</span>
                   <span className="bg-slate-700 text-slate-300 px-1 rounded text-[9px]">APP</span>
                   <span>9:00 AM</span>
                 </div>
@@ -411,7 +411,7 @@ export default function DigestPage() {
 
                 <div className="border-t border-slate-700 pt-3 flex space-x-3">
                   <span className="px-3 py-1.5 rounded bg-blue-600 text-white font-bold text-xs cursor-pointer">
-                    Open AWS Manager FinOps Console
+                    Open FinPilot FinOps Console
                   </span>
                   <span className="px-3 py-1.5 rounded bg-slate-700 text-slate-200 font-bold text-xs cursor-pointer">
                     Review K8s Autoscale Savings

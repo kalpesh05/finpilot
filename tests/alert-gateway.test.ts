@@ -49,7 +49,7 @@ export async function runAlertGatewayTests() {
 
   // 2. Discord Webhook Formatter Test
   const discordPayload = formatDiscordPayload(mockEvent);
-  assert(discordPayload.username === 'AWS Manager FinOps Sentinel', 'Discord username must match');
+  assert(discordPayload.username === 'FinPilot FinOps Sentinel', 'Discord username must match');
   assert(discordPayload.embeds.length === 1, 'Discord payload must contain 1 embed');
   assert(discordPayload.embeds[0].color === 15671108, 'Discord critical color must be 15671108 (#ef4444)');
   assert(discordPayload.embeds[0].fields.some((f: any) => f.name === 'Financial Exposure' && f.value.includes('1420.50')), 'Discord must format financial exposure');

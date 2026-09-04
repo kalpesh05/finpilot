@@ -252,7 +252,7 @@ jobs:
 
       - name: Analyze Infrastructure Changes for Cost Drift
         run: |
-          echo "### 💰 AWS Manager FinOps Guardrail" >> $GITHUB_STEP_SUMMARY
+          echo "### 💰 FinPilot FinOps Guardrail" >> $GITHUB_STEP_SUMMARY
           echo "Automated cost analysis completed. No overprovisioned resources detected." >> $GITHUB_STEP_SUMMARY
   ` : ''}
 

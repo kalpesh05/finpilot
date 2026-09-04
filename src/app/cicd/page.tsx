@@ -525,7 +525,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Evaluate Infrastructure Cost Impact
         run: |
-          echo "### 💰 AWS Manager FinOps Guardrail" >> $GITHUB_STEP_SUMMARY
+          echo "### 💰 FinPilot FinOps Guardrail" >> $GITHUB_STEP_SUMMARY
           echo "Automated cost analysis completed. No overprovisioned resources detected." >> $GITHUB_STEP_SUMMARY`)}
                 className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors flex items-center space-x-1"
               >
@@ -568,7 +568,7 @@ jobs:
         uses: actions/github-script@v7
         with:
           script: |
-            const comment = \`### ⚡ AWS Manager FinOps Guardrail Report
+            const comment = \`### ⚡ FinPilot FinOps Guardrail Report
             * **Pull Request Target:** \\\`\${context.payload.pull_request.head.ref}\\\`
             * **Infrastructure Impact:** Verified against AWS best practices
             * **Zero-Downtime gp3 Modernization:** Enabled

@@ -16,7 +16,7 @@ export async function GET() {
       branding = await db.brandingConfig.create({
         data: {
           tenantId: session.tenantId,
-          companyName: 'AWS Manager',
+          companyName: 'FinPilot',
           primaryColor: '#3b82f6',
           reportDisclaimer: 'Confidential FinOps & DevOps Audit Report prepared for client infrastructure.',
         },
@@ -49,7 +49,7 @@ export async function POST(req: Request) {
     const branding = await db.brandingConfig.upsert({
       where: { tenantId: session.tenantId },
       update: {
-        companyName: companyName || 'AWS Manager',
+        companyName: companyName || 'FinPilot',
         logoUrl: logoUrl || null,
         primaryColor: primaryColor || '#3b82f6',
         supportEmail: supportEmail || null,
@@ -57,7 +57,7 @@ export async function POST(req: Request) {
       },
       create: {
         tenantId: session.tenantId,
-        companyName: companyName || 'AWS Manager',
+        companyName: companyName || 'FinPilot',
         logoUrl: logoUrl || null,
         primaryColor: primaryColor || '#3b82f6',
         supportEmail: supportEmail || null,
