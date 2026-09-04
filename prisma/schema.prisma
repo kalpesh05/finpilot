@@ -25,6 +25,8 @@ model Tenant {
   branding              BrandingConfig?
   iacScans              IacScan[]
   cloudDrifts           CloudDrift[]
+  resilienceAudits      ResilienceAudit[]
+  drScenarios           DrScenario[]
 }
 
 model BrandingConfig {
@@ -245,5 +247,39 @@ model CloudDrift {
   tenant             Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, resourceId])
+}
+
+model ResilienceAudit {
+  id                    String   @id @default(uuid())
+  tenantId              String
+  overallScore          Int      @default(78) // 0-100%
+  resilienceGrade       String   @default("B+") // A+, A, B+, B, C, D, F
+  currentRtoHours       Float    @default(4.0)
+  currentRpoMinutes     Float    @default(60.0)
+  spofCount             Int      @default(3)
+  crossAzLeakageUsd     Float    @default(45.50)
+  recommendedStrategy   String   @default("Warm Standby")
+  drOverheadMonthlyUsd  Float    @default(185.00)
+  findingsJson          String?  // JSON array of SPOF findings
+  createdAt             DateTime @default(now())
+  tenant                Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+}
+
+model DrScenario {
+  id                 String   @id @default(uuid())
+  tenantId           String
+  scenarioName       String   @default("AZ Outage Simulation")
+  simulatedFailure   String   // az_loss, region_degradation, database_crash
+  targetRtoHours     Float    @default(1.0)
+  targetRpoMinutes   Float    @default(15.0)
+  estimatedRecoveryMin Int    @default(45)
+  projectedDowntimeCost Float @default(4800.0)
+  affectedWorkloads  String?  // JSON array
+  createdAt          DateTime @default(now())
+  tenant             Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
 }
 

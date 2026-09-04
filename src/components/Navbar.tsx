@@ -21,7 +21,8 @@ import {
   Network,
   AlertTriangle,
   Bot,
-  FileCode
+  FileCode,
+  Activity
 } from 'lucide-react';
 import AccountSwitcher from './AccountSwitcher';
 
@@ -85,6 +86,7 @@ export default function Navbar({
     { href: '/devops', label: 'DevOps & Fixes', icon: Zap },
     { href: '/cicd', label: 'CI/CD Hub', icon: Cpu },
     { href: '/iac', label: 'IaC Guard', icon: FileCode },
+    { href: '/resilience', label: 'Resilience', icon: Activity },
     { href: '/reports', label: 'Report', icon: FileText },
     { href: '/connect', label: 'Connect', icon: KeyRound },
     { href: '/settings', label: 'Settings', icon: Settings },
