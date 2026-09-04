@@ -27,6 +27,7 @@ RUN npm run build
 # 4. Production Runner stage (lean, secure)
 FROM node:20-alpine AS runner
 WORKDIR /app
+RUN apk add --no-cache libc6-compat openssl
 
 ENV NODE_ENV production
 ENV NEXT_TELEMETRY_DISABLED 1
