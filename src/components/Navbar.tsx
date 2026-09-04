@@ -28,7 +28,8 @@ import {
   Mail,
   CreditCard,
   LineChart,
-  Trash2
+  Trash2,
+  ArrowLeftRight
 } from 'lucide-react';
 import AccountSwitcher from './AccountSwitcher';
 
@@ -82,6 +83,7 @@ export default function Navbar({
   const navLinks = [
     { href: '/', label: 'Overview', icon: TrendingDown },
     { href: '/multicloud', label: 'Multi-Cloud', icon: Cloud },
+    { href: '/migration', label: 'Migration TCO', icon: ArrowLeftRight },
     { href: '/copilot', label: 'AI Copilot', icon: Bot },
     { href: '/services', label: 'Services', icon: Layers },
     { href: '/tags', label: 'Tags & Costs', icon: Tags },
