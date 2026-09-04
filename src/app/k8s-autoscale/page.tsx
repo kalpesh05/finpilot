@@ -34,6 +34,13 @@ import {
   generateHelmValues,
   generateKarpenterCrds,
 } from '@/lib/kubernetes/autoscale-engine';
+import SubNavTabs from '@/components/SubNavTabs';
+
+const K8S_SUB_TABS = [
+  { label: 'Pod Unit Economics', href: '/kubernetes', icon: Boxes },
+  { label: 'Autoscale Simulator', href: '/k8s-autoscale', icon: Zap },
+  { label: 'Fleet Headroom & Karpenter', href: '/k8s-headroom', icon: Server, badge: 'Karpenter', badgeColor: 'blue' as const },
+];
 
 export default function K8sAutoscalePage() {
   const [report, setReport] = useState<ClusterAutoscaleReport | null>(null);
@@ -127,6 +134,9 @@ export default function K8sAutoscalePage() {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+      {/* Kubernetes Sub-Navigation Hub */}
+      <SubNavTabs tabs={K8S_SUB_TABS} />
+
       {/* Top Banner */}
       <div className="relative overflow-hidden rounded-2xl border border-slate-800 bg-gradient-to-r from-slate-900 via-blue-950/20 to-slate-900 p-6 sm:p-8">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">

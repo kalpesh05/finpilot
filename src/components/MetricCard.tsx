@@ -1,6 +1,7 @@
 import React from "react";
 import { cn } from "@/lib/utils";
 import { TrendingUp, TrendingDown, Minus } from "lucide-react";
+import DataProvenanceBadge, { DataSourceOrigin } from "./DataProvenanceBadge";
 
 export type MetricColorVariant = "blue" | "emerald" | "rose" | "amber" | "indigo" | "purple" | "slate";
 
@@ -16,6 +17,8 @@ export interface MetricCardProps {
     isPositive?: boolean; // If true, up is good (green), down is bad (rose). For cost, down is usually good.
     label?: string;
   };
+  dataOrigin?: DataSourceOrigin;
+  dataOriginLabel?: string;
   className?: string;
   onClick?: () => void;
 }
@@ -72,6 +75,8 @@ export function MetricCard({
   icon,
   colorVariant = "blue",
   trend,
+  dataOrigin,
+  dataOriginLabel,
   className,
   onClick,
 }: MetricCardProps) {
@@ -89,9 +94,14 @@ export function MetricCard({
       )}
     >
       <div className="flex items-center justify-between gap-3 mb-3">
-        <span className="text-xs font-semibold text-slate-400 tracking-wider uppercase truncate">
-          {label}
-        </span>
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-xs font-semibold text-slate-400 tracking-wider uppercase truncate">
+            {label}
+          </span>
+          {dataOrigin && (
+            <DataProvenanceBadge origin={dataOrigin} sourceLabel={dataOriginLabel} size="sm" />
+          )}
+        </div>
         {icon && (
           <div
             className={cn(
@@ -124,23 +134,27 @@ export function MetricCard({
                   : trend.direction === "down"
                   ? trend.isPositive
                     ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
-                    : "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20" // default for cost drops is green
+                    : "bg-rose-500/10 text-rose-400 border border-rose-500/20"
                   : "bg-slate-800 text-slate-400 border border-slate-700"
               )}
             >
               {trend.direction === "up" ? (
-                <TrendingUp className="h-3 w-3 shrink-0" />
+                <TrendingUp className="h-3 w-3" />
               ) : trend.direction === "down" ? (
-                <TrendingDown className="h-3 w-3 shrink-0" />
+                <TrendingDown className="h-3 w-3" />
               ) : (
-                <Minus className="h-3 w-3 shrink-0" />
+                <Minus className="h-3 w-3" />
               )}
               <span>{trend.value}</span>
-              {trend.label && <span className="text-[10px] opacity-80 ml-0.5">{trend.label}</span>}
+              {trend.label && <span className="text-slate-500 font-normal">({trend.label})</span>}
             </span>
           )}
 
-          {subtext && <span className="text-slate-400 truncate">{subtext}</span>}
+          {subtext && (
+            <span className="text-slate-400 text-xs truncate">
+              {subtext}
+            </span>
+          )}
         </div>
       )}
     </div>

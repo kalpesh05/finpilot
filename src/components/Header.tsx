@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { Menu, Search, RefreshCw, CheckCircle2, AlertCircle } from 'lucide-react';
 import AccountSwitcher from './AccountSwitcher';
+import PersonaLensSwitcher from './PersonaLensSwitcher';
 import { useToast } from '@/lib/toast-context';
 
 // ─── Breadcrumb map ───────────────────────────────────────────────────────────
@@ -21,6 +22,9 @@ const ROUTE_LABELS: Record<string, string> = {
   '/unit-economics': 'Unit Economics & COGS',
   '/data-transfer': 'Data Transfer Radar',
   '/forecast': 'Budget Forecast & Monte Carlo',
+  '/edge-optimizer': 'Edge & Latency Optimizer',
+  '/storage-lens': 'S3 Storage Lens & Lifecycle',
+  '/database-tuner': 'RDS & DynamoDB Tuner',
   '/architecture': 'Architecture Topology',
   '/kubernetes': 'Kubernetes',
   '/k8s-autoscale': 'K8s Autoscale',
@@ -37,6 +41,7 @@ const ROUTE_LABELS: Record<string, string> = {
   '/organizations': 'AWS Organizations Tree',
   '/trusted-advisor': 'AWS Trusted Advisor',
   '/cost-categories': 'Cost Categories & Chargeback',
+  '/quotas': 'Team Quotas & Showback',
   '/governance': 'Guardrails & Policies',
   '/reports': 'Executive Reports',
   '/digest': 'Scheduled Digest',
@@ -152,6 +157,14 @@ export default function Header({
 
         {/* Account Switcher — moved from navbar to here */}
         <AccountSwitcher />
+
+        {/* Vertical divider */}
+        <div className="hidden md:block w-px h-5 bg-slate-800" />
+
+        {/* Persona Perspective Lens Switcher */}
+        <div className="hidden md:block">
+          <PersonaLensSwitcher />
+        </div>
       </div>
 
       {/* ── Global Search (center, flexible) ─────────────────────────────── */}

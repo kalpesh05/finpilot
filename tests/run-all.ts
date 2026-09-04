@@ -28,6 +28,10 @@ import { runDataTransferTests } from './data-transfer.test';
 import { runCostCategoriesTests } from './cost-categories.test';
 import { runAdminConsoleTests } from './admin-console.test';
 import { runForecastEngineTests } from './forecast-engine.test';
+import { runQuotasEngineTests } from './quotas-engine.test';
+import { runEdgeOptimizerTests } from './edge-optimizer.test';
+import { runStorageLensTests } from './storage-lens.test';
+import { runDatabaseTunerTests } from './database-tuner.test';
 
 async function main() {
   const startTime = Date.now();
@@ -66,6 +70,10 @@ async function main() {
     await runCostCategoriesTests();
     await runAdminConsoleTests();
     await runForecastEngineTests();
+    await runQuotasEngineTests();
+    await runEdgeOptimizerTests();
+    await runStorageLensTests();
+    await runDatabaseTunerTests();
 
     const elapsed = Date.now() - startTime;
     console.log('\n=============================================================');
@@ -100,6 +108,10 @@ async function main() {
     console.log('   • AWS Cost Categories & Proportional Chargeback: 100% Validated');
     console.log('   • FinPilot Internal Admin & Platform Operations: 100% Validated');
     console.log('   • FinOps Budget Forecasting & Monte Carlo Simulation: 100% Validated');
+    console.log('   • FinOps Team Budget & Showback Quotas: 100% Validated');
+    console.log('   • Multi-Region Latency & Egress Optimizer: 100% Validated');
+    console.log('   • S3 Storage Class Analysis & Lifecycle Autopilot: 100% Validated');
+    console.log('   • Amazon RDS & DynamoDB Performance/Cost Tuner: 100% Validated');
     console.log('=============================================================\n');
     process.exit(0);
   } catch (error: any) {

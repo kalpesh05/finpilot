@@ -23,6 +23,13 @@ import EmptyState from '@/components/EmptyState';
 import { PageHeader } from '@/components/PageHeader';
 import { MetricCard } from '@/components/MetricCard';
 import { CodeBlock } from '@/components/CodeBlock';
+import SubNavTabs from '@/components/SubNavTabs';
+
+const K8S_SUB_TABS = [
+  { label: 'Pod Unit Economics', href: '/kubernetes', icon: Boxes },
+  { label: 'Autoscale Simulator', href: '/k8s-autoscale', icon: Zap },
+  { label: 'Fleet Headroom & Karpenter', href: '/k8s-headroom', icon: Server, badge: 'Karpenter', badgeColor: 'blue' as const },
+];
 
 export default function KubernetesPage() {
   const [cluster, setCluster] = useState<KubernetesClusterSummary | null>(null);
@@ -93,6 +100,9 @@ export default function KubernetesPage() {
           </div>
         }
       />
+
+      {/* Kubernetes Sub-Navigation Hub */}
+      <SubNavTabs tabs={K8S_SUB_TABS} />
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">

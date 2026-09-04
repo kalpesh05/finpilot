@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Cloud,
+  Globe,
+  Database,
   TrendingUp,
   TrendingDown,
   Bot,
@@ -16,6 +18,7 @@ import {
   Boxes,
   Zap,
   Cpu,
+  Server,
   FileText,
   KeyRound,
   Settings,
@@ -39,6 +42,30 @@ import {
   FolderTree,
   Award,
 } from 'lucide-react';
+import { usePersona, PERSONA_METADATA } from '@/lib/persona-context';
+
+// ─── Persona Route Definitions ───────────────────────────────────────────────
+const EXECUTIVE_ROUTES = new Set([
+  '/',
+  '/services',
+  '/savings-plans',
+  '/forecast',
+  '/quotas',
+  '/reports',
+  '/billing',
+]);
+
+const DEVELOPER_ROUTES = new Set([
+  '/',
+  '/anomalies',
+  '/cleanup',
+  '/database-tuner',
+  '/storage-lens',
+  '/services',
+  '/cicd',
+  '/devops',
+  '/copilot',
+]);
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface NavItem {
@@ -86,6 +113,9 @@ const NAV_SECTIONS: NavSection[] = [
       { href: '/unit-economics', label: 'Unit Economics & COGS', icon: LineChart, badge: 'SaaS', badgeColor: 'emerald' },
       { href: '/data-transfer', label: 'Data Transfer Radar', icon: ArrowLeftRight, badge: 'Egress', badgeColor: 'blue' },
       { href: '/forecast', label: 'Budget Forecast', icon: TrendingUp, badge: 'Monte Carlo', badgeColor: 'blue' },
+      { href: '/edge-optimizer', label: 'Edge & Latency Optimizer', icon: Globe, badge: 'Anycast', badgeColor: 'blue' },
+      { href: '/storage-lens', label: 'S3 Storage Lens', icon: Database, badge: 'Lifecycle', badgeColor: 'amber' },
+      { href: '/database-tuner', label: 'RDS & Dynamo Tuner', icon: Server, badge: 'Tuner', badgeColor: 'emerald' },
     ],
   },
   {
@@ -117,6 +147,7 @@ const NAV_SECTIONS: NavSection[] = [
       { href: '/trusted-advisor', label: 'AWS Trusted Advisor', icon: Award, badge: '5-Pillar', badgeColor: 'emerald' },
       { href: '/organizations', label: 'AWS Organizations Tree', icon: FolderTree, badge: 'Multi-Acc', badgeColor: 'indigo' },
       { href: '/cost-categories', label: 'Cost Categories & Splits', icon: Layers, badge: 'Split', badgeColor: 'blue' },
+      { href: '/quotas', label: 'Team Quotas & Showback', icon: Sliders, badge: 'Showback', badgeColor: 'indigo' },
       { href: '/governance', label: 'Guardrails & Policies', icon: ShieldCheck },
       { href: '/reports', label: 'Executive Reports', icon: FileText },
       { href: '/digest', label: 'Scheduled Digest', icon: Mail },
@@ -147,6 +178,21 @@ export default function Sidebar({
   onToggleCollapse,
 }: SidebarProps) {
   const pathname = usePathname();
+  const { activeLens, showAllRoutes, toggleShowAllRoutes } = usePersona();
+
+  // Filter sections dynamically based on active persona lens
+  const visibleSections = React.useMemo(() => {
+    if (showAllRoutes || activeLens === 'devops') {
+      return NAV_SECTIONS;
+    }
+
+    const allowedRoutes = activeLens === 'executive' ? EXECUTIVE_ROUTES : DEVELOPER_ROUTES;
+
+    return NAV_SECTIONS.map((section) => ({
+      ...section,
+      items: section.items.filter((item) => allowedRoutes.has(item.href)),
+    })).filter((section) => section.items.length > 0);
+  }, [activeLens, showAllRoutes]);
 
   const isActive = (href: string) => {
     if (href === '/') return pathname === '/';
@@ -184,7 +230,7 @@ export default function Sidebar({
 
       {/* ── Nav Sections ──────────────────────────────────────────────────── */}
       <nav className="flex-1 overflow-y-auto overflow-x-hidden py-3 px-2 space-y-5">
-        {NAV_SECTIONS.map((section) => (
+        {visibleSections.map((section) => (
           <div key={section.title} className="space-y-0.5">
             {/* Section header — hidden when collapsed */}
             {!isCollapsed && (
@@ -280,6 +326,24 @@ export default function Sidebar({
 
       {/* ── Footer ────────────────────────────────────────────────────────── */}
       <div className="shrink-0 border-t border-slate-800/80 p-2 space-y-1.5">
+        {/* Persona quick status / override toggle */}
+        {!isCollapsed && activeLens !== 'devops' && (
+          <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-slate-900/60 border border-slate-800 text-[10px] text-slate-400">
+            <span>
+              {showAllRoutes
+                ? 'All 40 tools unlocked'
+                : `${activeLens === 'executive' ? '7' : '9'} of 40 tools shown`}
+            </span>
+            <button
+              type="button"
+              onClick={toggleShowAllRoutes}
+              className="text-blue-400 hover:text-blue-300 font-medium underline underline-offset-2"
+            >
+              {showAllRoutes ? 'Filter' : 'Show all'}
+            </button>
+          </div>
+        )}
+
         {/* Demo Mode indicator (compact, bottom of sidebar) */}
         {isDemoMode && !isCollapsed && (
           <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-amber-500/8 border border-amber-500/20 text-xs">

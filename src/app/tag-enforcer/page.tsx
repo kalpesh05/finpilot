@@ -33,6 +33,13 @@ import {
   TerraformTagPatch,
   TagComplianceStatus,
 } from '@/lib/tag-enforcer/types';
+import SubNavTabs from '@/components/SubNavTabs';
+import { Tags } from 'lucide-react';
+
+const TAG_SUB_TABS = [
+  { label: 'Tag Allocation & Chargeback', href: '/tags', icon: Tags },
+  { label: 'PR Tag Enforcer Bot', href: '/tag-enforcer', icon: Tag, badge: 'PR Bot', badgeColor: 'indigo' as const },
+];
 
 export default function TagEnforcerPage() {
   const [data, setData] = useState<{
@@ -176,6 +183,9 @@ export default function TagEnforcerPage() {
           </button>
         </div>
       </div>
+
+      {/* Tags Sub-Navigation Hub */}
+      <SubNavTabs tabs={TAG_SUB_TABS} />
 
       {/* KPI Cockpit */}
       {data && (

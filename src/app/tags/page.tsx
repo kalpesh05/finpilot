@@ -16,6 +16,13 @@ import {
   ArrowRight
 } from 'lucide-react';
 import { PageHeader } from '@/components/PageHeader';
+import SubNavTabs from '@/components/SubNavTabs';
+import { Tag } from 'lucide-react';
+
+const TAG_SUB_TABS = [
+  { label: 'Tag Allocation & Chargeback', href: '/tags', icon: Tags },
+  { label: 'PR Tag Enforcer Bot', href: '/tag-enforcer', icon: Tag, badge: 'PR Bot', badgeColor: 'indigo' as const },
+];
 
 export const revalidate = 0;
 
@@ -54,6 +61,9 @@ export default async function TagAllocationPage() {
           </div>
         }
       />
+
+      {/* Tags Sub-Navigation Hub */}
+      <SubNavTabs tabs={TAG_SUB_TABS} />
 
       {/* Untagged Infrastructure Warnings */}
       {audit.untaggedWarnings.length > 0 && (

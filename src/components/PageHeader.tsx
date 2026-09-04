@@ -1,5 +1,8 @@
 import React from "react";
 import { cn } from "@/lib/utils";
+import TabContextGuide from "./TabContextGuide";
+import { TabGuideInfo } from "@/lib/tab-guides";
+import DataProvenanceBadge, { DataSourceOrigin } from "./DataProvenanceBadge";
 
 export interface PageHeaderProps {
   badge?: string;
@@ -10,6 +13,10 @@ export interface PageHeaderProps {
   rightWidget?: React.ReactNode;
   children?: React.ReactNode;
   className?: string;
+  showContextGuide?: boolean;
+  customGuide?: TabGuideInfo;
+  dataOrigin?: DataSourceOrigin;
+  dataOriginLabel?: string;
 }
 
 const badgeStyles = {
@@ -31,22 +38,32 @@ export function PageHeader({
   rightWidget,
   children,
   className,
+  showContextGuide = true,
+  customGuide,
+  dataOrigin,
+  dataOriginLabel,
 }: PageHeaderProps) {
   return (
     <div className={cn("mb-8 space-y-4", className)}>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-1.5 max-w-3xl">
-          {badge && (
-            <div className="flex items-center gap-2">
-              <span
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium border tracking-wide",
-                  badgeStyles[badgeVariant] || badgeStyles.blue
-                )}
-              >
-                {badgeIcon && <span className="shrink-0">{badgeIcon}</span>}
-                <span>{badge}</span>
-              </span>
+          {(badge || dataOrigin) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {badge && (
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium border tracking-wide",
+                    badgeStyles[badgeVariant] || badgeStyles.blue
+                  )}
+                >
+                  {badgeIcon && <span className="shrink-0">{badgeIcon}</span>}
+                  <span>{badge}</span>
+                </span>
+              )}
+
+              {dataOrigin && (
+                <DataProvenanceBadge origin={dataOrigin} sourceLabel={dataOriginLabel} />
+              )}
             </div>
           )}
 
@@ -67,6 +84,10 @@ export function PageHeader({
           </div>
         )}
       </div>
+
+      {showContextGuide && (
+        <TabContextGuide guide={customGuide} />
+      )}
 
       {children && <div className="pt-2">{children}</div>}
     </div>

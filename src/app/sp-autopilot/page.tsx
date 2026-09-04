@@ -25,6 +25,7 @@ import {
   Clock,
   ChevronRight,
   FileCode,
+  Zap,
 } from 'lucide-react';
 import {
   SpSimulationResult,
@@ -32,6 +33,12 @@ import {
   CommitmentTerm,
   HourlyComputePoint,
 } from '@/lib/sp-autopilot/types';
+import SubNavTabs from '@/components/SubNavTabs';
+
+const COMMITMENTS_SUB_TABS = [
+  { label: 'Savings Plans & RIs', href: '/savings-plans', icon: Coins },
+  { label: 'SP Autopilot Engine', href: '/sp-autopilot', icon: Zap, badge: 'Auto', badgeColor: 'amber' as const },
+];
 
 export default function SpAutopilotPage() {
   const [data, setData] = useState<SpSimulationResult | null>(null);
@@ -139,6 +146,9 @@ export default function SpAutopilotPage() {
           </button>
         </div>
       </div>
+
+      {/* Commitments Sub-Navigation Hub */}
+      <SubNavTabs tabs={COMMITMENTS_SUB_TABS} />
 
       {/* Top Financial KPIs */}
       {data && (

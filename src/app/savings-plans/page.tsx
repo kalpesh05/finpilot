@@ -15,6 +15,12 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { PageHeader } from '@/components/PageHeader';
+import SubNavTabs from '@/components/SubNavTabs';
+
+const COMMITMENTS_SUB_TABS = [
+  { label: 'Savings Plans & RIs', href: '/savings-plans', icon: Coins },
+  { label: 'SP Autopilot Engine', href: '/sp-autopilot', icon: Zap, badge: 'Auto', badgeColor: 'amber' as const },
+];
 
 export const revalidate = 0;
 
@@ -62,6 +68,9 @@ export default async function SavingsPlansPage() {
           </div>
         }
       />
+
+      {/* Commitments Sub-Navigation Hub */}
+      <SubNavTabs tabs={COMMITMENTS_SUB_TABS} />
 
       {/* Commitment Scenarios Matrix */}
       <div className="space-y-4">

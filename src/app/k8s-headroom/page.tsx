@@ -26,6 +26,13 @@ import {
   ClusterHeadroomSummary,
   NodePoolHeadroom,
 } from '@/lib/k8s-headroom/types';
+import SubNavTabs from '@/components/SubNavTabs';
+
+const K8S_SUB_TABS = [
+  { label: 'Pod Unit Economics', href: '/kubernetes', icon: Boxes },
+  { label: 'Autoscale Simulator', href: '/k8s-autoscale', icon: Boxes },
+  { label: 'Fleet Headroom & Karpenter', href: '/k8s-headroom', icon: Server, badge: 'Karpenter', badgeColor: 'blue' as const },
+];
 
 export default function K8sHeadroomPage() {
   const [data, setData] = useState<ClusterHeadroomSummary | null>(null);
@@ -100,6 +107,9 @@ export default function K8sHeadroomPage() {
           </button>
         </div>
       </div>
+
+      {/* Kubernetes Sub-Navigation Hub */}
+      <SubNavTabs tabs={K8S_SUB_TABS} />
 
       {/* Top Headroom Cockpit */}
       {data && (
