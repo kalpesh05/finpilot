@@ -1,0 +1,203 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Tenant {
+  id                    String                 @id @default(uuid())
+  name                  String
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+  users                 User[]
+  awsConnections        AwsConnection[]
+  costSnapshots         CostDailySnapshot[]
+  costForecasts         CostForecast[]
+  computeRecommendations ComputeRecommendation[]
+  budgets               BudgetCache[]
+  auditLogs             PlatformAuditLog[]
+  serviceUsageItems     ServiceUsageItem[]
+  webhooks              WebhookConfig[]
+  remediationActions    RemediationAction[]
+  branding              BrandingConfig?
+}
+
+model BrandingConfig {
+  id               String   @id @default(uuid())
+  tenantId         String   @unique
+  companyName      String   @default("AWS Manager")
+  logoUrl          String?
+  primaryColor     String   @default("#3b82f6")
+  supportEmail     String?
+  reportDisclaimer String?  @default("Confidential FinOps & DevOps Audit Report prepared for client infrastructure.")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @default(now()) @updatedAt
+  tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+model User {
+  id           String   @id @default(uuid())
+  tenantId     String
+  email        String   @unique
+  name         String?
+  passwordHash String?
+  role         String   @default("admin") // admin, finops_lead, viewer
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+}
+
+model AwsConnection {
+  id                  String    @id @default(uuid())
+  tenantId            String
+  accountName         String    @default("Primary Account")
+  awsAccountId        String?
+  roleArn             String
+  externalIdEncrypted String
+  externalIdHash      String    @unique
+  connectionStatus    String    @default("pending") // pending, active, degraded, disconnected, failed
+  supportTier         String    @default("unknown") // basic_developer, business_enterprise, unknown
+  isDemoMode          Boolean   @default(false)
+  isDefault           Boolean   @default(true)
+  lastVerifiedAt      DateTime?
+  lastSyncAt          DateTime?
+  errorMessage        String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  tenant              Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+}
+
+model CostDailySnapshot {
+  id            String   @id @default(uuid())
+  tenantId      String
+  awsAccountId  String?
+  usageDate     String   // YYYY-MM-DD
+  serviceName   String
+  amountUsd     Float
+  unblendedCost Float?
+  currency      String   @default("USD")
+  createdAt     DateTime @default(now())
+  tenant        Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, usageDate, serviceName])
+}
+
+model CostForecast {
+  id                      String   @id @default(uuid())
+  tenantId                String
+  awsAccountId            String?
+  forecastMonth           String   // YYYY-MM
+  meanValue               Float
+  predictionIntervalLower Float?
+  predictionIntervalUpper Float?
+  updatedAt               DateTime @default(now())
+  tenant                  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+model ComputeRecommendation {
+  id                         String   @id @default(uuid())
+  tenantId                   String
+  awsAccountId               String?
+  resourceType               String   // EC2, EBS, Lambda, NAT_GATEWAY, EIP, CLOUDFRONT, ROUTE53
+  resourceArn                String
+  resourceId                 String
+  category                   String   @default("rightsizing") // quick_win, rightsizing, architecture, idle
+  riskLevel                  String   @default("low")         // none, low, medium
+  currentSpec                String   // JSON string
+  recommendedSpec            String   // JSON string
+  estimatedMonthlySavingsUsd Float
+  findingReason              String
+  cliPlaybook                String?  // AWS CLI command to execute
+  terraformPlaybook          String?  // Terraform code snippet
+  consolePlaybook            String?  // Step-by-step console guide
+  isActive                   Boolean  @default(true)
+  syncedAt                   DateTime @default(now())
+  tenant                     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+model ServiceUsageItem {
+  id            String   @id @default(uuid())
+  tenantId      String
+  awsAccountId  String?
+  serviceName   String   // Full AWS service name
+  serviceKey    String   // Short canonical key: ec2, s3, rds, vpc, lambda, cloudwatch, dynamodb, ebs, cloudfront, route53
+  usageType     String   // Line item e.g. BoxUsage:t3.medium, NatGateway-Bytes, TimedStorage-ByteHrs
+  operation     String?  // Operation e.g. PutObject, RunInstances
+  amountUsd     Float
+  usageQuantity Float?
+  usageUnit     String?  // e.g. GB-Mo, Hours, Requests
+  usageDate     String   // YYYY-MM-DD
+  createdAt     DateTime @default(now())
+  tenant        Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, serviceKey])
+  @@index([tenantId, usageDate])
+}
+
+model BudgetCache {
+  id               String   @id @default(uuid())
+  tenantId         String
+  awsAccountId     String?
+  budgetName       String
+  budgetLimit      Float
+  actualSpend      Float
+  forecastedSpend  Float?
+  thresholdPercent Float
+  status           String   @default("OK") // OK, ALARM
+  lastCheckedAt    DateTime @default(now())
+  tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+model WebhookConfig {
+  id                  String   @id @default(uuid())
+  tenantId            String
+  name                String   @default("Slack Channel")
+  webhookUrl          String
+  type                String   @default("slack") // slack, discord, generic
+  notifyOnBudgetAlert Boolean  @default(true)
+  notifyOnSpike       Boolean  @default(true)
+  notifyOnQuickWin    Boolean  @default(true)
+  isActive            Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  tenant              Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+model PlatformAuditLog {
+  id           String   @id @default(uuid())
+  tenantId     String
+  awsAccountId String?
+  action       String   // sts_assume_role, ce_get_cost, compute_opt_get, disconnect, slack_alert, etc.
+  status       String   // success, failure, throttled
+  apiEndpoint  String?
+  errorDetails String?
+  ipAddress    String?
+  initiatedBy  String   @default("system_scheduler")
+  timestamp    DateTime @default(now())
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+model RemediationAction {
+  id           String   @id @default(uuid())
+  tenantId     String
+  awsAccountId String?
+  resourceId   String
+  resourceType String
+  actionType   String   // modify_ebs_gp3, delete_orphan_ebs, release_idle_eip
+  status       String   // pending, success, failed
+  savingsUsd   Float
+  executedBy   String   @default("user_one_click")
+  details      String?
+  executedAt   DateTime @default(now())
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, resourceId])
+}
+

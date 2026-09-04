@@ -1,0 +1,52 @@
+name: FinOps CD Deploy to AWS
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  deploy-to-aws:
+    name: Build, Push & Deploy to AWS App Runner / ECS
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION || 'ap-southeast-1' }}
+
+      - name: Log in to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and Push Docker Image to ECR
+        uses: docker/build-push-action@v5
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          ECR_REPOSITORY: ${{ secrets.ECR_REPOSITORY || 'aws-manager' }}
+          IMAGE_TAG: ${{ github.sha }}
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: ${{ steps.login-ecr.outputs.registry }}/${{ secrets.ECR_REPOSITORY || 'aws-manager' }}:${{ github.sha }},${{ steps.login-ecr.outputs.registry }}/${{ secrets.ECR_REPOSITORY || 'aws-manager' }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Deploy to AWS App Runner (Optional)
+        if: env.APP_RUNNER_ARN != ''
+        env:
+          APP_RUNNER_ARN: ${{ secrets.APP_RUNNER_ARN }}
+        run: |
+          echo "Triggering AWS App Runner deployment..."
+          aws apprunner start-deployment --service-arn ${{ secrets.APP_RUNNER_ARN }}

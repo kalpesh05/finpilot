@@ -1,0 +1,43 @@
+import { runAnomalyTests } from './anomaly-hunter.test';
+import { runAuthTests } from './auth-crypto.test';
+import { runSavingsPlansTests } from './savings-plans.test';
+import { runCiTroubleshooterTests } from './ci-troubleshooter.test';
+import { runKubernetesTests } from './kubernetes-engine.test';
+import { runCopilotTests } from './copilot-engine.test';
+import { runMultiCloudTests } from './multicloud-providers.test';
+
+async function main() {
+  const startTime = Date.now();
+  console.log('\n=============================================================');
+  console.log('🚀 AWS Manager - Automated Integration & Unit Test Suite');
+  console.log('=============================================================\n');
+
+  try {
+    await runAnomalyTests();
+    await runAuthTests();
+    await runSavingsPlansTests();
+    await runCiTroubleshooterTests();
+    await runKubernetesTests();
+    await runCopilotTests();
+    await runMultiCloudTests();
+
+    const elapsed = Date.now() - startTime;
+    console.log('\n=============================================================');
+    console.log(`🎉 ALL TEST SUITES PASSED! (${elapsed}ms)`);
+    console.log('   • Cost Anomaly Z-Score Mathematics: 100% Validated');
+    console.log('   • Cryptographic Auth & RBAC Matrices: 100% Validated');
+    console.log('   • Savings Plans & RI Commitment Engine: 100% Validated');
+    console.log('   • CI/CD DevOps Troubleshooter Matchers: 100% Validated');
+    console.log('   • Kubernetes EKS Pod Economics Engine: 100% Validated');
+    console.log('   • AI FinOps Copilot Engine & Intents: 100% Validated');
+    console.log('   • Multi-Cloud Framework (GCP & Azure): 100% Validated');
+    console.log('=============================================================\n');
+    process.exit(0);
+  } catch (error: any) {
+    console.error('\n❌ TEST SUITE FAILED:');
+    console.error(error);
+    process.exit(1);
+  }
+}
+
+main();

@@ -1,0 +1,38 @@
+import { NextResponse } from 'next/server';
+import { getCurrentSession } from '@/lib/auth';
+import { processCopilotQuery } from '@/lib/ai/copilot-engine';
+import { db } from '@/lib/db';
+
+export const dynamic = 'force-dynamic';
+
+export async function POST(req: Request) {
+  try {
+    const session = await getCurrentSession();
+    const { message } = await req.json();
+
+    if (!message || typeof message !== 'string') {
+      return NextResponse.json({ error: 'Valid message prompt is required' }, { status: 400 });
+    }
+
+    const response = await processCopilotQuery(session.tenantId, message);
+
+    // Optional lightweight audit log
+    await db.platformAuditLog.create({
+      data: {
+        tenantId: session.tenantId,
+        action: 'AI_COPILOT_QUERY',
+        status: 'success',
+        initiatedBy: session.email || 'User',
+        apiEndpoint: '/api/copilot',
+      },
+    }).catch(() => {});
+
+    return NextResponse.json({
+      success: true,
+      ...response,
+    });
+  } catch (error: any) {
+    console.error('AI Copilot error:', error);
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+}

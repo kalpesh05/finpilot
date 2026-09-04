@@ -1,0 +1,388 @@
+export interface ServiceStrategyDefinition {
+  serviceKey: string;
+  serviceName: string;
+  category: string;
+  iconName: string;
+  description: string;
+  commonCostDrivers: {
+    usageType: string;
+    description: string;
+    impact: 'high' | 'medium' | 'low';
+  }[];
+  strategies: {
+    tier: 'immediate' | 'architecture' | 'governance';
+    title: string;
+    description: string;
+    savingsPotential: string;
+    risk: 'Zero Downtime' | 'Low Risk' | 'Requires Planning';
+    cliCommand?: string;
+    terraformCode?: string;
+    consoleGuide?: string;
+  }[];
+}
+
+export const SERVICE_STRATEGIES: Record<string, ServiceStrategyDefinition> = {
+  cloudfront: {
+    serviceKey: 'cloudfront',
+    serviceName: 'Amazon CloudFront',
+    category: 'Edge & CDN',
+    iconName: 'Globe',
+    description: 'Content delivery network distributing static assets, media, and dynamic API endpoints globally.',
+    commonCostDrivers: [
+      { usageType: 'DataTransfer-Out-Bytes', description: 'Bandwidth egress to internet per geographic edge location.', impact: 'high' },
+      { usageType: 'Requests-Tier1 / Tier2', description: 'HTTP and HTTPS requests handled by edge caches.', impact: 'medium' },
+      { usageType: 'OriginShield-DataOut', description: 'Centralized caching layer between regional caches and origin.', impact: 'low' },
+    ],
+    strategies: [
+      {
+        tier: 'immediate',
+        title: 'Switch Distribution Price Class to PriceClass_100 or PriceClass_200',
+        description: 'Default distributions use PriceClass_All (routing via expensive edge locations in Australia, South America, and Africa). If your user base is primarily in North America, Europe, and Asia, switching to PriceClass_100 or PriceClass_200 instantly reduces CDN bandwidth fees by 30-50% with zero downtime.',
+        savingsPotential: '30% - 50% on Data Transfer Out',
+        risk: 'Zero Downtime',
+        cliCommand: `aws cloudfront get-distribution-config --id <DISTRIBUTION_ID> > config.json\n# Edit config.json to set "PriceClass": "PriceClass_100"\naws cloudfront update-distribution --id <DISTRIBUTION_ID> --if-match <ETAG> --distribution-config file://config.json`,
+        terraformCode: `resource "aws_cloudfront_distribution" "cdn" {\n  # PriceClass_100 = US, Canada, Europe\n  # PriceClass_200 = Adds Asia, Middle East\n  price_class = "PriceClass_200"\n}`,
+        consoleGuide: `1. Open AWS CloudFront Console > Select Distribution.\n2. General Tab > Edit Settings.\n3. Under "Price class", select "Use North America, Europe, Asia, Middle East, and Africa (PriceClass 200)" or "Use only North America and Europe (PriceClass 100)".\n4. Click Save changes.`,
+      },
+      {
+        tier: 'architecture',
+        title: 'Optimize Cache-Control Headers to Elevate Cache Hit Ratio',
+        description: 'Every cache miss results in origin fetch data transfer fees. Implementing immutable asset caching (e.g. Cache-Control: max-age=31536000, immutable for hashed assets) and MinTTL=86400 on static files keeps traffic on CloudFront free tier/edge, eliminating origin bandwidth bills.',
+        savingsPotential: '40% - 70% reduction in origin transfer fees',
+        risk: 'Low Risk',
+        cliCommand: `# Invalidate old cache once updated headers are deployed\naws cloudfront create-invalidation --distribution-id <DISTRIBUTION_ID> --paths "/*"`,
+        terraformCode: `resource "aws_cloudfront_distribution" "cdn" {\n  default_cache_behavior {\n    min_ttl     = 86400\n    default_ttl = 604800\n    max_ttl     = 31536000\n    compress    = true # Gzip / Brotli auto-compression reduces bytes out by ~70%\n  }\n}`,
+        consoleGuide: `1. Open CloudFront > Behaviors tab > Edit default behavior.\n2. Enable "Compress objects automatically" (Brotli/Gzip).\n3. Set Cache Policy to "CachingOptimized" (Managed-CachingOptimized).\n4. Save changes.`,
+      },
+      {
+        tier: 'governance',
+        title: 'Enable CloudFront Security Savings Bundle',
+        description: 'If monthly CloudFront spend exceeds $100, subscribing to the CloudFront Security Savings Bundle provides an automatic 30% discount on data transfer in exchange for a 1-year monthly usage commitment, plus free AWS WAF credits.',
+        savingsPotential: '30% recurring discount',
+        risk: 'Requires Planning',
+        consoleGuide: `1. Open AWS CloudFront Console > Savings Bundle tab.\n2. Review your estimated monthly baseline.\n3. Commit to 70-80% of your current baseline to safely capture the 30% discount without risk of over-commitment.`,
+      },
+    ],
+  },
+
+  route53: {
+    serviceKey: 'route53',
+    serviceName: 'Amazon Route 53',
+    category: 'Networking & DNS',
+    iconName: 'Network',
+    description: 'Highly available and scalable cloud Domain Name System (DNS) and health-checking service.',
+    commonCostDrivers: [
+      { usageType: 'HostedZone', description: '$0.50 per hosted zone per month (first 25 zones).', impact: 'medium' },
+      { usageType: 'DNS-Queries', description: '$0.40 per million queries (standard), $0.70 for latency/geo.', impact: 'medium' },
+      { usageType: 'HealthCheck-AWS / NonAWS', description: '$0.50 - $2.00 per health check monitor per month.', impact: 'low' },
+    ],
+    strategies: [
+      {
+        tier: 'immediate',
+        title: 'Prune Abandoned and Unused Hosted Zones',
+        description: 'Route 53 charges $0.50/month for every hosted zone created, regardless of traffic. Ephemeral test domains, deleted sub-projects, and decommissioned staging zones quietly accumulate recurring fees.',
+        savingsPotential: '$6.00 - $120.00 /year per orphaned zone',
+        risk: 'Zero Downtime',
+        cliCommand: `aws route53 list-hosted-zones --query "HostedZones[*].[Id,Name]" --output table\n# Delete verified unused zone\naws route53 delete-hosted-zone --id <HOSTED_ZONE_ID>`,
+        consoleGuide: `1. Open Route 53 Console > Hosted zones.\n2. Review zones created for defunct environments or old domains.\n3. Verify records inside > Delete hosted zone.`,
+      },
+      {
+        tier: 'architecture',
+        title: 'Optimize DNS Record TTLs to Suppress Query Volume',
+        description: 'Setting record TTLs too low (e.g. 60 seconds on static records) forces client resolvers to query Route 53 millions of times repeatedly. Increasing stable records (apex, MX, SPF, CDNs) to 300 - 86400 seconds drastically cuts billed query counts.',
+        savingsPotential: '50% - 80% reduction in query volume',
+        risk: 'Zero Downtime',
+        terraformCode: `resource "aws_route53_record" "www" {\n  zone_id = aws_route53_zone.primary.zone_id\n  name    = "www.example.com"\n  type    = "CNAME"\n  ttl     = 3600 # 1 hour instead of 60s prevents repeated billing\n  records = [aws_cloudfront_distribution.cdn.domain_name]\n}`,
+        consoleGuide: `1. Open Route 53 > Select Hosted Zone.\n2. Edit record sets for static endpoints (API, CDN, mail).\n3. Set TTL to 3600 (1 hour) or 86400 (1 day).\n4. Save record set.`,
+      },
+      {
+        tier: 'governance',
+        title: 'Audit and Consolidate Health Checks',
+        description: 'Route 53 health checks configured with 10-second intervals or checking endpoints outside AWS incur higher rates ($2.00/mo). Consolidate multiple health checks into single synthetic monitors.',
+        savingsPotential: 'Up to $24/year per check',
+        risk: 'Low Risk',
+        cliCommand: `aws route53 list-health-checks --query "HealthChecks[*].[Id,HealthCheckConfig.IPAddress,HealthCheckConfig.FullyQualifiedDomainName]"`,
+      },
+    ],
+  },
+
+  s3: {
+    serviceKey: 's3',
+    serviceName: 'Amazon Simple Storage Service (S3)',
+    category: 'Storage',
+    iconName: 'Database',
+    description: 'Object storage built to retrieve any amount of data from anywhere.',
+    commonCostDrivers: [
+      { usageType: 'TimedStorage-ByteHrs', description: 'Storage volume (Standard is $0.023/GB vs Glacier $0.004/GB).', impact: 'high' },
+      { usageType: 'DataTransfer-Out-Bytes', description: 'Egress traffic downloaded from S3 buckets to internet.', impact: 'high' },
+      { usageType: 'Requests-Tier1 (PUT/COPY/POST)', description: 'API calls to upload or modify objects ($0.005 per 1,000).', impact: 'medium' },
+    ],
+    strategies: [
+      {
+        tier: 'immediate',
+        title: 'Configure Lifecycle Transition Rules to Glacier Instant Retrieval',
+        description: 'Objects older than 30-90 days that are rarely accessed can be transitioned automatically to Glacier Instant Retrieval ($0.004/GB) saving 82% over S3 Standard with sub-second retrieval times.',
+        savingsPotential: '68% - 82% on aged data storage',
+        risk: 'Zero Downtime',
+        cliCommand: `aws s3api put-bucket-lifecycle-configuration \\\n  --bucket <BUCKET_NAME> \\\n  --lifecycle-configuration file://lifecycle-glacier.json`,
+        terraformCode: `resource "aws_s3_bucket_lifecycle_configuration" "bucket_lifecycle" {\n  bucket = aws_s3_bucket.data.id\n  rule {\n    id     = "archive-old-objects"\n    status = "Enabled"\n    transition {\n      days          = 90\n      storage_class = "GLACIER_IR" # Instant retrieval\n    }\n  }\n}`,
+        consoleGuide: `1. Open Amazon S3 Console > Select your bucket.\n2. Management tab > Create lifecycle rule.\n3. Rule name: "Archive-Old-Data".\n4. Select "Move current versions of objects between storage classes".\n5. Transition to Glacier Instant Retrieval after 90 days.\n6. Save rule.`,
+      },
+      {
+        tier: 'immediate',
+        title: 'Abort Incomplete Multipart Uploads (Ghost Storage Fix)',
+        description: 'Failed or interrupted multipart uploads leave orphan chunks stored in S3 forever. Adding a 7-day abort lifecycle rule automatically purges abandoned upload parts, recovering wasted capacity.',
+        savingsPotential: 'Eliminates ghost storage waste',
+        risk: 'Zero Downtime',
+        terraformCode: `resource "aws_s3_bucket_lifecycle_configuration" "abort_incomplete" {\n  bucket = aws_s3_bucket.data.id\n  rule {\n    id     = "abort-incomplete-multipart"\n    status = "Enabled"\n    abort_incomplete_multipart_upload {\n      days_after_initiation = 7\n    }\n  }\n}`,
+      },
+      {
+        tier: 'architecture',
+        title: 'Enable S3 Intelligent-Tiering for Dynamic Workloads',
+        description: 'For buckets with unknown or unpredictable access patterns, Intelligent-Tiering automatically moves objects between frequent, infrequent, and archive access tiers without operational overhead or retrieval fees.',
+        savingsPotential: '30% - 60% automatic savings',
+        risk: 'Zero Downtime',
+      },
+    ],
+  },
+
+  ec2: {
+    serviceKey: 'ec2',
+    serviceName: 'Amazon Elastic Compute Cloud (EC2)',
+    category: 'Compute',
+    iconName: 'Server',
+    description: 'Secure, resizable compute capacity in the cloud.',
+    commonCostDrivers: [
+      { usageType: 'BoxUsage (On-Demand Instances)', description: 'Hourly running costs for instance types (e.g. t3, c5, m5).', impact: 'high' },
+      { usageType: 'DataTransfer-Regional-Bytes', description: 'Inter-AZ data transfer traffic ($0.01/GB).', impact: 'medium' },
+      { usageType: 'EBS:VolumeUsage', description: 'Block storage volumes attached or unattached.', impact: 'medium' },
+    ],
+    strategies: [
+      {
+        tier: 'immediate',
+        title: 'Modernize x86 Instances to AWS Graviton (t4g / c6g / m6g)',
+        description: 'Migrate legacy Intel/AMD instances (t2/t3, c5, m5) to ARM64 Graviton-based equivalents (t4g, c6g, m6g). Graviton instances are priced ~20% lower while delivering up to 40% higher price-performance.',
+        savingsPotential: '20% direct price reduction + 40% performance gain',
+        risk: 'Low Risk',
+        cliCommand: `aws ec2 stop-instances --instance-ids <INSTANCE_ID>\naws ec2 modify-instance-attribute --instance-id <INSTANCE_ID> --instance-type "{\\"Value\\": \\"c6g.xlarge\\"}"\naws ec2 start-instances --instance-ids <INSTANCE_ID>`,
+        terraformCode: `resource "aws_instance" "app" {\n  # Upgraded to Graviton3\n  instance_type = "c6g.xlarge"\n}`,
+      },
+      {
+        tier: 'architecture',
+        title: 'Utilize EC2 Spot Instances for Stateless & Worker Fleets',
+        description: 'Run asynchronous queue workers, CI/CD runners, and batch processing nodes on EC2 Spot Instances for up to 90% discount compared to On-Demand rates.',
+        savingsPotential: '60% - 90% savings on worker capacity',
+        risk: 'Low Risk',
+      },
+      {
+        tier: 'governance',
+        title: 'Implement Auto-Stop for Development Environments',
+        description: 'Non-production EC2 instances running 24/7 waste 65% of their billing hours during nights and weekends. Scheduling automatic stop at 8 PM and start at 8 AM cuts non-prod bills in half.',
+        savingsPotential: '50% - 65% on dev/staging compute',
+        risk: 'Zero Downtime',
+      },
+    ],
+  },
+
+  rds: {
+    serviceKey: 'rds',
+    serviceName: 'Amazon Relational Database Service (RDS)',
+    category: 'Database',
+    iconName: 'HardDrive',
+    description: 'Managed relational database service for PostgreSQL, MySQL, MariaDB, and Aurora.',
+    commonCostDrivers: [
+      { usageType: 'InstanceUsage (Multi-AZ vs Single-AZ)', description: 'Database instance runtime hours (Multi-AZ doubles the cost).', impact: 'high' },
+      { usageType: 'ProvisionedIOPS', description: 'Dedicated IOPS allocation on io1/io2 storage volumes.', impact: 'high' },
+      { usageType: 'StorageUsage & BackupUsage', description: 'Allocated storage capacity and retention backups.', impact: 'medium' },
+    ],
+    strategies: [
+      {
+        tier: 'immediate',
+        title: 'Convert Non-Production Databases from Multi-AZ to Single-AZ',
+        description: 'Multi-AZ doubles instance and storage costs for standby failover. Development and staging databases do not require 99.99% high availability and can run on Single-AZ with automated snapshots.',
+        savingsPotential: '50% reduction on non-prod database costs',
+        risk: 'Low Risk',
+        cliCommand: `aws rds modify-db-instance \\\n  --db-instance-identifier <DEV_DB_IDENTIFIER> \\\n  --no-multi-az \\\n  --apply-immediately`,
+        terraformCode: `resource "aws_db_instance" "staging" {\n  multi_az = false # Save 50% on non-production database\n}`,
+      },
+      {
+        tier: 'architecture',
+        title: 'Switch Storage to General Purpose gp3 with Provisioned Baselines',
+        description: 'Older RDS instances on gp2 or io1 can be modernized to gp3 to reduce baseline storage costs by 20% while independently provisioning storage capacity and IOPS.',
+        savingsPotential: '20% storage cost reduction',
+        risk: 'Zero Downtime',
+      },
+      {
+        tier: 'governance',
+        title: 'Set Storage Auto-Scaling Upper Thresholds',
+        description: 'Storage auto-scaling prevents database downtime but never scales down. Setting explicit maximum limits prevents runaway log files or temporary tables from permanently inflating storage tiers.',
+        savingsPotential: 'Prevents unintended permanent cost lock-in',
+        risk: 'Zero Downtime',
+      },
+    ],
+  },
+
+  vpc: {
+    serviceKey: 'vpc',
+    serviceName: 'Amazon VPC & Networking',
+    category: 'Networking',
+    iconName: 'Globe',
+    description: 'Isolated cloud network, NAT Gateways, Transit Gateways, and inter-region peering.',
+    commonCostDrivers: [
+      { usageType: 'NatGateway-Bytes', description: 'Data processing through NAT Gateway ($0.045 per GB).', impact: 'high' },
+      { usageType: 'NatGateway-Hours', description: 'Hourly uptime per deployed NAT Gateway ($0.045/hr = $32.40/mo).', impact: 'medium' },
+      { usageType: 'Inter-AZ-DataTransfer', description: 'Network traffic between different Availability Zones ($0.01/GB).', impact: 'medium' },
+    ],
+    strategies: [
+      {
+        tier: 'immediate',
+        title: 'Deploy Free Gateway VPC Endpoints for Amazon S3 and DynamoDB',
+        description: 'Private subnets communicating with S3 or DynamoDB through a NAT Gateway pay $0.045/GB data processing fees. Gateway VPC Endpoints are 100% FREE and route internal traffic directly over AWS private networks, completely bypassing the NAT Gateway.',
+        savingsPotential: '100% elimination of S3/DynamoDB NAT processing fees',
+        risk: 'Zero Downtime',
+        cliCommand: `aws ec2 create-vpc-endpoint \\\n  --vpc-id <VPC_ID> \\\n  --service-name com.amazonaws.<REGION>.s3 \\\n  --route-table-ids <PRIVATE_ROUTE_TABLE_ID>`,
+        terraformCode: `resource "aws_vpc_endpoint" "s3" {\n  vpc_id       = aws_vpc.main.id\n  service_name = "com.amazonaws.\${var.region}.s3"\n  route_table_ids = [aws_route_table.private.id]\n}`,
+      },
+      {
+        tier: 'architecture',
+        title: 'Consolidate Redundant NAT Gateways in Non-Production VPCs',
+        description: 'Development VPCs often deploy 3 NAT Gateways (one per AZ) incurring ~$100/mo in pure idle runtime fees. Non-prod VPCs can safely route through a single centralized NAT Gateway.',
+        savingsPotential: '$65.00/month per eliminated NAT Gateway',
+        risk: 'Low Risk',
+      },
+    ],
+  },
+
+  cloudwatch: {
+    serviceKey: 'cloudwatch',
+    serviceName: 'Amazon CloudWatch',
+    category: 'Monitoring & Logs',
+    iconName: 'Sliders',
+    description: 'Observability service for metrics, log retention, alarms, and container insights.',
+    commonCostDrivers: [
+      { usageType: 'DataScanned-Bytes (Logs)', description: 'Log ingestion volume ($0.50 per GB).', impact: 'high' },
+      { usageType: 'TimedStorage-ByteHrs (Log Archive)', description: 'Perpetual log storage ($0.03 per GB-month).', impact: 'high' },
+      { usageType: 'MetricMonitorUsage', description: 'Custom metrics ($0.30 per metric/month).', impact: 'medium' },
+    ],
+    strategies: [
+      {
+        tier: 'immediate',
+        title: 'Enforce 30-Day or 90-Day Retention on Log Groups (Fix "Never Expire")',
+        description: 'AWS defaults CloudWatch log group retention to "Never expire". Over months and years, old debug logs accumulate indefinitely. Setting retention to 30 or 90 days caps storage costs forever.',
+        savingsPotential: '50% - 90% reduction in log storage accumulation',
+        risk: 'Zero Downtime',
+        cliCommand: `aws logs put-retention-policy \\\n  --log-group-name <LOG_GROUP_NAME> \\\n  --retention-in-days 30`,
+        terraformCode: `resource "aws_cloudwatch_log_group" "app_logs" {\n  name              = "/aws/app/prod"\n  retention_in_days = 30 # Default was Never Expire\n}`,
+      },
+      {
+        tier: 'architecture',
+        title: 'Tune Application Log Levels from DEBUG to INFO in Production',
+        description: 'Ingestion fees are $0.50/GB. Verbose debug logs from high-throughput microservices generate dozens of gigabytes of repetitive ingestion noise. Lowering log level to INFO or WARN cuts ingestion bills dramatically.',
+        savingsPotential: '40% - 80% ingestion fee reduction',
+        risk: 'Zero Downtime',
+      },
+    ],
+  },
+
+  lambda: {
+    serviceKey: 'lambda',
+    serviceName: 'AWS Lambda',
+    category: 'Serverless Compute',
+    iconName: 'Zap',
+    description: 'Serverless compute service that runs code in response to events.',
+    commonCostDrivers: [
+      { usageType: 'Duration (GB-Seconds)', description: 'Execution duration multiplied by configured memory.', impact: 'high' },
+      { usageType: 'RequestCount', description: 'Number of function invocations ($0.20 per 1M).', impact: 'medium' },
+      { usageType: 'ProvisionedConcurrency', description: 'Pre-warmed runtime capacity for low-latency endpoints.', impact: 'medium' },
+    ],
+    strategies: [
+      {
+        tier: 'immediate',
+        title: 'Migrate Function Runtime Architecture to ARM64 (Graviton)',
+        description: 'AWS Lambda on ARM64 Graviton executes code with identical or faster performance while charging 20% less per GB-second.',
+        savingsPotential: '20% direct execution cost reduction',
+        risk: 'Zero Downtime',
+        cliCommand: `aws lambda update-function-configuration \\\n  --function-name <FUNCTION_NAME> \\\n  --architectures arm64`,
+        terraformCode: `resource "aws_lambda_function" "api" {\n  architectures = ["arm64"]\n}`,
+      },
+      {
+        tier: 'architecture',
+        title: 'Rightsize Memory Allocation Using Power Tuning',
+        description: 'Allocating too much memory inflates the GB-second rate; allocating too little throttles CPU and increases duration. Running the open-source AWS Lambda Power Tuning state machine pinpoints the exact sweet spot for cost-optimal execution.',
+        savingsPotential: '15% - 40% reduction in GB-seconds',
+        risk: 'Low Risk',
+      },
+    ],
+  },
+
+  dynamodb: {
+    serviceKey: 'dynamodb',
+    serviceName: 'Amazon DynamoDB',
+    category: 'NoSQL Database',
+    iconName: 'Layers',
+    description: 'Fast, flexible NoSQL database service for single-digit millisecond latency.',
+    commonCostDrivers: [
+      { usageType: 'PayPerRequestThroughput', description: 'On-Demand read/write request units ($1.25 per 1M writes).', impact: 'high' },
+      { usageType: 'TimedStorage-ByteHrs', description: 'Table data and index storage ($0.25/GB-month).', impact: 'medium' },
+    ],
+    strategies: [
+      {
+        tier: 'immediate',
+        title: 'Enable Time to Live (TTL) on Ephemeral Sessions and Event Tables',
+        description: 'Temporary sessions, request tokens, and activity events stored indefinitely waste table storage. Enabling native TTL deletes expired items automatically at zero cost.',
+        savingsPotential: '25% - 50% table storage reduction',
+        risk: 'Zero Downtime',
+        cliCommand: `aws dynamodb update-time-to-live \\\n  --table-name <TABLE_NAME> \\\n  --time-to-live-specification "Enabled=true, AttributeName=expiresAt"`,
+      },
+      {
+        tier: 'architecture',
+        title: 'Switch Predictable Workloads from On-Demand to Provisioned + Auto Scaling',
+        description: 'On-Demand capacity is 5-7x more expensive per request than Provisioned capacity. For steady production workloads, switching to Provisioned capacity with target tracking auto-scaling delivers massive savings.',
+        savingsPotential: 'Up to 70% reduction in read/write costs',
+        risk: 'Low Risk',
+      },
+    ],
+  },
+
+  ebs: {
+    serviceKey: 'ebs',
+    serviceName: 'Amazon Elastic Block Store (EBS)',
+    category: 'Storage',
+    iconName: 'HardDrive',
+    description: 'High-performance block storage volumes for EC2 instances.',
+    commonCostDrivers: [
+      { usageType: 'VolumeUsage.gp2', description: 'Legacy general purpose storage ($0.10/GB-month).', impact: 'high' },
+      { usageType: 'UnattachedVolumes', description: 'Volumes left detached while continuing to incur hourly charges.', impact: 'medium' },
+      { usageType: 'SnapshotUsage', description: 'Cumulative historical backups stored in S3 tier.', impact: 'medium' },
+    ],
+    strategies: [
+      {
+        tier: 'immediate',
+        title: 'Upgrade All gp2 Volumes to Modern gp3 Storage',
+        description: 'gp3 costs 20% less than gp2 ($0.08 vs $0.10/GB) and provides a baseline 3,000 IOPS and 125 MB/s throughput regardless of size with zero downtime.',
+        savingsPotential: '20% direct storage reduction + 3,000 IOPS free',
+        risk: 'Zero Downtime',
+        cliCommand: `aws ec2 modify-volume --volume-id <VOLUME_ID> --volume-type gp3`,
+        terraformCode: `resource "aws_ebs_volume" "disk" {\n  type = "gp3"\n}`,
+      },
+    ],
+  },
+};
+
+/**
+ * Helper to match an AWS service name to its canonical strategy key.
+ */
+export function getServiceStrategyKey(rawServiceName: string): string {
+  const lower = rawServiceName.toLowerCase();
+  if (lower.includes('cloudfront')) return 'cloudfront';
+  if (lower.includes('route 53') || lower.includes('route53')) return 'route53';
+  if (lower.includes('simple storage service') || lower.includes('s3')) return 's3';
+  if (lower.includes('elastic compute cloud') || lower.includes('ec2')) return 'ec2';
+  if (lower.includes('relational database') || lower.includes('rds')) return 'rds';
+  if (lower.includes('virtual private cloud') || lower.includes('vpc') || lower.includes('nat gateway')) return 'vpc';
+  if (lower.includes('lambda')) return 'lambda';
+  if (lower.includes('cloudwatch')) return 'cloudwatch';
+  if (lower.includes('dynamodb')) return 'dynamodb';
+  if (lower.includes('elastic block store') || lower.includes('ebs')) return 'ebs';
+  return 'other';
+}
