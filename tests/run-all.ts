@@ -8,6 +8,7 @@ import { runMultiCloudTests } from './multicloud-providers.test';
 import { runIacGuardTests } from './iac-guard.test';
 import { runLandingMatrixTests } from './landing-matrix.test';
 import { runResilienceTests } from './resilience-auditor.test';
+import { runAlertGatewayTests } from './alert-gateway.test';
 
 async function main() {
   const startTime = Date.now();
@@ -26,6 +27,7 @@ async function main() {
     await runIacGuardTests();
     await runLandingMatrixTests();
     await runResilienceTests();
+    await runAlertGatewayTests();
 
     const elapsed = Date.now() - startTime;
     console.log('\n=============================================================');
@@ -40,6 +42,7 @@ async function main() {
     console.log('   • IaC Cost Guard & Drift Radar: 100% Validated');
     console.log('   • Commercial SaaS ROI & Pricing Matrix: 100% Validated');
     console.log('   • Multi-Region Resilience & Disaster Recovery: 100% Validated');
+    console.log('   • Multi-Channel Alert Gateway (Slack/PD/Discord/Teams): 100% Validated');
     console.log('=============================================================\n');
     process.exit(0);
   } catch (error: any) {
