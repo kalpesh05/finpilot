@@ -23,7 +23,8 @@ import {
   Bot,
   FileCode,
   Activity,
-  Bell
+  Bell,
+  Sliders
 } from 'lucide-react';
 import AccountSwitcher from './AccountSwitcher';
 
@@ -84,6 +85,7 @@ export default function Navbar({
     { href: '/savings-plans', label: 'Savings Plans', icon: Coins },
     { href: '/architecture', label: 'Topology', icon: Network },
     { href: '/kubernetes', label: 'Kubernetes', icon: Boxes },
+    { href: '/k8s-autoscale', label: 'K8s Autoscale', icon: Sliders },
     { href: '/devops', label: 'DevOps & Fixes', icon: Zap },
     { href: '/cicd', label: 'CI/CD Hub', icon: Cpu },
     { href: '/iac', label: 'IaC Guard', icon: FileCode },

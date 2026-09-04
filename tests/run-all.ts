@@ -9,6 +9,7 @@ import { runIacGuardTests } from './iac-guard.test';
 import { runLandingMatrixTests } from './landing-matrix.test';
 import { runResilienceTests } from './resilience-auditor.test';
 import { runAlertGatewayTests } from './alert-gateway.test';
+import { runK8sAutoscaleTests } from './k8s-autoscale.test';
 
 async function main() {
   const startTime = Date.now();
@@ -28,6 +29,7 @@ async function main() {
     await runLandingMatrixTests();
     await runResilienceTests();
     await runAlertGatewayTests();
+    await runK8sAutoscaleTests();
 
     const elapsed = Date.now() - startTime;
     console.log('\n=============================================================');
@@ -43,6 +45,7 @@ async function main() {
     console.log('   • Commercial SaaS ROI & Pricing Matrix: 100% Validated');
     console.log('   • Multi-Region Resilience & Disaster Recovery: 100% Validated');
     console.log('   • Multi-Channel Alert Gateway (Slack/PD/Discord/Teams): 100% Validated');
+    console.log('   • Kubernetes Autoscaling & Node Right-Sizing Simulator: 100% Validated');
     console.log('=============================================================\n');
     process.exit(0);
   } catch (error: any) {
