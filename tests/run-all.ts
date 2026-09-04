@@ -10,6 +10,7 @@ import { runLandingMatrixTests } from './landing-matrix.test';
 import { runResilienceTests } from './resilience-auditor.test';
 import { runAlertGatewayTests } from './alert-gateway.test';
 import { runK8sAutoscaleTests } from './k8s-autoscale.test';
+import { runExecutiveDigestTests } from './executive-digest.test';
 
 async function main() {
   const startTime = Date.now();
@@ -30,6 +31,7 @@ async function main() {
     await runResilienceTests();
     await runAlertGatewayTests();
     await runK8sAutoscaleTests();
+    await runExecutiveDigestTests();
 
     const elapsed = Date.now() - startTime;
     console.log('\n=============================================================');
@@ -46,6 +48,7 @@ async function main() {
     console.log('   • Multi-Region Resilience & Disaster Recovery: 100% Validated');
     console.log('   • Multi-Channel Alert Gateway (Slack/PD/Discord/Teams): 100% Validated');
     console.log('   • Kubernetes Autoscaling & Node Right-Sizing Simulator: 100% Validated');
+    console.log('   • Executive FinOps Scheduled Digest & Slack/Email Reporter: 100% Validated');
     console.log('=============================================================\n');
     process.exit(0);
   } catch (error: any) {
