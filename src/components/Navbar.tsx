@@ -91,6 +91,7 @@ export default function Navbar({
     { href: '/tags', label: 'Tags & Costs', icon: Tags },
     { href: '/anomalies', label: 'Anomalies', icon: AlertTriangle },
     { href: '/savings-plans', label: 'Savings Plans', icon: Coins },
+    { href: '/sp-autopilot', label: 'SP Autopilot', icon: Coins },
     { href: '/architecture', label: 'Topology', icon: Network },
     { href: '/kubernetes', label: 'Kubernetes', icon: Boxes },
     { href: '/k8s-autoscale', label: 'K8s Autoscale', icon: Sliders },

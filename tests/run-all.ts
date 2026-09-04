@@ -18,6 +18,7 @@ import { runCloudWasteTests } from './cloud-waste-cleaner.test';
 import { runMigrationTcoTests } from './migration-tco.test';
 import { runCloudTrailTests } from './cloudtrail-audit.test';
 import { runTagEnforcerTests } from './tag-enforcer.test';
+import { runSpAutopilotTests } from './sp-autopilot.test';
 
 async function main() {
   const startTime = Date.now();
@@ -46,6 +47,7 @@ async function main() {
     await runMigrationTcoTests();
     await runCloudTrailTests();
     await runTagEnforcerTests();
+    await runSpAutopilotTests();
 
     const elapsed = Date.now() - startTime;
     console.log('\n=============================================================');
@@ -70,6 +72,7 @@ async function main() {
     console.log('   • Multi-Cloud Migration & TCO Parity Calculator: 100% Validated');
     console.log('   • AWS CloudTrail FinOps & Security Audit Sentinel: 100% Validated');
     console.log('   • Cost Allocation Tags Hygiene & Enforcement Bot: 100% Validated');
+    console.log('   • Savings Plans & RI Auto-Purchaser Simulator: 100% Validated');
     console.log('=============================================================\n');
     process.exit(0);
   } catch (error: any) {
