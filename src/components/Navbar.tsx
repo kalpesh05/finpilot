@@ -90,6 +90,7 @@ export default function Navbar({
     { href: '/devops', label: 'DevOps & Fixes', icon: Zap },
     { href: '/cicd', label: 'CI/CD Hub', icon: Cpu },
     { href: '/iac', label: 'IaC Guard', icon: FileCode },
+    { href: '/governance', label: 'Guardrails', icon: ShieldCheck },
     { href: '/resilience', label: 'Resilience', icon: Activity },
     { href: '/alerts', label: 'Alerts Hub', icon: Bell },
     { href: '/digest', label: 'Exec Digest', icon: Mail },

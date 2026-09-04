@@ -11,6 +11,7 @@ import { runResilienceTests } from './resilience-auditor.test';
 import { runAlertGatewayTests } from './alert-gateway.test';
 import { runK8sAutoscaleTests } from './k8s-autoscale.test';
 import { runExecutiveDigestTests } from './executive-digest.test';
+import { runPolicyAsCodeTests } from './policy-as-code.test';
 
 async function main() {
   const startTime = Date.now();
@@ -32,6 +33,7 @@ async function main() {
     await runAlertGatewayTests();
     await runK8sAutoscaleTests();
     await runExecutiveDigestTests();
+    await runPolicyAsCodeTests();
 
     const elapsed = Date.now() - startTime;
     console.log('\n=============================================================');
@@ -49,6 +51,7 @@ async function main() {
     console.log('   • Multi-Channel Alert Gateway (Slack/PD/Discord/Teams): 100% Validated');
     console.log('   • Kubernetes Autoscaling & Node Right-Sizing Simulator: 100% Validated');
     console.log('   • Executive FinOps Scheduled Digest & Slack/Email Reporter: 100% Validated');
+    console.log('   • Custom FinOps Policy as Code Engine (OPA Rego): 100% Validated');
     console.log('=============================================================\n');
     process.exit(0);
   } catch (error: any) {

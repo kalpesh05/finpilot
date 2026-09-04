@@ -30,6 +30,8 @@ model Tenant {
   alertLogs             AlertDeliveryLog[]
   digestSchedules       DigestSchedule[]
   digestLogs            DigestDeliveryLog[]
+  policies              FinOpsPolicy[]
+  policyEvaluations     PolicyEvaluation[]
 }
 
 model BrandingConfig {
@@ -339,6 +341,41 @@ model DigestDeliveryLog {
   weekDeltaPercent Float
   quickWinsCount   Int
   dispatchedAt     DateTime @default(now())
+  tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+}
+
+model FinOpsPolicy {
+  id               String   @id @default(uuid())
+  tenantId         String
+  code             String   // FIN-001, RES-001, TAG-001, etc.
+  name             String
+  description      String
+  category         String   // cost, resilience, tagging, kubernetes, network
+  severity         String   // critical, high, medium, low
+  enforcement      String   @default("audit") // audit, warn, deny
+  regoCode         String   // OPA Rego code
+  remediationGuide String?
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @default(now()) @updatedAt
+  tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, code])
+  @@index([tenantId, category])
+}
+
+model PolicyEvaluation {
+  id               String   @id @default(uuid())
+  tenantId         String
+  overallScore     Float    // 0..100%
+  totalRules       Int
+  passedRules      Int
+  failedRules      Int
+  financialRiskUsd Float    // estimated non-compliant spend $/mo
+  evaluatedAt      DateTime @default(now())
+  findingsJson     String?  // JSON stringified findings
   tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([tenantId])
