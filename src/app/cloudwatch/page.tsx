@@ -415,7 +415,7 @@ export default function CloudWatchPage() {
                 </div>
 
                 {/* Metric Summary Bar */}
-                <div className="grid grid-cols-4 gap-2 pt-4 mt-2 border-t border-slate-800/80 text-center text-xs">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-4 mt-2 border-t border-slate-800/80 text-center text-xs">
                   <div>
                     <span className="text-slate-500 block">Avg</span>
                     <span className="font-semibold text-slate-300">{m.average} {m.unit}</span>

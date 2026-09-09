@@ -4,6 +4,7 @@ import {
   BudgetOverrunAlert,
   SimulationScenario,
   ForecastSummary,
+  ForecastEngineOptions,
 } from './types';
 
 export const DEFAULT_SCENARIO: SimulationScenario = {
@@ -19,28 +20,35 @@ export const BASELINE_DAILY_BURN = BASELINE_MONTHLY_SPEND / 30; // $948.33/day
 
 // ─── Monte Carlo Simulation Engine ───────────────────────────────────────────
 export function runMonteCarloForecast(
-  scenario: Partial<SimulationScenario> = {}
+  scenario: Partial<SimulationScenario> = {},
+  options?: ForecastEngineOptions
 ): ForecastSummary {
   const activeScenario: SimulationScenario = {
     ...DEFAULT_SCENARIO,
     ...scenario,
   };
 
+  const effectiveBaselineSpend = options?.baselineMonthlySpend ?? BASELINE_MONTHLY_SPEND;
+  const effectiveTargetBudget = options?.targetMonthlyBudget ?? TARGET_MONTHLY_BUDGET;
+  const effectiveDailyBurn = effectiveBaselineSpend / 30;
+
   // Base adjustments from scenario
-  let adjustedDailyBurn = BASELINE_DAILY_BURN;
+  let adjustedDailyBurn = effectiveDailyBurn;
 
   // 1. Organic growth factor (-20% to +50%)
   const growthMultiplier = 1 + activeScenario.growthRatePercent / 100;
   adjustedDailyBurn *= growthMultiplier;
 
-  // 2. Waste reduction (-$738.40/mo = -$24.61/day)
+  // 2. Waste reduction (-$738.40/mo or scaled to baseline)
   if (activeScenario.applyWasteReduction) {
-    adjustedDailyBurn -= 738.4 / 30;
+    const wasteAmount = options?.baselineMonthlySpend ? options.baselineMonthlySpend * 0.05 : 738.4;
+    adjustedDailyBurn -= wasteAmount / 30;
   }
 
-  // 3. Savings Plans (-20% on compute baseline ~ $2,845/mo = -$94.83/day)
+  // 3. Savings Plans (-20% on compute baseline ~ 15% overall)
   if (activeScenario.applySavingsPlans) {
-    adjustedDailyBurn -= 2845.0 / 30;
+    const spAmount = options?.baselineMonthlySpend ? options.baselineMonthlySpend * 0.12 : 2845.0;
+    adjustedDailyBurn -= spAmount / 30;
   }
 
   // 4. New workload addition
@@ -48,7 +56,7 @@ export function runMonteCarloForecast(
     adjustedDailyBurn += activeScenario.newWorkloadMonthlyCostUsd / 30;
   }
 
-  adjustedDailyBurn = Math.max(100, adjustedDailyBurn);
+  adjustedDailyBurn = Math.max(10, adjustedDailyBurn);
 
   const projectionSeries: DailyProjectionPoint[] = [];
   const now = new Date();
@@ -89,9 +97,9 @@ export function runMonteCarloForecast(
 
     const dateStr = projDate.toISOString().split('T')[0];
 
-    // For Month 1, budget threshold is fixed at $30,000; beyond Month 1, scale linearly
+    // Scale budget ceiling across months
     const monthIndex = Math.floor((day - 1) / 30);
-    const budgetCeiling = TARGET_MONTHLY_BUDGET * (monthIndex + 1);
+    const budgetCeiling = effectiveTargetBudget * (monthIndex + 1);
 
     const isOverrunP80 = cumP80 > budgetCeiling;
     const isOverrunP95 = cumP95 > budgetCeiling;
@@ -108,7 +116,7 @@ export function runMonteCarloForecast(
       p50Amount: Number(cumP50.toFixed(2)),
       p80Amount: Number(cumP80.toFixed(2)),
       p95Amount: Number(cumP95.toFixed(2)),
-      budgetThreshold: TARGET_MONTHLY_BUDGET,
+      budgetThreshold: effectiveTargetBudget,
       isOverrunP80,
       isOverrunP95,
     });
@@ -127,21 +135,21 @@ export function runMonteCarloForecast(
   const quarterEndProjectionP80 = day90.p80Amount;
 
   // Budget Overrun Alert status
-  const projectedOverrunAmountP80 = Math.max(0, simulatedMonthEndP80 - TARGET_MONTHLY_BUDGET);
+  const projectedOverrunAmountP80 = Math.max(0, simulatedMonthEndP80 - effectiveTargetBudget);
   let status: 'healthy' | 'warning' | 'critical' = 'healthy';
   let probabilityOfBreachPercent = 22;
 
-  if (simulatedMonthEndP80 > TARGET_MONTHLY_BUDGET) {
+  if (simulatedMonthEndP80 > effectiveTargetBudget) {
     status = 'critical';
     probabilityOfBreachPercent = 78;
-  } else if (simulatedMonthEndP95 > TARGET_MONTHLY_BUDGET) {
+  } else if (simulatedMonthEndP95 > effectiveTargetBudget) {
     status = 'warning';
     probabilityOfBreachPercent = 45;
   }
 
   const overrunAlert: BudgetOverrunAlert = {
     status,
-    targetBudgetUsd: TARGET_MONTHLY_BUDGET,
+    targetBudgetUsd: effectiveTargetBudget,
     projectedMonthEndP50: simulatedMonthEndP50,
     projectedMonthEndP80: simulatedMonthEndP80,
     projectedMonthEndP95: simulatedMonthEndP95,
@@ -150,24 +158,24 @@ export function runMonteCarloForecast(
     projectedOverrunAmountP80: Number(projectedOverrunAmountP80.toFixed(2)),
     probabilityOfBreachPercent,
     primaryRiskDrivers: [
-      'Unchecked NAT Gateway data processing fees ($1,008.00/mo) in us-east-1',
-      'Fragmented Kubernetes worker nodes with 38% idle CPU headroom slack',
+      'Unchecked NAT Gateway data processing fees in active VPC subnets',
+      'Fragmented worker compute headroom and idle cluster capacity',
       'Unreserved on-demand EC2/RDS compute running without 1-Yr Savings Plans',
     ],
     recommendedMitigations: [
-      'Deploy S3 & DynamoDB VPC Gateway Endpoints to eliminate $940/mo in NAT transfer charges',
-      'Execute Karpenter consolidation to pack EKS pods into 11 nodes (saving $840.20/mo)',
-      'Commit to a Conservative 1-Yr Compute Savings Plan for $7.50/hr steady baseline',
+      'Deploy S3 & DynamoDB VPC Gateway Endpoints to eliminate NAT transfer charges',
+      'Consolidate compute tasks and schedule development resources to shut down off-hours',
+      'Commit to a Conservative 1-Yr Compute Savings Plan for baseline steady workload',
     ],
   };
 
-  const terraformBudgetsSnippet = generateTerraformBudgets();
-  const cliBudgetsCommand = generateCliBudgetCommand();
+  const terraformBudgetsSnippet = generateTerraformBudgets(effectiveTargetBudget);
+  const cliBudgetsCommand = generateCliBudgetCommand(effectiveTargetBudget);
 
   return {
-    baselineMonthlySpendUsd: BASELINE_MONTHLY_SPEND,
+    baselineMonthlySpendUsd: Number(effectiveBaselineSpend.toFixed(2)),
     baselineDailyBurnUsd: Number(adjustedDailyBurn.toFixed(2)),
-    targetBudgetUsd: TARGET_MONTHLY_BUDGET,
+    targetBudgetUsd: effectiveTargetBudget,
     monthProgressPercent: Number(((now.getDate() / 30) * 100).toFixed(1)),
     simulatedMonthEndP10,
     simulatedMonthEndP50,
@@ -180,16 +188,21 @@ export function runMonteCarloForecast(
     projectionSeries,
     terraformBudgetsSnippet,
     cliBudgetsCommand,
+    isRealTelemetry: options?.isRealTelemetry ?? false,
+    telemetrySource: options?.telemetrySource ?? 'Synthetic Demo Baseline',
+    actualDetectedSpendUsd: options?.baselineMonthlySpend,
+    userDefinedBudgetUsd: options?.targetMonthlyBudget,
   };
 }
 
 // ─── IaC Blueprint Generator ─────────────────────────────────────────────────
-export function generateTerraformBudgets(): string {
+export function generateTerraformBudgets(budgetAmount: number = TARGET_MONTHLY_BUDGET): string {
+  const roundedBudget = Math.round(budgetAmount);
   return `# AWS Budgets Definition with Early Warning Sirens (80%, 90%, 100%)
 resource "aws_budgets_budget" "monthly_spend_limit" {
   name              = "finpilot-monthly-cost-guard"
   budget_type       = "COST"
-  limit_amount      = "30000"
+  limit_amount      = "${roundedBudget}"
   limit_unit        = "USD"
   time_period_start = "2026-01-01_00:00"
   time_unit         = "MONTHLY"
@@ -207,29 +220,40 @@ resource "aws_budgets_budget" "monthly_spend_limit" {
     use_blended                = false
   }
 
-  # Warning Siren at 80% of Budget ($24,000)
   notification {
     comparison_operator        = "GREATER_THAN"
     threshold                  = 80
     threshold_type             = "PERCENTAGE"
     notification_type          = "ACTUAL"
-    subscriber_email_addresses = ["finops-alerts@company.internal"]
+    subscriber_email_addresses = ["finops-alerts@company.com"]
   }
 
-  # Critical Siren at 100% of Budget ($30,000)
   notification {
     comparison_operator        = "GREATER_THAN"
     threshold                  = 100
     threshold_type             = "PERCENTAGE"
     notification_type          = "FORECASTED"
-    subscriber_email_addresses = ["finops-alerts@company.internal", "cto@company.internal"]
+    subscriber_email_addresses = ["engineering-leads@company.com"]
   }
 }`;
 }
 
-export function generateCliBudgetCommand(): string {
+export function generateCliBudgetCommand(budgetAmount: number = TARGET_MONTHLY_BUDGET): string {
+  const roundedBudget = Math.round(budgetAmount);
   return `aws budgets create-budget \\
-  --account-id 000011112222 \\
-  --budget file://budget-config.json \\
-  --notifications-with-subscribers file://notifications.json`;
+  --account-id $(aws sts get-caller-identity --query Account --output text) \\
+  --budget '{
+    "BudgetName": "finpilot-monthly-cost-guard",
+    "BudgetLimit": {
+      "Amount": "${roundedBudget}",
+      "Unit": "USD"
+    },
+    "CostTypes": {
+      "IncludeTax": true,
+      "IncludeSubscription": true,
+      "UseBlended": false
+    },
+    "TimeUnit": "MONTHLY",
+    "BudgetType": "COST"
+  }'`;
 }

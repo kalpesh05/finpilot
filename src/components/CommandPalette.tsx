@@ -39,6 +39,7 @@ import {
   ArrowLeftRight,
   FolderTree,
   Award,
+  BookOpen,
 } from 'lucide-react';
 import { useToast } from '@/lib/toast-context';
 
@@ -177,6 +178,14 @@ export function CommandPalette({ isOpen: externalIsOpen, onClose: externalOnClos
       description: 'Natural language architecture and billing queries',
       icon: <Bot className="w-4 h-4 text-purple-400" />,
       action: () => navigateTo('/copilot'),
+    },
+    {
+      id: 'nav-docs',
+      category: 'Navigation',
+      label: 'Documentation & Route Guide',
+      description: 'Directory of all 42 routes, features, personas, and architecture',
+      icon: <BookOpen className="w-4 h-4 text-blue-400" />,
+      action: () => navigateTo('/docs'),
     },
     {
       id: 'nav-multicloud',
@@ -532,7 +541,7 @@ export function CommandPalette({ isOpen: externalIsOpen, onClose: externalOnClos
       role="dialog"
       aria-modal="true"
       aria-labelledby="command-palette-title"
-      className="fixed inset-0 z-50 flex items-start justify-center pt-20 sm:pt-28 px-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-12 sm:pt-24 px-3 sm:px-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150"
       onClick={(e) => {
         if (e.target === e.currentTarget) closePalette();
       }}

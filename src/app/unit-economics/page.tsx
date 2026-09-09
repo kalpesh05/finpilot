@@ -31,8 +31,11 @@ import {
   UnitEconomicsSummary,
   TenantProfitabilityAudit,
 } from '@/lib/unit-economics/types';
+import { DataBoundary } from '@/lib/data-source/client-context';
+import { useToast } from '@/lib/toast-context';
 
 export default function UnitEconomicsPage() {
+  const { addToast } = useToast();
   const [data, setData] = useState<UnitEconomicsSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [healthFilter, setHealthFilter] = useState<string>('all');
@@ -40,21 +43,32 @@ export default function UnitEconomicsPage() {
   const [activeTab, setActiveTab] = useState<'tenants' | 'features' | 'policy'>('tenants');
   const [selectedTenant, setSelectedTenant] = useState<TenantProfitabilityAudit | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null);
 
   useEffect(() => {
-    loadData();
+    loadData(false);
   }, [healthFilter]);
 
-  async function loadData() {
+  async function loadData(isManual = false) {
     setLoading(true);
     try {
       const res = await fetch(`/api/unit-economics?health=${healthFilter}`);
       const json = await res.json();
       if (json.success) {
         setData(json);
+        setLastRefreshedAt(new Date());
+        if (isManual) {
+          addToast({
+            message: 'Refreshed Unit Economics baseline data (8 mock customer accounts loaded)',
+            type: 'success',
+          });
+        }
       }
     } catch (err) {
       console.error('Failed to load Unit Economics:', err);
+      if (isManual) {
+        addToast({ message: 'Failed to refresh data', type: 'error' });
+      }
     } finally {
       setLoading(false);
     }
@@ -121,6 +135,13 @@ export default function UnitEconomicsPage() {
                   <ShieldCheck className="w-3.5 h-3.5" />
                   Strict Read-Only AWS Guarantee
                 </span>
+                <span
+                  className="text-xs font-medium px-2.5 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300 flex items-center gap-1.5"
+                  title="Customer revenues and allocations are simulated demonstration baselines"
+                >
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  Simulated Demo Baseline
+                </span>
               </h1>
               <p className="text-slate-400 text-sm mt-0.5">
                 Translates cloud infrastructure spend into business unit costs, tracks SaaS gross margins, and flags subsidized unprofitable enterprise customers.
@@ -137,14 +158,21 @@ export default function UnitEconomicsPage() {
             <ShieldAlert className="w-4 h-4" />
             Fair-Use Guardrails
           </button>
-          <button
-            onClick={loadData}
-            disabled={loading}
-            className="flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700/60 hover:bg-slate-800 text-slate-200 text-sm font-medium transition"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
-          </button>
+          <div className="flex flex-col sm:flex-row items-end sm:items-center gap-2">
+            {lastRefreshedAt && (
+              <span className="text-[11px] text-slate-500 font-mono">
+                Updated {lastRefreshedAt.toLocaleTimeString()}
+              </span>
+            )}
+            <button
+              onClick={() => loadData(true)}
+              disabled={loading}
+              className="flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700/60 hover:bg-slate-800 text-slate-200 text-sm font-medium transition"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
+          </div>
         </div>
       </div>
 
@@ -334,71 +362,78 @@ export default function UnitEconomicsPage() {
           </div>
 
           {/* Table */}
-          <div className="bg-slate-900/60 border border-slate-800 rounded-xl overflow-hidden backdrop-blur-sm">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm text-slate-300">
-                <thead className="bg-slate-950 text-slate-400 uppercase text-xs font-semibold tracking-wider border-b border-slate-800">
-                  <tr>
-                    <th className="px-4 py-3.5">Customer / Tenant</th>
-                    <th className="px-4 py-3.5">Plan Tier</th>
-                    <th className="px-4 py-3.5">Monthly Revenue</th>
-                    <th className="px-4 py-3.5">AWS Cloud Cost</th>
-                    <th className="px-4 py-3.5">Net Profit</th>
-                    <th className="px-4 py-3.5">Gross Margin</th>
-                    <th className="px-4 py-3.5 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/60">
-                  {filteredTenants.length === 0 ? (
+          <DataBoundary
+            name="Customer Profitability Cohort"
+            dataType="HARDCODED"
+            environment="LOCAL"
+            source="src/lib/unit-economics/cogs-engine.ts"
+          >
+            <div className="bg-slate-900/60 border border-slate-800 rounded-xl overflow-hidden backdrop-blur-sm">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm text-slate-300">
+                  <thead className="bg-slate-950 text-slate-400 uppercase text-xs font-semibold tracking-wider border-b border-slate-800">
                     <tr>
-                      <td colSpan={7} className="px-4 py-8 text-center text-slate-500 text-sm">
-                        No customers match the selected filter.
-                      </td>
+                      <th className="px-4 py-3.5">Customer / Tenant</th>
+                      <th className="px-4 py-3.5">Plan Tier</th>
+                      <th className="px-4 py-3.5">Monthly Revenue</th>
+                      <th className="px-4 py-3.5">AWS Cloud Cost</th>
+                      <th className="px-4 py-3.5">Net Profit</th>
+                      <th className="px-4 py-3.5">Gross Margin</th>
+                      <th className="px-4 py-3.5 text-right">Action</th>
                     </tr>
-                  ) : (
-                    filteredTenants.map((t) => (
-                      <tr
-                        key={t.tenantId}
-                        className="hover:bg-slate-800/40 transition group"
-                      >
-                        <td className="px-4 py-3.5">
-                          <div className="font-semibold text-white">{t.tenantName}</div>
-                          <div className="text-xs text-slate-500 font-mono">{t.tenantId}</div>
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <span className="px-2.5 py-0.5 rounded-full text-xs font-mono bg-slate-800 text-slate-300 border border-slate-700">
-                            {t.planTier}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3.5 font-mono text-slate-200">
-                          ${t.monthlyRevenueUsd.toFixed(2)}
-                        </td>
-                        <td className="px-4 py-3.5 font-mono text-slate-300">
-                          ${t.attributedCloudCostUsd.toFixed(2)}
-                        </td>
-                        <td className="px-4 py-3.5 font-mono font-semibold">
-                          <span className={t.netGrossProfitUsd >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
-                            ${t.netGrossProfitUsd.toFixed(2)}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3.5">
-                          {getMarginBadge(t.marginHealth, t.grossMarginPercent)}
-                        </td>
-                        <td className="px-4 py-3.5 text-right">
-                          <button
-                            onClick={() => setSelectedTenant(t)}
-                            className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-indigo-300 border border-slate-700 transition"
-                          >
-                            Remediate
-                          </button>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/60">
+                    {filteredTenants.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="px-4 py-8 text-center text-slate-500 text-sm">
+                          No customers match the selected filter.
                         </td>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+                    ) : (
+                      filteredTenants.map((t) => (
+                        <tr
+                          key={t.tenantId}
+                          className="hover:bg-slate-800/40 transition group"
+                        >
+                          <td className="px-4 py-3.5">
+                            <div className="font-semibold text-white">{t.tenantName}</div>
+                            <div className="text-xs text-slate-500 font-mono">{t.tenantId}</div>
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <span className="px-2.5 py-0.5 rounded-full text-xs font-mono bg-slate-800 text-slate-300 border border-slate-700">
+                              {t.planTier}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3.5 font-mono text-slate-200">
+                            ${t.monthlyRevenueUsd.toFixed(2)}
+                          </td>
+                          <td className="px-4 py-3.5 font-mono text-slate-300">
+                            ${t.attributedCloudCostUsd.toFixed(2)}
+                          </td>
+                          <td className="px-4 py-3.5 font-mono font-semibold">
+                            <span className={t.netGrossProfitUsd >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                              ${t.netGrossProfitUsd.toFixed(2)}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3.5">
+                            {getMarginBadge(t.marginHealth, t.grossMarginPercent)}
+                          </td>
+                          <td className="px-4 py-3.5 text-right">
+                            <button
+                              onClick={() => setSelectedTenant(t)}
+                              className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-indigo-300 border border-slate-700 transition"
+                            >
+                              Remediate
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
-          </div>
+          </DataBoundary>
         </div>
       )}
 

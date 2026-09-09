@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getOrCreateDefaultTenant } from '@/lib/tenant';
 import { assumeCustomerRole } from '@/lib/aws/sts-client';
+import { validateDirectCredentials, wrapDirectCredentials } from '@/lib/aws/direct-client';
+import { decryptString } from '@/lib/crypto';
 import { fetchCostAndUsageByService, fetchCurrentMonthForecast } from '@/lib/aws/cost-explorer';
 import { fetchComputeOptimizerRecommendations } from '@/lib/aws/compute-optimizer';
 import { seedDemoDataset } from '@/lib/aws/mock-provider';
@@ -29,14 +31,41 @@ export async function POST() {
       return NextResponse.json({ error: 'Connection is not active' }, { status: 400 });
     }
 
-    // Assume role & re-sync
-    const assumedCreds = await assumeCustomerRole(
-      tenant.id,
-      connection.roleArn,
-      connection.externalIdEncrypted
-    );
+    // Resolve credentials (IAM User vs Cross-Account IAM Role)
+    let activeCreds: any;
 
-    const costSnapshots = await fetchCostAndUsageByService(tenant.id, assumedCreds, 30);
+    if (connection.roleArn.includes(':user/')) {
+      let parsedCreds: any = null;
+      try {
+        const decrypted = decryptString(connection.externalIdEncrypted);
+        parsedCreds = JSON.parse(decrypted);
+      } catch {}
+
+      if (parsedCreds && parsedCreds.accessKeyId && parsedCreds.secretAccessKey) {
+        activeCreds = wrapDirectCredentials({
+          accessKeyId: parsedCreds.accessKeyId,
+          secretAccessKey: parsedCreds.secretAccessKey,
+          region: parsedCreds.region || 'us-east-1',
+        });
+      } else {
+        return NextResponse.json(
+          {
+            success: false,
+            requiresReauth: true,
+            error: 'Direct IAM User connection requires temporary access keys to re-sync. Please re-enter your access keys via Connect AWS or configure an IAM Cross-Account Role.',
+          },
+          { status: 401 }
+        );
+      }
+    } else {
+      activeCreds = await assumeCustomerRole(
+        tenant.id,
+        connection.roleArn,
+        connection.externalIdEncrypted
+      );
+    }
+
+    const costSnapshots = await fetchCostAndUsageByService(tenant.id, activeCreds, 30);
     for (const snap of costSnapshots) {
       await db.costDailySnapshot.upsert({
         where: {

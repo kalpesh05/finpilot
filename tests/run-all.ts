@@ -32,6 +32,11 @@ import { runQuotasEngineTests } from './quotas-engine.test';
 import { runEdgeOptimizerTests } from './edge-optimizer.test';
 import { runStorageLensTests } from './storage-lens.test';
 import { runDatabaseTunerTests } from './database-tuner.test';
+import { runWorkspacePackagingTests } from './workspace-packaging.test';
+import { runDataSourceRegistryTests } from './data-source-registry.test';
+import { runPhase1EaseOfUseTests } from './phase1-ease-of-use.test';
+import { runPhase2SafetyTierTests } from './phase2-safety-tier.test';
+import { runPhase3DeterministicCopilotTests } from './phase3-deterministic-copilot.test';
 
 async function main() {
   const startTime = Date.now();
@@ -74,6 +79,11 @@ async function main() {
     await runEdgeOptimizerTests();
     await runStorageLensTests();
     await runDatabaseTunerTests();
+    await runWorkspacePackagingTests();
+    await runDataSourceRegistryTests();
+    await runPhase1EaseOfUseTests();
+    await runPhase2SafetyTierTests();
+    await runPhase3DeterministicCopilotTests();
 
     const elapsed = Date.now() - startTime;
     console.log('\n=============================================================');
@@ -112,6 +122,7 @@ async function main() {
     console.log('   • Multi-Region Latency & Egress Optimizer: 100% Validated');
     console.log('   • S3 Storage Class Analysis & Lifecycle Autopilot: 100% Validated');
     console.log('   • Amazon RDS & DynamoDB Performance/Cost Tuner: 100% Validated');
+    console.log('   • Workspace Packaging & Persona Lenses: 100% Validated');
     console.log('=============================================================\n');
     process.exit(0);
   } catch (error: any) {

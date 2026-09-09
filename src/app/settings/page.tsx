@@ -27,10 +27,13 @@ import {
   UserPlus,
   Palette,
   Eye,
-  Sliders
+  Sliders,
+  Package,
 } from 'lucide-react';
 import { PageHeader } from '@/components/PageHeader';
 import { useToast } from '@/lib/toast-context';
+import { usePersona } from '@/lib/persona-context';
+import { PACK_DEFINITIONS, FeaturePackId, CommercialTier } from '@/lib/packaging/types';
 
 interface AuditLogItem {
   id: string;
@@ -75,7 +78,8 @@ interface UserItem {
 export default function SettingsPage() {
   const router = useRouter();
   const { toast } = useToast();
-  const [activeTab, setActiveTab] = useState<'accounts' | 'slack' | 'team' | 'branding' | 'audit'>('accounts');
+  const { activePacks, togglePack, commercialTier, setCommercialTier } = usePersona();
+  const [activeTab, setActiveTab] = useState<'accounts' | 'slack' | 'team' | 'branding' | 'modules' | 'audit'>('accounts');
 
   // Multi-Account state
   const [accounts, setAccounts] = useState<AccountItem[]>([]);
@@ -452,6 +456,25 @@ export default function SettingsPage() {
           </button>
 
           <button
+            onClick={() => setActiveTab('modules')}
+            className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
+              activeTab === 'modules'
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+            }`}
+          >
+            <div className="flex items-center space-x-2.5">
+              <Package className="w-4 h-4" />
+              <span>Module Hub & Packaging</span>
+            </div>
+            <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${
+              activeTab === 'modules' ? 'bg-blue-500/30 text-white' : 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/25'
+            }`}>
+              {activePacks.length} Packs
+            </span>
+          </button>
+
+          <button
             onClick={() => setActiveTab('audit')}
             className={`w-full flex items-center space-x-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
               activeTab === 'audit'
@@ -702,14 +725,17 @@ export default function SettingsPage() {
                 type="button"
                 onClick={async () => {
                   try {
+                    toast.info('Running Daily FinOps evaluation across all connected accounts...', 'Cron Started');
                     const res = await fetch('/api/cron/sync-and-alert', { method: 'POST' });
                     const json = await res.json();
                     if (json.results && json.results.length > 0) {
                       const r = json.results[0];
-                      alert(`Daily FinOps Cron Complete!\n\n• Spend Analyzed: $${r.totalSpendAnalyzed}\n• Quick Wins: ${r.quickWinsCount} (+$${r.quickWinsSavingsMonthly}/mo)\n• Anomalies Detected: ${r.anomaliesDetected}\n• Slack Dispatches: ${r.slackDispatches}`);
+                      toast.success(`Analyzed $${r.totalSpendAnalyzed}, detected ${r.anomaliesDetected} anomalies, ${r.quickWinsCount} quick wins, and dispatched ${r.slackDispatches} alerts.`, 'Daily FinOps Cron Complete');
+                    } else {
+                      toast.success('Daily FinOps Cron executed successfully.', 'Cron Finished');
                     }
                   } catch (err: any) {
-                    alert('Cron execution error: ' + err.message);
+                    toast.error('Cron execution error: ' + (err.message || 'Failed'), 'Cron Failed');
                   }
                 }}
                 className="inline-flex items-center space-x-2 px-4 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow transition-all shrink-0"
@@ -851,44 +877,46 @@ export default function SettingsPage() {
 
           {/* Members Table */}
           <div className="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-950 text-slate-400 border-b border-slate-800 font-semibold uppercase tracking-wider">
-                <tr>
-                  <th className="py-3 px-4">Member Name</th>
-                  <th className="py-3 px-4">Email</th>
-                  <th className="py-3 px-4">Access Role</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800">
-                {users.map((u) => (
-                  <tr key={u.id} className="hover:bg-slate-800/30 transition-colors">
-                    <td className="py-3 px-4 font-medium text-white">
-                      {u.name || 'Team Member'}
-                    </td>
-                    <td className="py-3 px-4 font-mono text-slate-300">
-                      {u.email}
-                    </td>
-                    <td className="py-3 px-4">
-                      <select
-                        value={u.role}
-                        onChange={(e) => handleUpdateRole(u.id, e.target.value)}
-                        className="bg-slate-950 border border-slate-800 text-xs rounded px-2.5 py-1 text-slate-200 font-semibold"
-                      >
-                        <option value="admin">Admin</option>
-                        <option value="finops_lead">FinOps Lead</option>
-                        <option value="viewer">Viewer</option>
-                      </select>
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      <span className="text-[10px] text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-800/60 font-semibold">
-                        Active
-                      </span>
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs min-w-[480px]">
+                <thead className="bg-slate-950 text-slate-400 border-b border-slate-800 font-semibold uppercase tracking-wider">
+                  <tr>
+                    <th className="py-3 px-4">Member Name</th>
+                    <th className="py-3 px-4">Email</th>
+                    <th className="py-3 px-4">Access Role</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-800">
+                  {users.map((u) => (
+                    <tr key={u.id} className="hover:bg-slate-800/30 transition-colors">
+                      <td className="py-3 px-4 font-medium text-white">
+                        {u.name || 'Team Member'}
+                      </td>
+                      <td className="py-3 px-4 font-mono text-slate-300">
+                        {u.email}
+                      </td>
+                      <td className="py-3 px-4">
+                        <select
+                          value={u.role || 'viewer'}
+                          onChange={(e) => handleUpdateRole(u.id, e.target.value)}
+                          className="bg-slate-950 border border-slate-800 rounded px-2.5 py-1 text-slate-200 text-xs font-semibold focus:outline-none focus:border-blue-500"
+                        >
+                          <option value="admin">Admin</option>
+                          <option value="finops_lead">FinOps Lead</option>
+                          <option value="viewer">Viewer</option>
+                        </select>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <span className="text-[10px] text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-800/60 font-semibold">
+                          Active
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
@@ -1061,6 +1089,178 @@ export default function SettingsPage() {
                   &ldquo;{reportDisclaimer}&rdquo;
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Tab: Module Hub & Commercial Packaging */}
+      {activeTab === 'modules' && (
+        <div className="space-y-6">
+          {/* Packaging Tiers Overview */}
+          <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-6 shadow-sm space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Package className="w-4 h-4 text-blue-400" />
+                  Commercial Packaging & Feature Packs
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Tailor FinPilot to your organization&apos;s infrastructure. Toggle off feature packs to declutter navigation and match your billing tier.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-slate-400">Current Plan:</span>
+                <span className="px-2.5 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-blue-500/20 text-blue-300 border border-blue-500/30 font-mono">
+                  {commercialTier} Tier
+                </span>
+              </div>
+            </div>
+
+            {/* 3 Tier Selection Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2">
+              <div
+                onClick={() => {
+                  setCommercialTier('starter');
+                  toast.success('Switched to Starter Tier simulation ($99/mo).', 'Plan Updated');
+                }}
+                className={`p-3.5 rounded-xl border cursor-pointer transition-all ${
+                  commercialTier === 'starter'
+                    ? 'bg-blue-950/30 border-blue-500 text-white shadow-lg shadow-blue-950/30'
+                    : 'bg-slate-900/50 border-slate-800 text-slate-400 hover:border-slate-700'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-200">Starter</span>
+                  <span className="text-xs font-mono font-bold text-blue-400">$99/mo</span>
+                </div>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Essential FinOps, spend anomalies, and 1-click zombie cloud waste cleanup.
+                </p>
+                <span className="inline-block mt-2 text-[10px] text-slate-500">
+                  Ideal for startups &lt;$15k/mo AWS spend
+                </span>
+              </div>
+
+              <div
+                onClick={() => {
+                  setCommercialTier('growth');
+                  toast.success('Switched to Growth SaaS Tier ($299/mo).', 'Plan Updated');
+                }}
+                className={`p-3.5 rounded-xl border cursor-pointer transition-all ${
+                  commercialTier === 'growth'
+                    ? 'bg-indigo-950/30 border-indigo-500 text-white shadow-lg shadow-indigo-950/30'
+                    : 'bg-slate-900/50 border-slate-800 text-slate-400 hover:border-slate-700'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-200">Growth SaaS</span>
+                  <span className="text-xs font-mono font-bold text-indigo-400">$299/mo</span>
+                </div>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Kubernetes pod economics, RDS/DynamoDB tuner, S3 storage lens, and SP autopilot.
+                </p>
+                <span className="inline-block mt-2 text-[10px] text-indigo-400 font-medium">
+                  Popular for scaling tech teams
+                </span>
+              </div>
+
+              <div
+                onClick={() => {
+                  setCommercialTier('enterprise');
+                  toast.success('Switched to Enterprise Tier ($799/mo).', 'Plan Updated');
+                }}
+                className={`p-3.5 rounded-xl border cursor-pointer transition-all ${
+                  commercialTier === 'enterprise'
+                    ? 'bg-amber-950/30 border-amber-500 text-white shadow-lg shadow-amber-950/30'
+                    : 'bg-slate-900/50 border-slate-800 text-slate-400 hover:border-slate-700'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-200">Enterprise & Agency</span>
+                  <span className="text-xs font-mono font-bold text-amber-400">$799/mo</span>
+                </div>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Multi-account organization tree, OPA Rego policy engine, and split chargebacks.
+                </p>
+                <span className="inline-block mt-2 text-[10px] text-slate-500">
+                  Full unconstrained governance suite
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Feature Pack Switchboard */}
+          <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-6 shadow-sm space-y-4">
+            <div>
+              <h3 className="text-sm font-bold text-white">Active Feature Packs Switchboard</h3>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Toggle feature packs off to completely remove their corresponding routes from the navigation sidebar and search palette.
+              </p>
+            </div>
+
+            <div className="space-y-3.5 divide-y divide-slate-800/60 pt-1">
+              {(Object.keys(PACK_DEFINITIONS) as FeaturePackId[]).map((packId) => {
+                const pack = PACK_DEFINITIONS[packId];
+                const isEnabled = activePacks.includes(packId);
+                const isCore = packId === 'core';
+
+                return (
+                  <div key={packId} className="pt-3.5 first:pt-0 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="space-y-1 max-w-xl">
+                      <div className="flex items-center gap-2.5">
+                        <span className="font-semibold text-xs text-white">{pack.name}</span>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full uppercase bg-slate-800 text-slate-300 border border-slate-700">
+                          {pack.tier}
+                        </span>
+                        {isCore && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30">
+                            Required Base
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-400 leading-relaxed">
+                        {pack.description}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {pack.routes.map((r) => (
+                          <span key={r} className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-800/80 text-slate-400 border border-slate-700/50">
+                            {r}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-3 shrink-0">
+                      {isCore ? (
+                        <span className="text-xs text-slate-500 font-medium italic">
+                          Always On
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            togglePack(packId);
+                            toast.info(
+                              `${pack.name} ${isEnabled ? 'disabled' : 'enabled'}. Navigation updated.`,
+                              'Pack Toggled'
+                            );
+                          }}
+                          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                            isEnabled ? 'bg-emerald-500' : 'bg-slate-700'
+                          }`}
+                        >
+                          <span
+                            className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${
+                              isEnabled ? 'translate-x-5' : 'translate-x-0'
+                            }`}
+                          />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>

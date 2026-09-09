@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { usePersona, PersonaLens, PERSONA_METADATA } from '@/lib/persona-context';
-import { Check, Sparkles, X, ArrowRight } from 'lucide-react';
+import { Sparkles, X, ArrowRight } from 'lucide-react';
 
 export default function FirstRunModal() {
   const { hasSelectedPersona, setActiveLens, dismissFirstRunModal } = usePersona();
@@ -15,6 +15,8 @@ export default function FirstRunModal() {
     setActiveLens(lens);
   };
 
+  const options: PersonaLens[] = ['executive', 'devops', 'finops'];
+
   return (
     <div
       role="dialog"
@@ -22,7 +24,7 @@ export default function FirstRunModal() {
       aria-labelledby="welcome-title"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-200"
     >
-      <div className="relative w-full max-w-2xl bg-[#0c1220] border border-slate-700/80 rounded-2xl shadow-2xl p-6 sm:p-8 text-left overflow-hidden">
+      <div className="relative w-full max-w-2xl bg-[#0c1220] border border-slate-700/80 rounded-2xl shadow-2xl p-6 sm:p-8 text-left max-h-[90vh] overflow-y-auto">
         {/* Glow effect */}
         <div className="absolute top-0 left-1/2 -translate-x-1/2 w-96 h-24 bg-blue-500/10 blur-3xl pointer-events-none" />
 
@@ -41,7 +43,7 @@ export default function FirstRunModal() {
             <Sparkles className="w-4 h-4" />
           </div>
           <span className="text-xs uppercase font-bold tracking-widest text-blue-400">
-            Personalize Your Experience
+            Personalize Your Workspace
           </span>
         </div>
 
@@ -49,14 +51,14 @@ export default function FirstRunModal() {
           How will you be using FinPilot?
         </h2>
         <p className="text-xs sm:text-sm text-slate-400 mt-1.5 mb-6">
-          We tailor your navigation and dashboard so you only see what matters to you. You can change this anytime from the top header.
+          We tailor your navigation and dashboard so you only see what matters to you. You can change this anytime from the top header or sidebar.
         </p>
 
         {/* 3 Persona Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 mb-6">
-          {(['executive', 'developer', 'devops'] as PersonaLens[]).map((lens) => {
+          {options.map((lens) => {
             const meta = PERSONA_METADATA[lens];
-            const isPopular = lens === 'developer';
+            const isPopular = lens === 'devops';
 
             return (
               <button
@@ -74,7 +76,7 @@ export default function FirstRunModal() {
               >
                 {isPopular && (
                   <span className="absolute -top-2.5 right-3 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider bg-blue-500 text-white shadow-sm">
-                    Recommended
+                    Popular
                   </span>
                 )}
 
@@ -100,13 +102,13 @@ export default function FirstRunModal() {
 
         {/* Footer */}
         <div className="flex items-center justify-between pt-4 border-t border-slate-800/80 text-xs text-slate-500">
-          <span>All 40 routes remain accessible regardless of your choice.</span>
+          <span>All 34 tools remain fully accessible anytime under &quot;All Access&quot;.</span>
           <button
             type="button"
             onClick={dismissFirstRunModal}
             className="text-slate-400 hover:text-slate-200 hover:underline transition-colors"
           >
-            Skip for now →
+            Skip for now &rarr;
           </button>
         </div>
       </div>

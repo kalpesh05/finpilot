@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getCurrentSession } from '@/lib/auth';
 import { detectCostAnomalies } from '@/lib/aws/anomaly-hunter';
+import { withDataSourceMeta } from '@/lib/data-source/server-helper';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,9 +23,23 @@ export async function GET() {
 
     const anomalySummary = detectCostAnomalies(snapshots);
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       success: true,
       summary: anomalySummary,
+    });
+
+    return withDataSourceMeta(response, {
+      id: 'api-anomalies',
+      name: 'Cost Anomaly Hunter',
+      dataType: 'MIXED',
+      environment: 'DEVELOPMENT',
+      source: 'SQLite (CostDailySnapshot) + Anomaly Hunter Algorithmic Model',
+      delivery: 'DB_SNAPSHOT',
+      endpoint: '/api/anomalies',
+      details: {
+        recordsAnalyzed: snapshots.length,
+        algorithm: 'Standard deviation z-score spike detector',
+      },
     });
   } catch (error: any) {
     console.error('Anomalies API error:', error);

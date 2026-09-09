@@ -126,7 +126,7 @@ export default async function SavingsPlansPage() {
               </div>
 
               {/* Financial Metrics */}
-              <div className="grid grid-cols-3 gap-3 p-3.5 rounded-xl bg-slate-950/70 border border-slate-800/80 text-center">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-slate-950/70 border border-slate-800/80 text-center">
                 <div>
                   <span className="text-[10px] uppercase text-slate-500 font-semibold block">
                     Hourly Commit

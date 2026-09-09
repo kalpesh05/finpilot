@@ -653,7 +653,7 @@ export default function DataTransferPage() {
               </div>
 
               {/* Financial Impact Metric Grid */}
-              <div className="grid grid-cols-3 gap-3 mt-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4">
                 <div className="p-3 rounded-lg bg-slate-900 border border-slate-800">
                   <div className="text-[11px] text-slate-400">Current Spend</div>
                   <div className="text-base font-bold text-white mt-0.5">

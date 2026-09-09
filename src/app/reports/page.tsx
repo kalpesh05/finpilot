@@ -195,7 +195,7 @@ export default function ReportsPage() {
         </div>
 
         {/* Executive KPI Summary Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-slate-950/70 print:bg-gray-50 border border-slate-800 print:border-gray-200 rounded-xl p-4 space-y-1">
             <span className="text-[11px] text-slate-400 print:text-gray-500 font-semibold block uppercase">
               30-Day Spend

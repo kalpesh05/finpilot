@@ -55,7 +55,7 @@ export default function DataProvenanceBadge({
   endpoint,
   tooltip,
   size = 'sm',
-  alwaysVisible = false,
+  alwaysVisible = true,
 }: DataProvenanceBadgeProps) {
   const { showDataProvenance } = usePersona();
 

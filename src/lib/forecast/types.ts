@@ -33,6 +33,13 @@ export interface SimulationScenario {
   newWorkloadMonthlyCostUsd: number; // e.g. $0 to $5000
 }
 
+export interface ForecastEngineOptions {
+  baselineMonthlySpend?: number;
+  targetMonthlyBudget?: number;
+  isRealTelemetry?: boolean;
+  telemetrySource?: string;
+}
+
 export interface ForecastSummary {
   baselineMonthlySpendUsd: number;
   baselineDailyBurnUsd: number;
@@ -49,4 +56,8 @@ export interface ForecastSummary {
   projectionSeries: DailyProjectionPoint[];
   terraformBudgetsSnippet: string;
   cliBudgetsCommand: string;
+  isRealTelemetry?: boolean;
+  telemetrySource?: string;
+  actualDetectedSpendUsd?: number;
+  userDefinedBudgetUsd?: number;
 }

@@ -1,0 +1,271 @@
+'use client';
+
+import React, { useState } from 'react';
+import Link from 'next/link';
+import {
+  Sparkles,
+  ArrowRight,
+  ChevronDown,
+  ChevronUp,
+  ShieldCheck,
+  CheckCircle2,
+  Terminal,
+  RotateCcw,
+  Zap,
+  Info,
+  ExternalLink,
+  Flame,
+  AlertTriangle
+} from 'lucide-react';
+import { RankedActionItem } from '@/lib/recommendations/action-ranker';
+import { RISK_TIER_DEFINITIONS, RiskTier } from '@/lib/aws/safety-tier';
+import FinOpsTooltip from './FinOpsTooltip';
+
+interface ActionRankedHomeDeckProps {
+  actions: RankedActionItem[];
+}
+
+export default function ActionRankedHomeDeck({ actions }: ActionRankedHomeDeckProps) {
+  const [expandedActionId, setExpandedActionId] = useState<string | null>(actions[0]?.id || null);
+  const [appliedActionIds, setAppliedActionIds] = useState<Set<string>>(new Set());
+
+  const totalMonthlyImpact = actions.reduce((sum, a) => sum + a.monthlySavingsUsd, 0);
+  const totalAnnualImpact = actions.reduce((sum, a) => sum + a.annualSavingsUsd, 0);
+
+  const toggleExpand = (id: string) => {
+    setExpandedActionId((prev) => (prev === id ? null : id));
+  };
+
+  const getTierBadge = (tier: RiskTier) => {
+    const def = RISK_TIER_DEFINITIONS[tier];
+    return (
+      <FinOpsTooltip termKey="risk_tier" customTitle={def.label} customText={def.description}>
+        <span
+          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border cursor-help ${def.badgeBg}`}
+        >
+          <ShieldCheck className="w-3 h-3" />
+          <span>{def.shortTag}</span>
+        </span>
+      </FinOpsTooltip>
+    );
+  };
+
+  return (
+    <div className="rounded-2xl bg-gradient-to-br from-slate-900 via-blue-950/30 to-[#080d1a] border border-blue-500/30 p-5 sm:p-6 shadow-2xl shadow-blue-950/30 relative overflow-hidden">
+      {/* Glow accent */}
+      <div className="absolute -right-24 -top-24 w-80 h-80 bg-blue-500/10 rounded-full blur-3xl pointer-events-none" />
+
+      {/* Header bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
+        <div>
+          <div className="flex items-center gap-2 mb-1">
+            <span className="px-2.5 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wider bg-blue-600 text-white flex items-center gap-1 shadow-sm">
+              <Sparkles className="w-3 h-3" />
+              Priority Action Path
+            </span>
+            <span className="text-xs text-slate-400">
+              Ranked by net dollar impact across all cloud modules
+            </span>
+          </div>
+          <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight flex items-center gap-2">
+            <span>What should I do today?</span>
+          </h2>
+        </div>
+
+        {/* Aggregate Impact Badge */}
+        <div className="flex items-center gap-3 bg-slate-950/80 border border-slate-800 rounded-xl px-4 py-2.5 shrink-0 shadow-inner">
+          <div className="text-right">
+            <span className="text-[10px] text-slate-400 uppercase font-semibold tracking-wider block">
+              Immediate Identified Value
+            </span>
+            <span className="text-base sm:text-lg font-black text-emerald-400">
+              +${totalMonthlyImpact.toLocaleString()}/mo
+            </span>
+          </div>
+          <span className="text-xs text-slate-500 font-mono">
+            (${totalAnnualImpact.toLocaleString()}/yr)
+          </span>
+        </div>
+      </div>
+
+      {/* Ranked Action List */}
+      <div className="mt-4 space-y-3">
+        {actions.map((item) => {
+          const isExpanded = expandedActionId === item.id;
+          const isApplied = appliedActionIds.has(item.id);
+
+          return (
+            <div
+              key={item.id}
+              className={`rounded-xl border transition-all duration-200 overflow-hidden ${
+                isExpanded
+                  ? 'bg-[#090e1a] border-blue-500/60 shadow-lg shadow-blue-500/5 ring-1 ring-blue-500/20'
+                  : 'bg-slate-950/60 border-slate-800/90 hover:border-slate-700 hover:bg-slate-900/40'
+              }`}
+            >
+              {/* Main Collapsed Row */}
+              <div
+                onClick={() => toggleExpand(item.id)}
+                className="p-4 sm:p-4.5 cursor-pointer flex flex-col md:flex-row md:items-center justify-between gap-3 select-none"
+              >
+                {/* Left: Rank, Title, Category */}
+                <div className="flex items-start sm:items-center gap-3 min-w-0">
+                  <div
+                    className={`w-8 h-8 rounded-xl font-black text-xs flex items-center justify-center shrink-0 border ${
+                      item.rank === 1
+                        ? 'bg-amber-500/20 text-amber-300 border-amber-500/40 shadow-sm'
+                        : item.rank === 2
+                        ? 'bg-blue-500/20 text-blue-300 border-blue-500/40'
+                        : 'bg-slate-800 text-slate-300 border-slate-700'
+                    }`}
+                  >
+                    #{item.rank}
+                  </div>
+
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 mb-0.5">
+                      <span className="text-sm font-bold text-white tracking-tight truncate">
+                        {item.title}
+                      </span>
+                      <span className="text-[10px] px-2 py-0.5 rounded bg-slate-850 text-slate-400 border border-slate-800 font-medium">
+                        {item.moduleLabel}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-400 line-clamp-1">
+                      {item.summary}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Right: Metrics, Badges, CTA */}
+                <div className="flex items-center gap-3 sm:gap-4 shrink-0 self-end md:self-center">
+                  {/* Dollar Impact */}
+                  <div className="text-right">
+                    <span className="text-xs sm:text-sm font-extrabold text-emerald-400 block leading-tight">
+                      +${item.monthlySavingsUsd.toLocaleString()}/mo
+                    </span>
+                    <span className="text-[10px] text-slate-500">
+                      ${item.annualSavingsUsd.toLocaleString()}/yr
+                    </span>
+                  </div>
+
+                  {/* Confidence */}
+                  <div className="hidden sm:block text-right">
+                    <span className="text-xs font-bold text-slate-200 block leading-tight">
+                      {item.confidencePercent}%
+                    </span>
+                    <span className="text-[10px] text-slate-500">confidence</span>
+                  </div>
+
+                  {/* Risk Tier Badge */}
+                  {getTierBadge(item.riskTier)}
+
+                  {/* Why Button */}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleExpand(item.id);
+                    }}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-400 hover:text-blue-300 px-2.5 py-1 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/20 transition-colors"
+                  >
+                    <span>{isExpanded ? 'Hide Why' : 'Why?'}</span>
+                    {isExpanded ? (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* One-Click "Why" Expanded Panel */}
+              {isExpanded && (
+                <div className="px-4 pb-4 pt-2 border-t border-slate-800/80 bg-slate-950/80 space-y-4 animate-in fade-in duration-150">
+                  {/* Plain-English Explanation */}
+                  <div className="rounded-xl bg-slate-900/60 border border-slate-800 p-3.5">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-cyan-400 block mb-1">
+                      💡 Plain-English Root Cause & ROI
+                    </span>
+                    <p className="text-xs text-slate-200 leading-relaxed">
+                      {item.plainEnglishWhy}
+                    </p>
+                  </div>
+
+                  {/* CloudWatch Utilization Evidence */}
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-2">
+                      Verified Telemetry Evidence (CloudWatch & Pricing API):
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                      {item.utilizationEvidence.map((ev, eIdx) => (
+                        <div
+                          key={eIdx}
+                          className="bg-slate-900/80 border border-slate-800 rounded-lg p-2.5"
+                        >
+                          <span className="text-[10px] text-slate-400 block">
+                            {ev.label}
+                          </span>
+                          <span className="text-xs font-bold text-white font-mono mt-0.5 block">
+                            {ev.value}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Safety & Dry-Run Preview */}
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs">
+                    {/* Dry Run Command */}
+                    <div className="rounded-lg bg-[#060a14] border border-slate-800 overflow-hidden">
+                      <div className="px-3 py-1.5 bg-slate-900 border-b border-slate-800 flex items-center justify-between text-[10px] text-slate-400 font-mono">
+                        <span className="flex items-center gap-1 text-slate-300">
+                          <Terminal className="w-3 h-3 text-blue-400" />
+                          Dry-Run Simulation Command
+                        </span>
+                      </div>
+                      <pre className="p-2.5 text-[11px] font-mono text-cyan-200 overflow-x-auto">
+                        <code>{item.dryRunCommand}</code>
+                      </pre>
+                    </div>
+
+                    {/* Rollback Guarantee */}
+                    <div className="rounded-lg bg-[#060a14] border border-slate-800 overflow-hidden">
+                      <div className="px-3 py-1.5 bg-slate-900 border-b border-slate-800 flex items-center justify-between text-[10px] text-slate-400 font-mono">
+                        <span className="flex items-center gap-1 text-emerald-300">
+                          <RotateCcw className="w-3 h-3 text-emerald-400" />
+                          Rollback Plan (Reversible within 24h)
+                        </span>
+                      </div>
+                      <pre className="p-2.5 text-[11px] font-mono text-slate-300 overflow-x-auto">
+                        <code>{item.rollbackCommand}</code>
+                      </pre>
+                    </div>
+                  </div>
+
+                  {/* Bottom Action Footer */}
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
+                    <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                      <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                      <span>
+                        Protected by FinPilot Blast-Radius Policy &bull; Production resources locked
+                      </span>
+                    </div>
+
+                    <Link
+                      href={item.moduleHref}
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/20 transition-all text-center"
+                    >
+                      <span>{item.actionCtaLabel}</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </Link>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

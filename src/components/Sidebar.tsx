@@ -41,31 +41,11 @@ import {
   ArrowLeftRight,
   FolderTree,
   Award,
+  Search,
+  X,
+  BookOpen,
 } from 'lucide-react';
-import { usePersona, PERSONA_METADATA } from '@/lib/persona-context';
-
-// ─── Persona Route Definitions ───────────────────────────────────────────────
-const EXECUTIVE_ROUTES = new Set([
-  '/',
-  '/services',
-  '/savings-plans',
-  '/forecast',
-  '/quotas',
-  '/reports',
-  '/billing',
-]);
-
-const DEVELOPER_ROUTES = new Set([
-  '/',
-  '/anomalies',
-  '/cleanup',
-  '/database-tuner',
-  '/storage-lens',
-  '/services',
-  '/cicd',
-  '/devops',
-  '/copilot',
-]);
+import { usePersona, PersonaLens, PERSONA_METADATA } from '@/lib/persona-context';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface NavItem {
@@ -97,6 +77,7 @@ const NAV_SECTIONS: NavSection[] = [
     items: [
       { href: '/', label: 'Overview', icon: LayoutDashboard },
       { href: '/copilot', label: 'AI Copilot', icon: Bot, badge: 'AI', badgeColor: 'indigo' },
+      { href: '/docs', label: 'Documentation', icon: BookOpen, badge: 'Guide', badgeColor: 'blue' },
       { href: '/multicloud', label: 'Multi-Cloud Hub', icon: Cloud },
       { href: '/migration', label: 'Migration & TCO', icon: ArrowLeftRight },
     ],
@@ -168,7 +149,8 @@ const BADGE_STYLES: Record<string, string> = {
   indigo: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30',
 };
 
-// ─── Component ────────────────────────────────────────────────────────────────
+const LENSES: PersonaLens[] = ['executive', 'devops', 'finops', 'all'];
+
 export default function Sidebar({
   connectionStatus = 'disconnected',
   isDemoMode = false,
@@ -178,21 +160,46 @@ export default function Sidebar({
   onToggleCollapse,
 }: SidebarProps) {
   const pathname = usePathname();
-  const { activeLens, showAllRoutes, toggleShowAllRoutes } = usePersona();
+  const {
+    activeLens,
+    setActiveLens,
+    showAllRoutes,
+    toggleShowAllRoutes,
+    isRouteVisible,
+    searchTerm,
+    setSearchTerm,
+  } = usePersona();
 
-  // Filter sections dynamically based on active persona lens
+  // Filter sections dynamically based on active persona lens, active packs, and search term
   const visibleSections = React.useMemo(() => {
-    if (showAllRoutes || activeLens === 'devops') {
-      return NAV_SECTIONS;
-    }
+    const term = searchTerm.trim().toLowerCase();
 
-    const allowedRoutes = activeLens === 'executive' ? EXECUTIVE_ROUTES : DEVELOPER_ROUTES;
+    return NAV_SECTIONS.map((section) => {
+      const filteredItems = section.items.filter((item) => {
+        // 1. Pack and Persona Lens filter
+        if (!isRouteVisible(item.href)) {
+          return false;
+        }
+        // 2. Search keyword filter
+        if (term) {
+          const matchesLabel = item.label.toLowerCase().includes(term);
+          const matchesHref = item.href.toLowerCase().includes(term);
+          const matchesBadge = item.badge?.toLowerCase().includes(term);
+          return matchesLabel || matchesHref || matchesBadge;
+        }
+        return true;
+      });
 
-    return NAV_SECTIONS.map((section) => ({
-      ...section,
-      items: section.items.filter((item) => allowedRoutes.has(item.href)),
-    })).filter((section) => section.items.length > 0);
-  }, [activeLens, showAllRoutes]);
+      return {
+        ...section,
+        items: filteredItems,
+      };
+    }).filter((section) => section.items.length > 0);
+  }, [isRouteVisible, searchTerm]);
+
+  const totalVisibleCount = React.useMemo(() => {
+    return visibleSections.reduce((acc, s) => acc + s.items.length, 0);
+  }, [visibleSections]);
 
   const isActive = (href: string) => {
     if (href === '/') return pathname === '/';
@@ -228,123 +235,185 @@ export default function Sidebar({
         </Link>
       </div>
 
-      {/* ── Nav Sections ──────────────────────────────────────────────────── */}
-      <nav className="flex-1 overflow-y-auto overflow-x-hidden py-3 px-2 space-y-5">
-        {visibleSections.map((section) => (
-          <div key={section.title} className="space-y-0.5">
-            {/* Section header — hidden when collapsed */}
-            {!isCollapsed && (
-              <p className="px-2.5 pb-1 text-[10px] uppercase font-bold tracking-widest text-slate-500">
-                {section.title}
-              </p>
-            )}
-            {/* Section divider when collapsed */}
-            {isCollapsed && (
-              <div className="border-t border-slate-800/60 mx-1 mb-1.5" />
-            )}
+      {/* ── Persona Lens Switcher & Search (Header of Sidebar) ─────────────── */}
+      {!isCollapsed ? (
+        <div className="px-3 pt-3 pb-2.5 border-b border-slate-800/80 space-y-2 shrink-0 bg-slate-950/30">
+          <div className="flex items-center justify-between text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+            <span>Workspace Lens</span>
+            <span className="text-slate-500 font-mono lowercase">{totalVisibleCount} tools</span>
+          </div>
 
-            {section.items.map((item) => {
-              const Icon = item.icon;
-              const active = isActive(item.href);
+          {/* 4 Segmented Buttons */}
+          <div className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-slate-900 border border-slate-800 shadow-inner">
+            {LENSES.map((lens) => {
+              const meta = PERSONA_METADATA[lens];
+              const isSelected = activeLens === lens;
 
               return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  title={isCollapsed ? item.label : undefined}
-                  aria-current={active ? 'page' : undefined}
-                  onKeyDown={(e) => {
-                    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                      e.preventDefault();
-                      const links = Array.from(
-                        document.querySelectorAll<HTMLAnchorElement>('aside nav a[href]')
-                      );
-                      const currentIndex = links.indexOf(e.currentTarget);
-                      if (currentIndex !== -1) {
-                        const nextIndex =
-                          e.key === 'ArrowDown'
-                            ? (currentIndex + 1) % links.length
-                            : (currentIndex - 1 + links.length) % links.length;
-                        links[nextIndex]?.focus();
-                      }
-                    }
-                  }}
+                <button
+                  key={lens}
+                  type="button"
+                  onClick={() => setActiveLens(lens)}
+                  title={`${meta.label}: ${meta.tagline}`}
                   className={`
-                    group relative flex items-center rounded-lg text-xs font-medium transition-all duration-150
-                    ${isCollapsed ? 'justify-center h-9 w-full' : 'space-x-2.5 px-2.5 py-2'}
-                    ${active
-                      ? 'bg-blue-600/12 text-blue-400'
-                      : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50'
+                    flex flex-col items-center justify-center py-1.5 px-0.5 rounded-md text-[10px] font-medium transition-all
+                    ${isSelected
+                      ? 'bg-blue-600/20 text-blue-300 border border-blue-500/40 shadow-sm font-semibold'
+                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 border border-transparent'
                     }
                   `}
                 >
-                  {/* Active indicator bar */}
-                  {active && (
-                    <span className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-4 bg-blue-400 rounded-r-full" />
-                  )}
-
-                  <Icon
-                    className={`shrink-0 w-4 h-4 transition-colors ${
-                      active ? 'text-blue-400' : 'text-slate-500 group-hover:text-slate-300'
-                    }`}
-                  />
-
-                  {!isCollapsed && (
-                    <>
-                      <span className="flex-1 truncate">{item.label}</span>
-                      {item.badge && (
-                        <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border leading-none ${BADGE_STYLES[item.badgeColor ?? 'blue']}`}>
-                          {item.badge}
-                        </span>
-                      )}
-                    </>
-                  )}
-
-                  {/* Tooltip for collapsed mode */}
-                  {isCollapsed && (
-                    <span className="
-                      absolute left-full ml-2.5 px-2.5 py-1.5 rounded-lg
-                      bg-slate-900 border border-slate-700 text-slate-100
-                      text-xs font-medium whitespace-nowrap
-                      opacity-0 group-hover:opacity-100 pointer-events-none
-                      transition-opacity duration-150 z-50 shadow-xl
-                    ">
-                      {item.label}
-                      {item.badge && (
-                        <span className={`ml-1.5 text-[9px] font-bold px-1 py-0.5 rounded border ${BADGE_STYLES[item.badgeColor ?? 'blue']}`}>
-                          {item.badge}
-                        </span>
-                      )}
-                    </span>
-                  )}
-                </Link>
+                  <span className="text-xs leading-none">{meta.icon}</span>
+                  <span className="mt-0.5 truncate text-[9px]">{meta.shortLabel}</span>
+                </button>
               );
             })}
           </div>
-        ))}
+
+          {/* Search Bar */}
+          <div className="relative">
+            <Search className="w-3 h-3 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Filter active tools..."
+              className="w-full bg-slate-900/80 border border-slate-800 rounded-lg pl-7 pr-7 py-1 text-[11px] text-slate-200 placeholder-slate-500 focus:outline-none focus:border-blue-500/50 focus:ring-1 focus:ring-blue-500/50 transition-colors"
+            />
+            {searchTerm && (
+              <button
+                onClick={() => setSearchTerm('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        /* Collapsed Mode Lens Indicator */
+        <div className="py-2.5 flex justify-center border-b border-slate-800/80 shrink-0">
+          <button
+            onClick={() => {
+              const nextIdx = (LENSES.indexOf(activeLens) + 1) % LENSES.length;
+              setActiveLens(LENSES[nextIdx]);
+            }}
+            title={`Current: ${PERSONA_METADATA[activeLens].label} (Click to switch)`}
+            className="w-8 h-8 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-center text-sm hover:border-slate-700 transition-colors"
+          >
+            {PERSONA_METADATA[activeLens].icon}
+          </button>
+        </div>
+      )}
+
+      {/* ── Nav Sections ──────────────────────────────────────────────────── */}
+      <nav className="flex-1 overflow-y-auto overflow-x-hidden py-3 px-2 space-y-5">
+        {visibleSections.length === 0 ? (
+          <div className="py-6 px-3 text-center text-xs text-slate-500">
+            <p>No tools match &quot;{searchTerm}&quot;</p>
+            <button
+              onClick={() => setSearchTerm('')}
+              className="mt-2 text-[11px] text-blue-400 hover:underline"
+            >
+              Clear filter
+            </button>
+          </div>
+        ) : (
+          visibleSections.map((section) => (
+            <div key={section.title} className="space-y-0.5">
+              {/* Section header — hidden when collapsed */}
+              {!isCollapsed && (
+                <p className="px-2.5 pb-1 text-[10px] uppercase font-bold tracking-widest text-slate-500">
+                  {section.title}
+                </p>
+              )}
+              {/* Section divider when collapsed */}
+              {isCollapsed && (
+                <div className="border-t border-slate-800/60 mx-1 mb-1.5" />
+              )}
+
+              {section.items.map((item) => {
+                const Icon = item.icon;
+                const active = isActive(item.href);
+
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    title={isCollapsed ? item.label : undefined}
+                    aria-current={active ? 'page' : undefined}
+                    className={`
+                      group relative flex items-center rounded-lg text-xs font-medium transition-all duration-150
+                      ${isCollapsed ? 'justify-center h-9 w-full' : 'space-x-2.5 px-2.5 py-2'}
+                      ${active
+                        ? 'bg-blue-600/12 text-blue-400'
+                        : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50'
+                      }
+                    `}
+                  >
+                    {/* Active indicator bar */}
+                    {active && (
+                      <span className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-4 bg-blue-400 rounded-r-full" />
+                    )}
+
+                    <Icon
+                      className={`shrink-0 w-4 h-4 transition-colors ${
+                        active ? 'text-blue-400' : 'text-slate-500 group-hover:text-slate-300'
+                      }`}
+                    />
+
+                    {!isCollapsed && (
+                      <>
+                        <span className="flex-1 truncate">{item.label}</span>
+                        {item.badge && (
+                          <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border leading-none ${BADGE_STYLES[item.badgeColor ?? 'blue']}`}>
+                            {item.badge}
+                          </span>
+                        )}
+                      </>
+                    )}
+
+                    {/* Tooltip for collapsed mode */}
+                    {isCollapsed && (
+                      <span className="
+                        absolute left-full ml-2.5 px-2.5 py-1.5 rounded-lg
+                        bg-slate-900 border border-slate-700 text-slate-100
+                        text-xs font-medium whitespace-nowrap
+                        opacity-0 group-hover:opacity-100 pointer-events-none
+                        transition-opacity duration-150 z-50 shadow-xl
+                      ">
+                        {item.label}
+                        {item.badge && (
+                          <span className={`ml-1.5 text-[9px] font-bold px-1 py-0.5 rounded border ${BADGE_STYLES[item.badgeColor ?? 'blue']}`}>
+                            {item.badge}
+                          </span>
+                        )}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
+            </div>
+          ))
+        )}
       </nav>
 
       {/* ── Footer ────────────────────────────────────────────────────────── */}
       <div className="shrink-0 border-t border-slate-800/80 p-2 space-y-1.5">
-        {/* Persona quick status / override toggle */}
-        {!isCollapsed && activeLens !== 'devops' && (
+        {/* Persona quick status */}
+        {!isCollapsed && (
           <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-slate-900/60 border border-slate-800 text-[10px] text-slate-400">
-            <span>
-              {showAllRoutes
-                ? 'All 40 tools unlocked'
-                : `${activeLens === 'executive' ? '7' : '9'} of 40 tools shown`}
-            </span>
-            <button
-              type="button"
-              onClick={toggleShowAllRoutes}
+            <span>{PERSONA_METADATA[activeLens].label}</span>
+            <Link
+              href="/settings"
               className="text-blue-400 hover:text-blue-300 font-medium underline underline-offset-2"
             >
-              {showAllRoutes ? 'Filter' : 'Show all'}
-            </button>
+              Module Hub
+            </Link>
           </div>
         )}
 
-        {/* Demo Mode indicator (compact, bottom of sidebar) */}
+        {/* Demo Mode indicator */}
         {isDemoMode && !isCollapsed && (
           <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-amber-500/8 border border-amber-500/20 text-xs">
             <div className="flex items-center space-x-1.5">

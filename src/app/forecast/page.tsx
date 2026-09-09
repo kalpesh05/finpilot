@@ -30,6 +30,7 @@ import {
   generateTerraformBudgets,
   generateCliBudgetCommand,
 } from '@/lib/forecast/forecast-engine';
+import DataProvenanceBadge from '@/components/DataProvenanceBadge';
 
 export default function ForecastPage() {
   const [summary, setSummary] = useState<ForecastSummary | null>(null);
@@ -39,12 +40,15 @@ export default function ForecastPage() {
   const [applySP, setApplySP] = useState<boolean>(false);
   const [newWorkload, setNewWorkload] = useState<number>(0);
   const [timeHorizon, setTimeHorizon] = useState<'30' | '90'>('30');
+  const [customBudget, setCustomBudget] = useState<number | null>(null);
+  const [isEditingBudget, setIsEditingBudget] = useState(false);
+  const [budgetText, setBudgetText] = useState('');
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   useEffect(() => {
     fetchForecast();
-  }, [growthRate, applyWaste, applySP, newWorkload]);
+  }, [growthRate, applyWaste, applySP, newWorkload, customBudget]);
 
   const fetchForecast = async () => {
     try {
@@ -55,6 +59,9 @@ export default function ForecastPage() {
         savingsPlans: applySP.toString(),
         newWorkload: newWorkload.toString(),
       });
+      if (customBudget && customBudget > 0) {
+        params.set('targetBudget', customBudget.toString());
+      }
       const res = await fetch(`/api/forecast?${params.toString()}`);
       const data = await res.json();
       if (data.success) {
@@ -143,6 +150,23 @@ export default function ForecastPage() {
               <p className="text-sm text-slate-400 mt-1">
                 Stochastic 1,000-iteration Monte Carlo engine incorporating historical volatility, weekend dampeners, and early budget overrun sirens.
               </p>
+              <div className="flex flex-wrap items-center gap-2 mt-2.5">
+                <DataProvenanceBadge
+                  origin={summary?.isRealTelemetry ? 'real_aws' : 'simulated_mock'}
+                  sourceLabel={summary?.isRealTelemetry ? 'Live AWS Telemetry' : 'Demo Simulation'}
+                  alwaysVisible={true}
+                  size="sm"
+                />
+                <DataProvenanceBadge
+                  origin="algorithmic"
+                  sourceLabel="Monte Carlo 1,000 Iterations"
+                  alwaysVisible={true}
+                  size="sm"
+                />
+                <span className="text-xs text-slate-400 font-mono">
+                  Detected Baseline: <strong className="text-white">${summary?.baselineMonthlySpendUsd?.toLocaleString() || '0'}/mo</strong> (~${summary?.baselineDailyBurnUsd?.toFixed(2) || '0'}/day)
+                </span>
+              </div>
             </div>
           </div>
         </div>
@@ -206,20 +230,78 @@ export default function ForecastPage() {
       {/* ── Key Performance Indicators (KPIs) ───────────────────────────────── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-6">
         {/* Monthly Budget Target */}
-        <div className="p-5 rounded-xl bg-[#0c1220] border border-slate-800/80 relative overflow-hidden group hover:border-slate-700 transition-all">
-          <div className="flex items-center justify-between text-xs text-slate-400 font-medium">
-            <span>Target Monthly Budget</span>
-            <div className="p-1.5 rounded-lg bg-blue-500/10 text-blue-400">
-              <DollarSign className="w-4 h-4" />
+        <div className="p-5 rounded-xl bg-[#0c1220] border border-slate-800/80 relative overflow-hidden group hover:border-slate-700 transition-all flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between text-xs text-slate-400 font-medium">
+              <span className="flex items-center gap-1.5">
+                Target Monthly Budget
+                <button
+                  onClick={() => {
+                    setIsEditingBudget(!isEditingBudget);
+                    setBudgetText((summary?.targetBudgetUsd || 3000).toString());
+                  }}
+                  className="text-[10px] text-blue-400 hover:text-blue-300 underline font-normal"
+                >
+                  {isEditingBudget ? 'Cancel' : 'Set Custom'}
+                </button>
+              </span>
+              <div className="p-1.5 rounded-lg bg-blue-500/10 text-blue-400">
+                <DollarSign className="w-4 h-4" />
+              </div>
+            </div>
+
+            {isEditingBudget ? (
+              <div className="mt-2 flex items-center gap-1.5">
+                <span className="text-sm text-slate-400 font-mono">$</span>
+                <input
+                  type="number"
+                  value={budgetText}
+                  onChange={(e) => setBudgetText(e.target.value)}
+                  className="w-24 bg-slate-900 border border-blue-500/50 rounded px-2 py-1 text-sm font-mono text-white focus:outline-none"
+                  placeholder="3000"
+                />
+                <button
+                  onClick={() => {
+                    const val = parseFloat(budgetText);
+                    if (!isNaN(val) && val > 0) {
+                      setCustomBudget(val);
+                    }
+                    setIsEditingBudget(false);
+                  }}
+                  className="px-2 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
+                >
+                  Save
+                </button>
+              </div>
+            ) : (
+              <div className="mt-3 flex items-baseline gap-2">
+                <span className="text-2xl lg:text-3xl font-bold text-white tracking-tight font-mono">
+                  ${summary?.targetBudgetUsd?.toLocaleString() || '3,000.00'}
+                </span>
+              </div>
+            )}
+
+            <div className="mt-2 text-xs text-slate-400">
+              Daily Burn Cap: ${( (summary?.targetBudgetUsd || 3000) / 30 ).toFixed(2)}/day
             </div>
           </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl lg:text-3xl font-bold text-white tracking-tight font-mono">
-              ${summary?.targetBudgetUsd?.toLocaleString() || '30,000.00'}
-            </span>
-          </div>
-          <div className="mt-2 text-xs text-slate-400">
-            Daily Burn Cap: ${( (summary?.targetBudgetUsd || 30000) / 30 ).toFixed(2)}/day
+
+          {/* Quick Budget Presets */}
+          <div className="mt-3 pt-2 border-t border-slate-800/60 flex items-center gap-1 overflow-x-auto text-[10px]">
+            <span className="text-slate-500 text-[9px] mr-1">Presets:</span>
+            {[2000, 2500, 3000, 4000].map((preset) => (
+              <button
+                key={preset}
+                onClick={() => setCustomBudget(preset)}
+                className={`px-1.5 py-0.5 rounded border transition-colors ${
+                  summary?.targetBudgetUsd === preset
+                    ? 'bg-blue-600/30 border-blue-500/50 text-blue-300 font-bold'
+                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                }`}
+              >
+                ${(preset / 1000).toFixed(1)}k
+              </button>
+            ))}
           </div>
         </div>
 
@@ -346,7 +428,7 @@ export default function ForecastPage() {
           </div>
           <div className="flex items-center gap-1.5">
             <div className="w-3 h-0.5 border-t-2 border-dashed border-red-500" />
-            <span className="text-red-400">Monthly Budget Ceiling ($30,000)</span>
+            <span className="text-red-400">Monthly Budget Ceiling (${(summary?.targetBudgetUsd || 3000).toLocaleString()})</span>
           </div>
         </div>
 
@@ -399,7 +481,7 @@ export default function ForecastPage() {
               textAnchor="end"
               fontWeight="bold"
             >
-              $30,000 Budget Cap
+              ${(summary?.targetBudgetUsd || 3000).toLocaleString()} Budget Cap
             </text>
 
             {/* Projection Paths */}

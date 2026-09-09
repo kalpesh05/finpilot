@@ -131,5 +131,32 @@ export async function runForecastEngineTests() {
   assert(cliCommand.includes('aws budgets create-budget'), 'Must include aws budgets CLI command');
   console.log('    ✓ Copyable Terraform aws_budgets_budget and AWS CLI playbook generators verified');
 
-  console.log('  ✅ FinOps Budget Forecasting & Monte Carlo Simulation Engine: ALL 8 TEST SUITES PASSED!\n');
+  // 9. Validate Dynamic Real AWS Telemetry Baseline & Custom Budget
+  const realTelemetryForecast = runMonteCarloForecast(
+    { growthRatePercent: 0 },
+    {
+      baselineMonthlySpend: 2591.43,
+      targetMonthlyBudget: 3000.0,
+      isRealTelemetry: true,
+      telemetrySource: 'AWS Cost Explorer Telemetry (Account 683398733618)',
+    }
+  );
+  assert(realTelemetryForecast.baselineMonthlySpendUsd === 2591.43, 'Must match real detected spend $2,591.43');
+  assert(realTelemetryForecast.targetBudgetUsd === 3000.0, 'Must match custom budget target $3,000.00');
+  assert(realTelemetryForecast.isRealTelemetry === true, 'isRealTelemetry flag must be true');
+  assert(
+    Math.abs(realTelemetryForecast.baselineDailyBurnUsd - (2591.43 / 30)) < 0.1,
+    'Daily burn must scale proportionally to detected spend'
+  );
+  assert(
+    realTelemetryForecast.terraformBudgetsSnippet.includes('limit_amount      = "3000"'),
+    'Terraform template must use dynamic custom budget limit'
+  );
+  assert(
+    realTelemetryForecast.cliBudgetsCommand.includes('"Amount": "3000"'),
+    'CLI command must use dynamic custom budget limit'
+  );
+  console.log('    ✓ Dynamic real AWS telemetry baseline ($2,591.43) and custom budget ($3,000.00) verified');
+
+  console.log('  ✅ FinOps Budget Forecasting & Monte Carlo Simulation Engine: ALL 9 TEST SUITES PASSED!\n');
 }

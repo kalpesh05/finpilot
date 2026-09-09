@@ -206,9 +206,17 @@ export async function POST(req: Request) {
       console.warn('EC2 describe warning:', ec2Err);
     }
 
-    // 8. Update AWS Connection
+    // 8. Update AWS Connection with encrypted credentials for subsequent syncs
     const dummyExtId = `direct-${identity.accountId}`;
     const extHash = hashExternalId(dummyExtId);
+    const directCredsPayload = JSON.stringify({
+      type: 'direct',
+      accessKeyId: accessKeyId.trim(),
+      secretAccessKey: secretAccessKey.trim(),
+      region: awsRegion,
+      accountId: identity.accountId,
+    });
+    const encryptedCredentials = encryptString(directCredsPayload);
 
     const existingConn = await db.awsConnection.findFirst({
       where: { tenantId: tenant.id, awsAccountId: identity.accountId },
@@ -219,6 +227,7 @@ export async function POST(req: Request) {
         where: { id: existingConn.id },
         data: {
           roleArn: identity.arn,
+          externalIdEncrypted: encryptedCredentials,
           connectionStatus: 'active',
           supportTier,
           isDemoMode: false,
@@ -234,7 +243,7 @@ export async function POST(req: Request) {
           accountName: 'Production Account',
           awsAccountId: identity.accountId,
           roleArn: identity.arn,
-          externalIdEncrypted: encryptString(dummyExtId),
+          externalIdEncrypted: encryptedCredentials,
           externalIdHash: extHash,
           connectionStatus: 'active',
           supportTier,

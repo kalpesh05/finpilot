@@ -130,6 +130,38 @@ export default function BillingPage() {
     }
   };
 
+  const handleDownloadReceipt = (inv: any) => {
+    const receiptContent = `=====================================================
+                   FINPILOT INVOICE RECEIPT
+=====================================================
+Invoice Number : ${inv.invoiceNumber}
+Billing Period : ${inv.period}
+Issue Date     : ${inv.date}
+Plan Tier      : ${inv.plan}
+Payment Status : PAID (${inv.status?.toUpperCase() || 'PAID'})
+Payment Method : Visa ending in 4242 (Stripe Test)
+-----------------------------------------------------
+Description                                    Amount
+-----------------------------------------------------
+FinPilot Cloud Cost Intelligence (${inv.plan})  $${inv.amountUsd?.toFixed(2) || '0.00'}
+-----------------------------------------------------
+TOTAL PAID     : $${inv.amountUsd?.toFixed(2) || '0.00'} USD
+=====================================================
+Thank you for building with FinPilot!
+Support: billing@finpilot.io
+=====================================================
+`;
+    const blob = new Blob([receiptContent], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `receipt-${inv.invoiceNumber}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
   if (loading) {
     return (
       <div className="min-h-[70vh] flex flex-col items-center justify-center space-y-3 text-slate-400">
@@ -427,7 +459,7 @@ export default function BillingPage() {
                   </td>
                   <td className="px-4 py-3 text-right">
                     <button
-                      onClick={() => alert(`Receipt for ${inv.invoiceNumber} ($${inv.amountUsd}) downloaded.`)}
+                      onClick={() => handleDownloadReceipt(inv)}
                       className="inline-flex items-center space-x-1 px-2.5 py-1 rounded text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-all"
                     >
                       <Download className="w-3 h-3 text-slate-400" />

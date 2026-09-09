@@ -427,7 +427,7 @@ export default function SpAutopilotPage() {
             </div>
 
             {/* Baseline Reference Metrics */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6 pt-4 border-t border-slate-800 text-xs">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mt-6 pt-4 border-t border-slate-800 text-xs">
               <div>
                 <div className="text-slate-500">P10 Safe Night Floor</div>
                 <div className="font-bold text-slate-200 mt-0.5">${data.baselineHourlyP10Usd.toFixed(2)} / hr</div>

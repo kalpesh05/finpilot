@@ -137,7 +137,7 @@ export default function AnomaliesPage() {
       />
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard
           label="Active Cost Anomalies"
           value={summary.activeIncidentsCount}
@@ -275,7 +275,7 @@ export default function AnomaliesPage() {
             </div>
 
             {/* Metrics Comparison Grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs font-mono">
               <div className="bg-slate-950 p-3 rounded-xl border border-slate-800/80 space-y-0.5">
                 <span className="text-[10px] text-slate-500 uppercase font-sans font-semibold">Baseline Daily</span>
                 <div className="text-sm font-bold text-slate-300">${incident.baselineDailyCostUsd.toFixed(2)}/day</div>

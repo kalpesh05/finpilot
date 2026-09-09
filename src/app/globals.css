@@ -102,4 +102,25 @@ pre {
   }
 }
 
+/* ─── Responsive & Touch Utilities ───────────────────────────────────────── */
+@layer utilities {
+  /* Mobile safe-area paddings for notched and curved displays */
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 1rem);
+  }
+  .pt-safe {
+    padding-top: env(safe-area-inset-top, 0.5rem);
+  }
 
+  /* Accessible touch target size for interactive controls on touch devices */
+  .touch-target {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  /* Break words gracefully in data cards and tables */
+  .break-anywhere {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+}

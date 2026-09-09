@@ -394,7 +394,7 @@ export default function K8sAutoscalePage() {
             <div className="text-sm font-semibold text-white">
               {report.binPacking.currentFleet.nodeCount}x {report.binPacking.currentFleet.nodeFamily}
             </div>
-            <div className="grid grid-cols-3 gap-2 text-xs font-mono">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs font-mono">
               <div className="bg-slate-900 p-2 rounded border border-slate-800">
                 <span className="text-slate-500 block text-[10px]">vCPUs</span>
                 <span className="text-slate-200">{report.binPacking.currentFleet.totalVcpus}</span>
@@ -419,7 +419,7 @@ export default function K8sAutoscalePage() {
             <div className="text-sm font-semibold text-white">
               {report.binPacking.recommendedFleet.nodeCount}x {report.binPacking.recommendedFleet.nodeFamily}
             </div>
-            <div className="grid grid-cols-3 gap-2 text-xs font-mono">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs font-mono">
               <div className="bg-slate-900/80 p-2 rounded border border-cyan-900/30">
                 <span className="text-slate-500 block text-[10px]">vCPUs</span>
                 <span className="text-cyan-300">{report.binPacking.recommendedFleet.totalVcpus}</span>

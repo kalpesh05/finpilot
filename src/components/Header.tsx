@@ -2,9 +2,10 @@
 
 import React, { useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { Menu, Search, RefreshCw, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Menu, Search, RefreshCw, CheckCircle2, AlertCircle, Bot } from 'lucide-react';
 import AccountSwitcher from './AccountSwitcher';
 import PersonaLensSwitcher from './PersonaLensSwitcher';
+import ViewModeSwitcher from './ViewModeSwitcher';
 import { useToast } from '@/lib/toast-context';
 
 // ─── Breadcrumb map ───────────────────────────────────────────────────────────
@@ -55,7 +56,9 @@ const ROUTE_LABELS: Record<string, string> = {
 interface HeaderProps {
   connectionStatus?: string;
   isDemoMode?: boolean;
-  onMobileMenuOpen: () => void;
+  onMobileMenuOpen?: () => void;
+  onMenuClick?: () => void;
+  supportTier?: string;
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -63,7 +66,10 @@ export default function Header({
   connectionStatus = 'disconnected',
   isDemoMode = false,
   onMobileMenuOpen,
+  onMenuClick,
+  supportTier,
 }: HeaderProps) {
+  const handleMenuClick = onMobileMenuOpen || onMenuClick || (() => {});
   const pathname = usePathname();
   const router = useRouter();
   const [isSyncing, setIsSyncing] = useState(false);
@@ -116,7 +122,15 @@ export default function Header({
         setTimeout(() => setSyncSuccess(false), 4000);
         router.refresh();
       } else {
-        toast.error('Failed to sync AWS telemetry. Please verify connection credentials.', 'Sync Error');
+        const errorData = await res.json().catch(() => ({}));
+        if (errorData.requiresReauth) {
+          toast.warning(
+            errorData.error || 'Direct IAM User credentials require re-entering keys to refresh. Go to Connect AWS to update.',
+            'Direct Access Keys'
+          );
+        } else {
+          toast.error(errorData.error || 'Failed to sync AWS telemetry. Please verify connection credentials.', 'Sync Error');
+        }
       }
     } catch (e) {
       console.error(e);
@@ -127,10 +141,10 @@ export default function Header({
   };
 
   return (
-    <header className="h-14 shrink-0 sticky top-0 z-40 flex items-center border-b border-slate-800/80 bg-[#090d16]/90 backdrop-blur-md px-4 gap-4">
+    <header className="h-14 shrink-0 sticky top-0 z-40 flex items-center border-b border-slate-800/80 bg-[#090d16]/90 backdrop-blur-md px-3 sm:px-4 gap-2 sm:gap-4">
       {/* ── Mobile menu toggle ───────────────────────────────────────────── */}
       <button
-        onClick={onMobileMenuOpen}
+        onClick={handleMenuClick}
         aria-label="Open navigation menu"
         className="md:hidden flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors shrink-0"
       >
@@ -138,37 +152,40 @@ export default function Header({
       </button>
 
       {/* ── Breadcrumb + Account Switcher ────────────────────────────────── */}
-      <div className="flex items-center gap-3 shrink-0">
+      <div className="flex items-center gap-2.5 sm:gap-3 shrink-0 min-w-0">
         {/* Breadcrumb */}
-        <nav aria-label="Breadcrumb" className="hidden sm:flex items-center text-xs">
-          <span className="text-slate-500">{crumb.section}</span>
-          <span className="text-slate-700 mx-1.5">/</span>
-          <span className="text-slate-200 font-medium">{crumb.page}</span>
+        <nav aria-label="Breadcrumb" className="hidden sm:flex items-center text-xs shrink-0">
+          <span className="text-slate-500 hidden xl:inline">{crumb.section}</span>
+          <span className="text-slate-700 mx-1.5 hidden xl:inline">/</span>
+          <span className="text-slate-200 font-medium truncate max-w-[130px] sm:max-w-[180px]">{crumb.page}</span>
           {crumb.subPage && (
             <>
               <span className="text-slate-700 mx-1.5">/</span>
-              <span className="text-slate-300">{crumb.subPage}</span>
+              <span className="text-slate-300 truncate max-w-[110px]">{crumb.subPage}</span>
             </>
           )}
         </nav>
 
         {/* Vertical divider */}
-        <div className="hidden sm:block w-px h-5 bg-slate-800" />
+        <div className="hidden sm:block w-px h-5 bg-slate-800 shrink-0" />
 
         {/* Account Switcher — moved from navbar to here */}
-        <AccountSwitcher />
+        <div className="shrink-0">
+          <AccountSwitcher />
+        </div>
 
         {/* Vertical divider */}
-        <div className="hidden md:block w-px h-5 bg-slate-800" />
+        <div className="hidden md:block w-px h-5 bg-slate-800 shrink-0" />
 
         {/* Persona Perspective Lens Switcher */}
-        <div className="hidden md:block">
+        <div className="hidden md:flex items-center gap-2 shrink-0">
+          <ViewModeSwitcher />
           <PersonaLensSwitcher />
         </div>
       </div>
 
       {/* ── Global Search (center, flexible) ─────────────────────────────── */}
-      <div className="flex-1 max-w-md hidden md:block">
+      <div className="flex-1 max-w-md hidden md:block min-w-0 mx-1">
         <button
           type="button"
           onClick={() => {
@@ -176,19 +193,20 @@ export default function Header({
               window.dispatchEvent(new CustomEvent('finpilot-open-command-palette'));
             }
           }}
-          className="w-full relative flex items-center bg-slate-900/80 border border-slate-800 hover:border-slate-700 rounded-lg pl-9 pr-3 py-1.5 text-xs text-slate-400 hover:text-slate-300 transition-all text-left group"
+          className="w-full relative flex items-center bg-slate-900/80 border border-slate-800 hover:border-slate-700 rounded-lg pl-9 pr-2.5 py-1.5 text-xs text-slate-400 hover:text-slate-300 transition-all text-left group min-w-0"
           aria-label="Search services, playbooks, anomalies, or commands"
         >
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500 group-hover:text-slate-400" />
-          <span className="truncate">Search services, playbooks, anomalies...</span>
-          <kbd className="ml-auto px-1.5 py-0.5 text-[10px] font-mono text-slate-500 bg-slate-800/80 rounded border border-slate-700/80">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500 group-hover:text-slate-400 shrink-0" />
+          <span className="truncate mr-2 hidden lg:inline">Search services, playbooks, anomalies...</span>
+          <span className="truncate mr-2 lg:hidden">Search FinPilot...</span>
+          <kbd className="ml-auto px-1.5 py-0.5 text-[10px] font-mono text-slate-500 bg-slate-800/80 rounded border border-slate-700/80 shrink-0">
             ⌘K
           </kbd>
         </button>
       </div>
 
       {/* ── Right Controls ───────────────────────────────────────────────── */}
-      <div className="ml-auto flex items-center gap-3 shrink-0">
+      <div className="ml-auto flex items-center gap-2 sm:gap-3 shrink-0">
         {/* Demo mode banner tag — shown inline in header if active */}
         {isDemoMode && (
           <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/25">
@@ -255,6 +273,21 @@ export default function Header({
               : 'Not Connected'}
           </span>
         </div>
+
+        {/* Ask FinPilot quick trigger */}
+        <button
+          type="button"
+          onClick={() => {
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('finpilot-open-copilot'));
+            }
+          }}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-gradient-to-r from-blue-600/20 via-indigo-600/20 to-cyan-600/20 text-blue-300 border border-blue-500/30 hover:border-blue-400 hover:text-white transition-all shadow-sm group"
+          title="Open FinPilot AI Assistant & Cloud Q&A"
+        >
+          <Bot className="w-3.5 h-3.5 text-cyan-400 group-hover:scale-110 transition-transform" />
+          <span className="hidden sm:inline">Ask FinPilot</span>
+        </button>
 
         {/* User avatar */}
         <div

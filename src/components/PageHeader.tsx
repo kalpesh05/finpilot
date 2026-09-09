@@ -79,7 +79,7 @@ export function PageHeader({
         </div>
 
         {rightWidget && (
-          <div className="flex shrink-0 items-center gap-3 pt-1">
+          <div className="flex flex-wrap shrink-0 items-center gap-2 sm:gap-3 pt-1">
             {rightWidget}
           </div>
         )}

@@ -87,7 +87,7 @@ export function MetricCard({
     <div
       onClick={onClick}
       className={cn(
-        "relative overflow-hidden rounded-2xl bg-slate-900/80 border border-slate-800/80 p-5 backdrop-blur-sm transition-all duration-200",
+        "relative overflow-hidden rounded-2xl bg-slate-900/80 border border-slate-800/80 p-4 sm:p-5 backdrop-blur-sm transition-all duration-200",
         styles.borderFocus,
         isClickable && "cursor-pointer hover:bg-slate-800/60 hover:shadow-lg hover:shadow-black/20",
         className
@@ -116,7 +116,7 @@ export function MetricCard({
       </div>
 
       <div className="flex items-baseline gap-2">
-        <span className="text-2xl sm:text-3xl font-bold tracking-tight text-white tabular-nums">
+        <span className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight text-white tabular-nums break-words">
           {value}
         </span>
       </div>

@@ -105,7 +105,7 @@ export default function KubernetesPage() {
       <SubNavTabs tabs={K8S_SUB_TABS} />
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard
           label="Total Monthly Cluster Spend"
           value={`$${cluster.totalMonthlySpendUsd.toLocaleString()}`}
@@ -164,7 +164,7 @@ export default function KubernetesPage() {
         </div>
 
         {/* Namespace Cards Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-5 gap-3 pt-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 pt-2">
           {cluster.namespaces.map((ns, idx) => {
             const dotColors = ['bg-blue-400', 'bg-emerald-400', 'bg-purple-400', 'bg-amber-400', 'bg-slate-400'];
             return (
@@ -202,54 +202,56 @@ export default function KubernetesPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Workload Table */}
           <div className="lg:col-span-2 bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-950 text-slate-400 border-b border-slate-800 font-semibold uppercase tracking-wider">
-                <tr>
-                  <th className="py-3 px-4">Deployment</th>
-                  <th className="py-3 px-4">Namespace</th>
-                  <th className="py-3 px-4">Monthly Cost</th>
-                  <th className="py-3 px-4">CPU Efficiency</th>
-                  <th className="py-3 px-4 text-right">Potential Savings</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800">
-                {cluster.topWorkloads.map((w) => (
-                  <tr
-                    key={w.deploymentName}
-                    onClick={() => setSelectedWorkload(w)}
-                    className={`cursor-pointer transition-colors ${
-                      selectedWorkload?.deploymentName === w.deploymentName
-                        ? 'bg-blue-600/10'
-                        : 'hover:bg-slate-800/30'
-                    }`}
-                  >
-                    <td className="py-3 px-4 font-mono font-medium text-white">
-                      {w.deploymentName}
-                      <span className="text-[10px] text-slate-500 ml-1">({w.replicaCount} pods)</span>
-                    </td>
-                    <td className="py-3 px-4 font-mono text-slate-400">{w.namespace}</td>
-                    <td className="py-3 px-4 font-mono text-slate-200">${w.monthlyCostUsd}/mo</td>
-                    <td className="py-3 px-4">
-                      <div className="flex items-center space-x-2">
-                        <span className={`font-mono text-xs font-bold ${
-                          w.cpuEfficiencyPercent < 40 ? 'text-rose-400' : 'text-emerald-400'
-                        }`}>
-                          {w.cpuEfficiencyPercent}%
-                        </span>
-                        {w.status === 'overprovisioned' && (
-                          <span className="text-[9px] uppercase px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-400 border border-rose-500/20 font-semibold">
-                            Waste
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono font-bold text-emerald-400">
-                      {w.monthlySavingsUsd > 0 ? `+$${w.monthlySavingsUsd}/mo` : '-'}
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs min-w-[540px]">
+                <thead className="bg-slate-950 text-slate-400 border-b border-slate-800 font-semibold uppercase tracking-wider">
+                  <tr>
+                    <th className="py-3 px-4">Deployment</th>
+                    <th className="py-3 px-4">Namespace</th>
+                    <th className="py-3 px-4">Monthly Cost</th>
+                    <th className="py-3 px-4">CPU Efficiency</th>
+                    <th className="py-3 px-4 text-right">Potential Savings</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-800">
+                  {cluster.topWorkloads.map((w) => (
+                    <tr
+                      key={w.deploymentName}
+                      onClick={() => setSelectedWorkload(w)}
+                      className={`cursor-pointer transition-colors ${
+                        selectedWorkload?.deploymentName === w.deploymentName
+                          ? 'bg-blue-600/10'
+                          : 'hover:bg-slate-800/30'
+                      }`}
+                    >
+                      <td className="py-3 px-4 font-mono font-medium text-white">
+                        {w.deploymentName}
+                        <span className="text-[10px] text-slate-500 ml-1">({w.replicaCount} pods)</span>
+                      </td>
+                      <td className="py-3 px-4 font-mono text-slate-400">{w.namespace}</td>
+                      <td className="py-3 px-4 font-mono text-slate-200">${w.monthlyCostUsd}/mo</td>
+                      <td className="py-3 px-4">
+                        <div className="flex items-center space-x-2">
+                          <span className={`font-mono text-xs font-bold ${
+                            w.cpuEfficiencyPercent < 40 ? 'text-rose-400' : 'text-emerald-400'
+                          }`}>
+                            {w.cpuEfficiencyPercent}%
+                          </span>
+                          {w.status === 'overprovisioned' && (
+                            <span className="text-[9px] uppercase px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-400 border border-rose-500/20 font-semibold">
+                              Waste
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono font-bold text-emerald-400">
+                        {w.monthlySavingsUsd > 0 ? `+$${w.monthlySavingsUsd}/mo` : '-'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
 
           {/* Rightsizing Patch Drawer */}

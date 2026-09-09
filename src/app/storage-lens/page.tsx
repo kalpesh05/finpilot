@@ -470,7 +470,7 @@ export default function StorageLensPage() {
                 </div>
 
                 {/* Storage & Spend Numbers */}
-                <div className="grid grid-cols-3 gap-3 p-3 rounded-lg bg-slate-900/60 border border-slate-800 text-xs mb-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-lg bg-slate-900/60 border border-slate-800 text-xs mb-4">
                   <div>
                     <div className="text-[11px] text-slate-500">Storage Size</div>
                     <div className="text-sm font-bold text-white font-mono mt-0.5">

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getOrCreateDefaultTenant } from '@/lib/tenant';
+import { withDataSourceMeta } from '@/lib/data-source/server-helper';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,7 +14,9 @@ export async function GET() {
       orderBy: { createdAt: 'asc' },
     });
 
-    return NextResponse.json({
+    const isDemo = connections.some((c) => c.isDemoMode);
+
+    const response = NextResponse.json({
       accounts: connections.map((c) => ({
         id: c.id,
         accountName: c.accountName,
@@ -25,6 +28,20 @@ export async function GET() {
         supportTier: c.supportTier,
         lastSyncAt: c.lastSyncAt,
       })),
+    });
+
+    return withDataSourceMeta(response, {
+      id: 'api-accounts',
+      name: 'AWS Account Connections',
+      dataType: isDemo ? 'MOCK' : 'REAL',
+      environment: isDemo ? 'LOCAL' : 'DEVELOPMENT',
+      source: isDemo ? 'SQLite (Mock Demo Connections)' : 'SQLite (AwsConnection) + AWS STS',
+      delivery: 'DB_SNAPSHOT',
+      endpoint: '/api/accounts',
+      details: {
+        totalAccounts: connections.length,
+        hasActiveConnection: connections.some((c) => c.connectionStatus === 'active'),
+      },
     });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });

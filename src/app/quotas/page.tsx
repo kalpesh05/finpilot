@@ -551,7 +551,7 @@ export default function QuotasPage() {
                 </div>
 
                 {/* Quota vs Spend Numbers */}
-                <div className="grid grid-cols-3 gap-3 mt-4 pt-3 border-t border-slate-800/60">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4 pt-3 border-t border-slate-800/60">
                   <div>
                     <div className="text-[11px] text-slate-500">Allocated Quota</div>
                     <div className="text-sm font-bold text-white font-mono mt-0.5">

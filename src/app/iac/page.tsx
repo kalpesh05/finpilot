@@ -310,7 +310,7 @@ export default function IacGuardPage() {
                 {scanResult ? (
                   <>
                     {/* Executive Metric Cards */}
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-2 xl:grid-cols-4 gap-3">
                       <div className="bg-slate-900/90 border border-slate-800 p-3.5 rounded-xl">
                         <span className="text-[11px] text-slate-400 font-medium">Gate Status</span>
                         <div className="mt-1 flex items-center space-x-1.5">
@@ -514,7 +514,7 @@ export default function IacGuardPage() {
         {activeTab === 'drift' && (
           <div className="space-y-6">
             {/* Drift Overview Stat Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="bg-slate-900/90 border border-slate-800 p-4 rounded-xl">
                 <span className="text-xs text-slate-400 font-medium">Unbudgeted Drift Leakage</span>
                 <div className="mt-1.5 text-2xl font-bold text-rose-400 font-mono">

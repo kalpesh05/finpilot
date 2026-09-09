@@ -1,8 +1,16 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import {
+  FeaturePackId,
+  CommercialTier,
+  PACK_DEFINITIONS,
+  isRouteInLens,
+  isRouteInActivePacks,
+  LENS_DEFINITIONS,
+} from '@/lib/packaging/types';
 
-export type PersonaLens = 'executive' | 'developer' | 'devops';
+export type PersonaLens = 'executive' | 'devops' | 'finops' | 'all' | 'developer';
 
 export interface PersonaMetadata {
   id: PersonaLens;
@@ -11,7 +19,8 @@ export interface PersonaMetadata {
   tagline: string;
   targetRole: string;
   icon: string;
-  badgeColor: string;
+  badgeColor: 'blue' | 'amber' | 'emerald' | 'indigo' | 'rose';
+  defaultToolCount: number;
 }
 
 export const PERSONA_METADATA: Record<PersonaLens, PersonaMetadata> = {
@@ -19,30 +28,64 @@ export const PERSONA_METADATA: Record<PersonaLens, PersonaMetadata> = {
     id: 'executive',
     label: 'Executive & Finance',
     shortLabel: 'Executive',
-    tagline: 'High-level business spend, budget forecasts, and audit reports',
-    targetRole: 'Founders, CFOs, Finance Leads',
+    tagline: 'High-level business spend, budget forecasts, SaaS margins, and audit reports',
+    targetRole: 'Founders, CFOs, VP Engineering',
     icon: '👔',
-    badgeColor: 'emerald',
-  },
-  developer: {
-    id: 'developer',
-    label: 'Software Developer',
-    shortLabel: 'Developer',
-    tagline: 'Actionable 1-click fixes, DB/storage tuning, and PR cost checks',
-    targetRole: 'Fullstack, Backend & App Developers',
-    icon: '💻',
     badgeColor: 'blue',
+    defaultToolCount: 7,
   },
   devops: {
     id: 'devops',
-    label: 'Senior DevOps & SRE',
-    shortLabel: 'DevOps / SRE',
-    tagline: 'Full 40-route command center with deep telemetry & IaC automation',
-    targetRole: 'DevOps, SREs, Cloud Architects',
-    icon: '⚡',
+    label: 'DevOps & SRE Engineering',
+    shortLabel: 'DevOps',
+    tagline: 'Architecture topology, K8s pod economics, RDS/Dynamo tuner, S3 lens, and IaC drift',
+    targetRole: 'DevOps, SREs, Platform Engineers',
+    icon: '🛠️',
     badgeColor: 'indigo',
+    defaultToolCount: 13,
+  },
+  finops: {
+    id: 'finops',
+    label: 'FinOps Specialist & Governance',
+    shortLabel: 'FinOps',
+    tagline: 'Commitments autopilot, tag hygiene, multi-account tree, and split chargebacks',
+    targetRole: 'FinOps Practitioners, Cloud Economists',
+    icon: '💰',
+    badgeColor: 'emerald',
+    defaultToolCount: 14,
+  },
+  all: {
+    id: 'all',
+    label: 'All Features (Power User)',
+    shortLabel: 'All Access',
+    tagline: 'Complete 34-tool platform catalog with live keyword search and filtering',
+    targetRole: 'Cloud Architects, Administrators',
+    icon: '🌐',
+    badgeColor: 'amber',
+    defaultToolCount: 34,
+  },
+  developer: {
+    // Backwards compatibility alias to devops
+    id: 'developer',
+    label: 'DevOps & SRE Engineering',
+    shortLabel: 'DevOps',
+    tagline: 'Architecture topology, K8s pod economics, RDS/Dynamo tuner, S3 lens, and IaC drift',
+    targetRole: 'DevOps, SREs, Platform Engineers',
+    icon: '🛠️',
+    badgeColor: 'indigo',
+    defaultToolCount: 13,
   },
 };
+
+export const DEFAULT_ACTIVE_PACKS: FeaturePackId[] = [
+  'core',
+  'devops_k8s',
+  'database_storage',
+  'governance_enterprise',
+  'multicloud',
+];
+
+export type ViewMode = 'simple' | 'expert';
 
 interface PersonaContextType {
   activeLens: PersonaLens;
@@ -54,6 +97,20 @@ interface PersonaContextType {
   dismissFirstRunModal: () => void;
   showDataProvenance: boolean;
   toggleShowDataProvenance: () => void;
+
+  // Progressive Disclosure: Simple vs Expert Mode
+  viewMode: ViewMode;
+  setViewMode: (mode: ViewMode) => void;
+  toggleViewMode: () => void;
+
+  // Commercial Packaging & Module Hub extensions
+  activePacks: FeaturePackId[];
+  togglePack: (packId: FeaturePackId) => void;
+  commercialTier: CommercialTier;
+  setCommercialTier: (tier: CommercialTier) => void;
+  searchTerm: string;
+  setSearchTerm: (term: string) => void;
+  isRouteVisible: (route: string) => boolean;
 }
 
 const PersonaContext = createContext<PersonaContextType | undefined>(undefined);
@@ -61,12 +118,19 @@ const PersonaContext = createContext<PersonaContextType | undefined>(undefined);
 const LOCAL_STORAGE_LENS_KEY = 'finpilot_user_lens';
 const LOCAL_STORAGE_HAS_CHOSEN_KEY = 'finpilot_has_selected_lens';
 const LOCAL_STORAGE_DATA_TAGS_KEY = 'finpilot_show_data_tags';
+const LOCAL_STORAGE_PACKS_KEY = 'finpilot_active_packs';
+const LOCAL_STORAGE_TIER_KEY = 'finpilot_commercial_tier';
+const LOCAL_STORAGE_VIEW_MODE_KEY = 'finpilot_view_mode';
 
 export function PersonaProvider({ children }: { children: React.ReactNode }) {
-  const [activeLens, setActiveLensState] = useState<PersonaLens>('developer');
+  const [activeLens, setActiveLensState] = useState<PersonaLens>('all');
   const [showAllRoutes, setShowAllRoutes] = useState<boolean>(false);
-  const [hasSelectedPersona, setHasSelectedPersona] = useState<boolean>(true); // Default true to prevent SSR flashing
-  const [showDataProvenance, setShowDataProvenance] = useState<boolean>(false);
+  const [hasSelectedPersona, setHasSelectedPersona] = useState<boolean>(true);
+  const [showDataProvenance, setShowDataProvenance] = useState<boolean>(true);
+  const [activePacks, setActivePacks] = useState<FeaturePackId[]>(DEFAULT_ACTIVE_PACKS);
+  const [commercialTier, setCommercialTierState] = useState<CommercialTier>('growth');
+  const [viewMode, setViewModeState] = useState<ViewMode>('simple');
+  const [searchTerm, setSearchTerm] = useState<string>('');
   const [isHydrated, setIsHydrated] = useState<boolean>(false);
 
   // Rehydrate on client
@@ -75,32 +139,63 @@ export function PersonaProvider({ children }: { children: React.ReactNode }) {
       const storedLens = localStorage.getItem(LOCAL_STORAGE_LENS_KEY) as PersonaLens | null;
       const storedHasChosen = localStorage.getItem(LOCAL_STORAGE_HAS_CHOSEN_KEY);
       const storedDataTags = localStorage.getItem(LOCAL_STORAGE_DATA_TAGS_KEY);
+      const storedPacks = localStorage.getItem(LOCAL_STORAGE_PACKS_KEY);
+      const storedTier = localStorage.getItem(LOCAL_STORAGE_TIER_KEY) as CommercialTier | null;
+      const storedViewMode = localStorage.getItem(LOCAL_STORAGE_VIEW_MODE_KEY) as ViewMode | null;
 
-      if (storedLens && ['executive', 'developer', 'devops'].includes(storedLens)) {
-        setActiveLensState(storedLens);
+      if (storedLens && ['executive', 'devops', 'finops', 'all', 'developer'].includes(storedLens)) {
+        setActiveLensState(storedLens === 'developer' ? 'devops' : storedLens);
       }
       setHasSelectedPersona(storedHasChosen === 'true');
       if (storedDataTags !== null) {
         setShowDataProvenance(storedDataTags === 'true');
+      } else {
+        setShowDataProvenance(true);
+      }
+      if (storedPacks) {
+        const parsed = JSON.parse(storedPacks);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setActivePacks(parsed);
+        }
+      }
+      if (storedTier && ['starter', 'growth', 'enterprise'].includes(storedTier)) {
+        setCommercialTierState(storedTier);
+      }
+      if (storedViewMode === 'expert' || storedViewMode === 'simple') {
+        setViewModeState(storedViewMode);
       }
     } catch {
-      // localStorage unavailable (SSR/private mode)
+      // localStorage unavailable
     } finally {
       setIsHydrated(true);
     }
   }, []);
 
   const setActiveLens = useCallback((lens: PersonaLens) => {
-    setActiveLensState(lens);
+    const normalized = lens === 'developer' ? 'devops' : lens;
+    setActiveLensState(normalized);
+    if (normalized === 'all') {
+      setShowAllRoutes(true);
+    } else {
+      setShowAllRoutes(false);
+    }
     try {
-      localStorage.setItem(LOCAL_STORAGE_LENS_KEY, lens);
+      localStorage.setItem(LOCAL_STORAGE_LENS_KEY, normalized);
       localStorage.setItem(LOCAL_STORAGE_HAS_CHOSEN_KEY, 'true');
       setHasSelectedPersona(true);
     } catch {}
   }, []);
 
   const toggleShowAllRoutes = useCallback(() => {
-    setShowAllRoutes((prev) => !prev);
+    setShowAllRoutes((prev) => {
+      const next = !prev;
+      if (next) {
+        setActiveLensState('all');
+      } else {
+        setActiveLensState('devops');
+      }
+      return next;
+    });
   }, []);
 
   const toggleShowDataProvenance = useCallback(() => {
@@ -120,6 +215,56 @@ export function PersonaProvider({ children }: { children: React.ReactNode }) {
     } catch {}
   }, []);
 
+  const togglePack = useCallback((packId: FeaturePackId) => {
+    if (packId === 'core') return;
+    setActivePacks((prev) => {
+      const exists = prev.includes(packId);
+      const updated = exists ? prev.filter((id) => id !== packId) : [...prev, packId];
+      try {
+        localStorage.setItem(LOCAL_STORAGE_PACKS_KEY, JSON.stringify(updated));
+      } catch {}
+      return updated;
+    });
+  }, []);
+
+  const setCommercialTier = useCallback((tier: CommercialTier) => {
+    setCommercialTierState(tier);
+    try {
+      localStorage.setItem(LOCAL_STORAGE_TIER_KEY, tier);
+    } catch {}
+  }, []);
+
+  const setViewMode = useCallback((mode: ViewMode) => {
+    setViewModeState(mode);
+    try {
+      localStorage.setItem(LOCAL_STORAGE_VIEW_MODE_KEY, mode);
+    } catch {}
+  }, []);
+
+  const toggleViewMode = useCallback(() => {
+    setViewModeState((prev) => {
+      const next = prev === 'simple' ? 'expert' : 'simple';
+      try {
+        localStorage.setItem(LOCAL_STORAGE_VIEW_MODE_KEY, next);
+      } catch {}
+      return next;
+    });
+  }, []);
+
+  const isRouteVisible = useCallback(
+    (route: string): boolean => {
+      const targetLens = showAllRoutes ? 'all' : (activeLens === 'developer' ? 'devops' : activeLens);
+      if (!isRouteInLens(route, targetLens as any)) {
+        return false;
+      }
+      if (!isRouteInActivePacks(route, activePacks)) {
+        return false;
+      }
+      return true;
+    },
+    [activeLens, showAllRoutes, activePacks]
+  );
+
   return (
     <PersonaContext.Provider
       value={{
@@ -132,6 +277,16 @@ export function PersonaProvider({ children }: { children: React.ReactNode }) {
         dismissFirstRunModal,
         showDataProvenance,
         toggleShowDataProvenance,
+        viewMode,
+        setViewMode,
+        toggleViewMode,
+        activePacks,
+        togglePack,
+        commercialTier,
+        setCommercialTier,
+        searchTerm,
+        setSearchTerm,
+        isRouteVisible,
       }}
     >
       {children}
@@ -146,3 +301,6 @@ export function usePersona() {
   }
   return context;
 }
+
+// Convenient alias for code that references useWorkspace
+export const useWorkspace = usePersona;

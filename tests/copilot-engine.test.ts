@@ -31,5 +31,29 @@ export async function runCopilotTests() {
   assert(k8sRes.reply.includes('Kubernetes (EKS) Cost'), 'Must identify Kubernetes intent');
   assert.strictEqual(k8sRes.codeSnippet?.language, 'yaml');
 
+  // Test 5: RDS and ECS for Production Intent (User Query with Typo tolerance)
+  const rdsEcsRes = await processCopilotQuery(tenantId, 'what about RDS and ECS for profuction');
+  assert(rdsEcsRes.reply.includes('RDS & ECS Production Architecture'), 'Must identify RDS & ECS production architecture intent');
+  assert(rdsEcsRes.reply.includes('Multi-AZ'), 'Must mention Multi-AZ high availability');
+  assert(rdsEcsRes.reply.includes('Graviton3'), 'Must recommend Graviton3 price-performance');
+  assert(rdsEcsRes.reply.includes('RDS Proxy'), 'Must recommend RDS Proxy for ECS connection pooling');
+  assert(rdsEcsRes.codeSnippet !== undefined, 'Must provide Terraform code snippet');
+  assert.strictEqual(rdsEcsRes.codeSnippet?.language, 'hcl');
+  assert(rdsEcsRes.codeSnippet?.code.includes('aws_db_instance'), 'Terraform must include RDS instance');
+  assert(rdsEcsRes.codeSnippet?.code.includes('aws_ecs_task_definition'), 'Terraform must include ECS task');
+  assert(rdsEcsRes.suggestions.length > 0, 'Must provide contextual suggestions');
+  assert(rdsEcsRes.referencedLinks && rdsEcsRes.referencedLinks.length > 0, 'Must provide deep links to platform');
+
+  // Test 6: Data Transfer Cost Radar Intent
+  const dtRes = await processCopilotQuery(tenantId, 'How to reduce data transfer and NAT Gateway costs');
+  assert(dtRes.reply.includes('Data Transfer & Egress Cost Radar'), 'Must identify data transfer intent');
+  assert(dtRes.reply.includes('VPC Endpoints'), 'Must explain VPC Endpoints');
+
+  // Test 7: Route-Aware Tab Guide Intent
+  const routeRes = await processCopilotQuery(tenantId, 'Explain this page and how it helps', {
+    route: '/data-transfer',
+  });
+  assert(routeRes.reply.includes('Data Transfer Radar'), 'Must identify active route guide');
+
   console.log('  ✅ AI FinOps Copilot Engine Tests Passed!');
 }

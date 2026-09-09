@@ -20,6 +20,7 @@ import {
   ShieldCheck,
   Zap
 } from 'lucide-react';
+import MarkdownViewer from '@/components/MarkdownViewer';
 
 interface ChatMessage {
   id: string;
@@ -33,6 +34,13 @@ interface ChatMessage {
   suggestions?: string[];
   referencedLinks?: Array<{ label: string; href: string }>;
   timestamp: string;
+  provider?: 'external-llm' | 'finpilot-expert';
+  verifiedFacts?: Array<{
+    label: string;
+    value: string;
+    sourceApi: string;
+  }>;
+  loggedToolCalls?: string[];
 }
 
 const STARTER_PROMPTS = [
@@ -92,7 +100,11 @@ export default function CopilotPage() {
       const res = await fetch('/api/copilot', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: textToSend }),
+        body: JSON.stringify({
+          message: textToSend,
+          route: '/copilot',
+          history: messages.slice(-4).map((m) => ({ sender: m.sender, text: m.text })),
+        }),
       });
       const data = await res.json();
 
@@ -105,6 +117,9 @@ export default function CopilotPage() {
           suggestions: data.suggestions,
           referencedLinks: data.referencedLinks,
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          provider: data.provider,
+          verifiedFacts: data.verifiedFacts,
+          loggedToolCalls: data.loggedToolCalls,
         };
         setMessages((prev) => [...prev, assistantMsg]);
       } else {
@@ -212,11 +227,24 @@ export default function CopilotPage() {
             key={msg.id}
             className={`flex flex-col ${msg.sender === 'user' ? 'items-end' : 'items-start'} space-y-2`}
           >
-            <div className="flex items-center space-x-2 text-[11px] text-slate-500 px-1">
-              <span>{msg.sender === 'user' ? 'You' : 'AI Copilot'}</span>
-              <span>&bull;</span>
-              <span>{msg.timestamp}</span>
-            </div>
+            {msg.sender === 'user' ? (
+              <div className="flex items-center space-x-2 text-[11px] text-slate-500 px-1">
+                <span>You</span>
+                <span>&bull;</span>
+                <span>{msg.timestamp}</span>
+              </div>
+            ) : (
+              <div className="flex items-center space-x-2 text-[11px] text-slate-400 px-1">
+                <div className="w-5 h-5 rounded-md bg-gradient-to-tr from-blue-600 to-cyan-500 flex items-center justify-center text-white text-[10px] shadow-sm">
+                  <Bot className="w-3 h-3" />
+                </div>
+                <span className="font-semibold text-slate-300">FinPilot Copilot</span>
+                <span className="px-1.5 py-0.2 rounded text-[9px] font-medium bg-blue-500/10 text-blue-300 border border-blue-500/20">
+                  {msg.provider === 'external-llm' ? 'Gemini 1.5' : 'Deterministic Engine'}
+                </span>
+                <span className="text-slate-500">&bull; {msg.timestamp}</span>
+              </div>
+            )}
 
             <div
               className={`max-w-2xl rounded-2xl p-4 sm:p-5 space-y-3 text-xs leading-relaxed ${
@@ -225,12 +253,47 @@ export default function CopilotPage() {
                   : 'bg-slate-950 border border-slate-800/90 text-slate-200'
               }`}
             >
-              {/* Message text formatted with simple markdown paragraphs */}
-              <div className="space-y-2 whitespace-pre-line">
-                {msg.text.split('\n\n').map((paragraph, idx) => (
-                  <p key={idx}>{paragraph}</p>
-                ))}
-              </div>
+              {/* Zero-Hallucination Grounded Provenance Card */}
+              {msg.verifiedFacts && msg.verifiedFacts.length > 0 && (
+                <div className="mb-3 p-3 rounded-xl border border-emerald-500/30 bg-gradient-to-br from-emerald-950/40 via-slate-900/60 to-slate-950/80 text-xs shadow-sm">
+                  <div className="flex items-center justify-between pb-1.5 border-b border-emerald-500/20 mb-2">
+                    <div className="flex items-center gap-1.5 text-emerald-400 font-semibold text-[11px]">
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Zero-Hallucination Verified Data</span>
+                    </div>
+                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-300 font-mono border border-emerald-500/20">
+                      Deterministic AWS API
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                    {msg.verifiedFacts.map((fact, fIdx) => (
+                      <div key={fIdx} className="bg-slate-900/80 border border-slate-800/80 rounded-lg p-2 flex flex-col justify-between">
+                        <span className="text-slate-400 text-[10px] font-medium">{fact.label}</span>
+                        <div className="flex items-baseline justify-between mt-1">
+                          <span className="text-emerald-300 font-bold font-mono text-xs">{fact.value}</span>
+                          <span className="text-[9px] text-slate-500 truncate ml-1">{fact.sourceApi}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  {msg.loggedToolCalls && msg.loggedToolCalls.length > 0 && (
+                    <div className="mt-2 pt-1.5 border-t border-slate-800/60 flex items-center justify-between text-[10px] text-slate-400">
+                      <span className="flex items-center gap-1 font-mono text-[9px] text-slate-400">
+                        <Check className="w-3 h-3 text-emerald-400 shrink-0" />
+                        Audit Log: {msg.loggedToolCalls[0]}
+                      </span>
+                      <span className="text-[9px] text-slate-500">Tamper-Proof Audit</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Message text formatted with MarkdownViewer */}
+              {msg.sender === 'user' ? (
+                <div className="whitespace-pre-wrap font-medium">{msg.text}</div>
+              ) : (
+                <MarkdownViewer content={msg.text} />
+              )}
 
               {/* Code Snippet Card if present */}
               {msg.codeSnippet && (

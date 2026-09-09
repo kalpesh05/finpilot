@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getOrCreateDefaultTenant } from '@/lib/tenant';
 import { runDatabaseTunerSimulation } from '@/lib/database-tuner/tuner-engine';
+import { withDataSourceMeta } from '@/lib/data-source/server-helper';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,10 +34,23 @@ export async function GET(req: Request) {
       pruneUnusedGsi,
     });
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       success: true,
       tenantId: tenant.id,
       ...summary,
+    });
+
+    return withDataSourceMeta(response, {
+      id: 'api-database-tuner',
+      name: 'RDS & DynamoDB Modernization Tuner',
+      dataType: 'GENERATED',
+      environment: 'LOCAL',
+      source: 'src/lib/database-tuner/tuner-engine.ts',
+      delivery: 'IN_MEMORY',
+      endpoint: '/api/database-tuner',
+      details: {
+        model: 'Algorithmic what-if simulation model for Graviton & GP3 conversion',
+      },
     });
   } catch (error: any) {
     console.error('Error in GET /api/database-tuner:', error);
