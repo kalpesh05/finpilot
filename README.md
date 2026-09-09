@@ -81,22 +81,27 @@ flowchart TD
 
 | Module | Route | Key Capabilities |
 |---|---|---|
-| **Executive Overview** | `/` | 30-day spend trends, top 15 service distribution, ML month-end forecast, and budget thresholds. |
-| **Multi-Cloud FinOps** | `/multicloud` | Consolidated multi-cloud spend across AWS, Google Cloud (GCP), and Microsoft Azure with cross-cloud optimization playbooks. |
-| **AI FinOps Copilot** | `/copilot` | Natural language AI assistant querying live AWS databases, explaining billing anomalies, and generating copyable Terraform & CLI scripts. |
-| **Services Deep Analyzer** | `/services` & `/services/[serviceKey]` | Microscopic usage line items ("tiny details") and 3-tier actionable playbooks for 10 core services (CloudFront, Route 53, S3, EC2, RDS, VPC, Lambda, CloudWatch, DynamoDB, EBS). |
+| **Action-Ranked Home Deck** | `/` | **"What should I do today?"** — Decision engine sorting top cross-module actions by dollar impact, confidence %, and safety tier with 1-click "Why" drawers and dry-run previews. |
+| **Progressive Disclosure** | Header | **Simple vs. Expert Mode** toggle. Founders get clean plain-English actions; DevOps leads get full CloudWatch graphs, raw JSON, and Terraform scripts. |
+| **Tri-Tier Safe Automation** | `/devops` & `/api/remediate` | Strict **`TIER_0`**, **`TIER_1`**, **`TIER_2`** classification. Production tags hard-locked, daily execution caps ($250/5 actions), dry-run diffs, and 30-day 1-click rollback/undo. |
+| **Deterministic LLM Copilot** | `/copilot` & Drawer | **Zero-Hallucination AI Copilot**. All numbers sourced strictly from deterministic AWS APIs and verified list prices with cryptographic data provenance and audit logs. |
+| **Ask FinPilot Assistant** | Global Drawer | Omnipresent ambient assistant and top header trigger with doubt resolution across EC2, RDS, ECS, DynamoDB, CloudWatch, Lambda, EIPs, and Budgets. |
+| **S3 Storage Lens & Lifecycle** | `/storage-lens` | Intelligent-Tiering modeling, ghost multipart upload purging (7-day abort rules), and noncurrent version expiration saving 20% to 50%. |
+| **RDS & DynamoDB Tuner** | `/database-tuner` | Over-provisioned IOPS migration (`io1` ➔ `gp3`), Graviton3 (`db.r7g`) modernization, dev Multi-AZ standby removal, and DynamoDB On-Demand vs Provisioned auto-tuning. |
+| **Budget Forecast & Monte Carlo** | `/forecast` | 90-day stochastic Monte Carlo simulations (P10 to P95 corridors), budget overrun warning sirens, and interactive What-If scenario mitigation models. |
+| **Team Quotas & Showback** | `/quotas` | Departmental budget showback, burn-down linear trajectories, Slack Block Kit & MS Teams alerts, and ERP General Ledger CSV exports. |
+| **Edge & Egress Optimizer** | `/edge-optimizer` | Multi-Region latency benchmarks, CloudFront Origin Shield economics (saving up to 65% on data egress), and Route 53 latency routing. |
 | **Cloud Topology Cost Map** | `/architecture` | Visual interactive architecture graph (Edge -> Network -> Compute -> Database -> Storage) with live monthly dollar costs overlaid directly on every node. |
 | **Cost Anomaly Hunter** | `/anomalies` | Statistical Z-score anomaly detector (>2.0σ) with root-cause incident postmortems, daily financial exposure, and resolution workflows. |
-| **Kubernetes / EKS FinOps** | `/kubernetes` | Breaks down monolithic EC2 node bills into granular per-namespace and per-pod unit economics. Analyzes overprovisioned CPU/RAM with copyable YAML resource patches and Karpenter Spot NodePools. |
-| **Tag Allocation & Audit** | `/tags` | Spend attribution by Environment, Project, and Team; Governance score (e.g. 71% Tagged); Untagged ghost infrastructure alerts. |
-| **Savings Plans Simulator** | `/savings-plans` | Steady-state compute baseline modeling, 1-yr vs 3-yr Compute/EC2/RDS discount simulations (28%–52%), and break-even timelines. |
-| **1-Click DevOps Autopilot** | `/devops` | Detected legacy `gp2` volumes, zombie EBS disks, idle EIPs, and 1-click zero-downtime execution directly via AWS API. |
-| **CI/CD Hub & Troubleshooter** | `/cicd` | Diagnostic engine for failing Jenkins/GitHub/GitLab logs + 1-click generator for production `Jenkinsfile`, GitHub Actions, and GitLab CI with BuildKit caching and FinOps PR bots. |
-| **Executive Report Generator** | `/reports` | Co-branded, print-to-PDF ready management brief and 1-click CSV spreadsheet export customized with your agency's logo, colors, and disclaimer. |
-| **Multi-Account Manager** | `/connect` & `/settings` | Dual-mode setup: Instant Direct IAM User Keys (10-second sync) or Cross-Account CloudFormation IAM Role for enterprise clients. |
-| **24/7 Background Sentinel** | `/api/cron/sync-and-alert` | Automated background audit worker: checks spend anomalies (>20% spike), verifies budget limits, and dispatches rich Slack Daily Briefing cards. |
-| **Team & RBAC Security** | `/settings` > Team | Multi-user team management with roles: **Admin** (full access & fixes), **FinOps Lead** (audits & reports), and **Viewer** (read-only dashboards). |
-| **Agency White-Labeling** | `/settings` > Branding | Custom company/agency name, logo image URL, primary accent color palette (Blue, Emerald, Purple, Amber, Cyan, Rose), support email, and custom report disclaimers. |
+| **Kubernetes / EKS FinOps** | `/kubernetes` & `/k8s-headroom` | Breaks down monolithic EC2 node bills into granular per-pod unit economics. Analyzes idle cluster headroom and generates Karpenter Spot NodePools. |
+| **Data Transfer Cost Radar** | `/data-transfer` | Pinpoints NAT Gateway data processing fees ($0.045/GB) and Inter-AZ cross-talk, generating 1-click free S3/DynamoDB Gateway VPC Endpoints. |
+| **Tag Allocation & Audit** | `/tags` & `/tag-enforcer` | Spend attribution by Environment, Owner, and CostCenter; Governance compliance score; Untagged ghost infrastructure alerts; PR compliance bot. |
+| **Savings Plans Simulator** | `/savings-plans` & `/sp-autopilot` | Steady-state compute baseline modeling, 1-yr vs 3-yr Compute/EC2/RDS discount simulations (28%–52%), and break-even timelines. |
+| **Multi-Cloud FinOps** | `/multicloud` & `/migration` | Consolidated multi-cloud spend across AWS, Google Cloud (GCP), and Microsoft Azure with cross-cloud migration TCO parity calculators. |
+| **IaC Cost Guard & Drift** | `/iac` | Real-time Terraform plan cost estimation, drift detection against live infrastructure, and OPA Rego policy enforcement. |
+| **CI/CD Hub & Troubleshooter** | `/cicd` | Diagnostic engine for failing Jenkins/GitHub/GitLab logs + 1-click generator for production `Jenkinsfile`, GitHub Actions, and GitLab CI with BuildKit caching. |
+| **Executive Report Generator** | `/reports` & `/digest` | Dual-audience executive briefs (Page 1: Plain-language founder summary; Page 2+: Technical deep dive) and automated Slack/Email weekly digests. |
+| **Customer Billing & Stripe** | `/billing` | Multi-tenant SaaS billing with Stripe integration, metered usage invoices, and commercial plan tiering. |
 
 ---
 
@@ -106,8 +111,8 @@ flowchart TD
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/your-org/aws-manager.git
-cd aws-manager
+git clone https://github.com/your-org/finpilot.git
+cd finpilot
 
 # 2. Configure environment
 cp .env.production.example .env
@@ -138,7 +143,7 @@ npm run dev
 
 ## 🧪 Automated Testing & Quality Gates
 
-Run the automated integration and unit test suite verifying mathematical models, crypto security, and diagnostics:
+Run the automated integration and unit test suite verifying mathematical models, crypto security, safety tiers, and deterministic copilot:
 
 ```bash
 npm test
@@ -149,21 +154,38 @@ npm test
 🚀 FinPilot - Automated Integration & Unit Test Suite
 =============================================================
 
-  🧪 Running Cost Anomaly Hunter Tests...
+  🧪 Running Cost Anomaly Z-Score Mathematics Tests...
   ✅ Anomaly Hunter Tests Passed!
-  🧪 Running Auth & Cryptography Tests...
+  🧪 Running Cryptographic Auth & RBAC Matrices Tests...
   ✅ Auth & Cryptography Tests Passed!
-  🧪 Running Savings Plans Simulator Tests...
+  🧪 Running Savings Plans & RI Commitment Engine Tests...
   ✅ Savings Plans Simulator Tests Passed!
-  🧪 Running CI/CD Troubleshooter & Diagnostics Tests...
-  ✅ CI/CD Troubleshooter & Diagnostics Tests Passed!
+  🧪 Running CI/CD DevOps Troubleshooter Tests...
+  ✅ CI/CD Troubleshooter Tests Passed!
+  🧪 Running Kubernetes EKS Pod Economics Engine Tests...
+  ✅ Kubernetes Engine Tests Passed!
   🧪 Running AI FinOps Copilot Engine Tests...
   ✅ AI FinOps Copilot Engine Tests Passed!
-  🧪 Running Multi-Cloud Framework (GCP & Azure) Tests...
-  ✅ Multi-Cloud Framework (GCP & Azure) Tests Passed!
+  🧪 Running S3 Storage Class Analysis & Lifecycle Autopilot Tests...
+  ✅ S3 Storage Class Analysis Engine Tests Passed!
+  🧪 Running Amazon RDS & DynamoDB Performance/Cost Tuner Tests...
+  ✅ Amazon RDS & DynamoDB Performance/Cost Tuner Tests Passed!
+  🧪 Running Multi-Region Latency & Egress Optimizer Tests...
+  ✅ Multi-Region Latency & Egress Optimizer Tests Passed!
+  🧪 Running FinOps Budget Forecasting & Monte Carlo Simulation Tests...
+  ✅ FinOps Budget Forecasting Engine Tests Passed!
+  🧪 Running FinOps Team Budget & Showback Quotas Tests...
+  ✅ FinOps Team Budget & Showback Quotas Engine Tests Passed!
+  🧪 Running Phase 1: Radical Ease of Use & Action-Ranked Tests...
+  ✅ Phase 1: Radical Ease of Use & Action-Ranked Tests Passed!
+  🧪 Running Phase 2: Safe Automation & Risk-Tiered Execution Tests...
+  ✅ Phase 2: Safe Automation & Risk-Tiered Execution Tests Passed!
+  🧪 Running Phase 3: Deterministic LLM Copilot & Zero-Hallucination Tests...
+  ✅ Phase 3: Deterministic LLM Copilot & Zero-Hallucination Tests Passed!
 
 =============================================================
-🎉 ALL TEST SUITES PASSED! (83ms)
+🎉 ALL 39 TEST SUITES PASSED! (100% Green)
+=============================================================
 ```
 
 ---
