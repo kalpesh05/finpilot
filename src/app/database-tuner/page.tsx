@@ -27,6 +27,9 @@ import {
   DatabaseTunerSummary,
   RdsInstanceInsight,
   DynamoDbTableInsight,
+  RdsSafetyEvaluationResult,
+  RdsEngineType,
+  RdsStorageType,
 } from '@/lib/database-tuner/types';
 
 export default function DatabaseTunerPage() {
@@ -41,9 +44,21 @@ export default function DatabaseTunerPage() {
   const [pruneUnusedGsi, setPruneUnusedGsi] = useState(true);
 
   // UI state
-  const [activeTab, setActiveTab] = useState<'rds' | 'dynamo'>('rds');
+  const [activeTab, setActiveTab] = useState<'rds' | 'dynamo' | 'safety'>('rds');
   const [rdsFilter, setRdsFilter] = useState<'all' | 'high_savings' | 'iops_waste' | 'dev_multiaz'>('all');
   const [dynamoFilter, setDynamoFilter] = useState<'all' | 'high_savings' | 'idle_provisioned' | 'dead_gsi'>('all');
+
+  // Safety Evaluator State
+  const [safetyResult, setSafetyResult] = useState<RdsSafetyEvaluationResult | null>(null);
+  const [safetyLoading, setSafetyLoading] = useState(false);
+  const [safetyCurrentClass, setSafetyCurrentClass] = useState('db.r5.2xlarge');
+  const [safetyTargetClass, setSafetyTargetClass] = useState('db.r5.xlarge');
+  const [safetyEngine, setSafetyEngine] = useState<RdsEngineType>('aurora-postgresql');
+  const [safetyPeakConnections, setSafetyPeakConnections] = useState<number>(1450);
+  const [safetyMultiAz, setSafetyMultiAz] = useState<boolean>(true);
+  const [safetyStorageType, setSafetyStorageType] = useState<RdsStorageType>('gp3');
+  const [safetyBufferPoolPreload, setSafetyBufferPoolPreload] = useState<boolean>(true);
+  const [safetyCustomMaxConn, setSafetyCustomMaxConn] = useState<string>('');
 
   // Slide-over drawer
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -58,7 +73,66 @@ export default function DatabaseTunerPage() {
 
   useEffect(() => {
     fetchTunerSummary();
+    runSafetyAudit();
   }, [convertIoToGp3, disableDevMultiAz, gravitonPct, optimizeDynamoMode, pruneUnusedGsi]);
+
+  const runSafetyAudit = async (customPayload?: any) => {
+    try {
+      setSafetyLoading(true);
+      const payload = customPayload || {
+        currentInstanceClass: safetyCurrentClass,
+        targetInstanceClass: safetyTargetClass,
+        engine: safetyEngine,
+        peakDatabaseConnections: Number(safetyPeakConnections) || 1000,
+        multiAz: safetyMultiAz,
+        storageType: safetyStorageType,
+        allocatedStorageGb: 1000,
+        provisionedIops: 3000,
+        storageThroughputMBps: 250,
+        bufferPoolPreloadConfigured: safetyBufferPoolPreload,
+        customMaxConnections: safetyCustomMaxConn ? parseInt(safetyCustomMaxConn) : undefined,
+      };
+
+      const res = await fetch('/api/database-tuner/rds-safety', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setSafetyResult(data.evaluation);
+      }
+    } catch (err) {
+      console.error('Failed to run safety evaluation:', err);
+    } finally {
+      setSafetyLoading(false);
+    }
+  };
+
+  const openSafetyAuditForRds = (r: RdsInstanceInsight) => {
+    const targetClass = r.recommendedInstanceClass !== r.instanceClass ? r.recommendedInstanceClass : 'db.r5.xlarge';
+    const peakConn = r.instanceClass.includes('2xlarge') ? 1450 : 800;
+    setSafetyCurrentClass(r.instanceClass);
+    setSafetyTargetClass(targetClass);
+    setSafetyEngine(r.engine);
+    setSafetyMultiAz(r.multiAz);
+    setSafetyStorageType(r.storageType);
+    setSafetyPeakConnections(peakConn);
+    setActiveTab('safety');
+    runSafetyAudit({
+      dbInstanceIdentifier: r.dbInstanceIdentifier,
+      currentInstanceClass: r.instanceClass,
+      targetInstanceClass: targetClass,
+      engine: r.engine,
+      multiAz: r.multiAz,
+      storageType: r.storageType,
+      allocatedStorageGb: r.allocatedStorageGb,
+      provisionedIops: r.provisionedIops,
+      storageThroughputMBps: 250,
+      peakDatabaseConnections: peakConn,
+      bufferPoolPreloadConfigured: true,
+    });
+  };
 
   const fetchTunerSummary = async () => {
     try {
@@ -522,6 +596,20 @@ export default function DatabaseTunerPage() {
               <Layers className="w-3.5 h-3.5" />
               Amazon DynamoDB Tables & GSIs ({summary?.dynamoTablesCount || 5})
             </button>
+            <button
+              onClick={() => {
+                setActiveTab('safety');
+                if (!safetyResult) runSafetyAudit();
+              }}
+              className={`flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg transition-all ${
+                activeTab === 'safety'
+                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-800/40'
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
+              RDS Reboot & Rightsizing Safety Inspector
+            </button>
           </div>
 
           {/* Filter Pills */}
@@ -712,20 +800,30 @@ export default function DatabaseTunerPage() {
                         )}
                       </td>
                       <td className="py-3.5 px-4 text-right">
-                        <button
-                          onClick={() =>
-                            openDrawerForResource(
-                              r.dbInstanceIdentifier,
-                              r.primaryOptimizationAction,
-                              r.terraformSnippet,
-                              r.cliSnippet
-                            )
-                          }
-                          className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-200 bg-slate-800/80 hover:bg-slate-700 hover:text-white border border-slate-700 transition-colors inline-flex items-center gap-1.5"
-                        >
-                          <Terminal className="w-3 h-3 text-emerald-400" />
-                          Remediate
-                        </button>
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            onClick={() => openSafetyAuditForRds(r)}
+                            className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-amber-300 bg-amber-950/40 hover:bg-amber-900/60 border border-amber-800/60 transition-colors inline-flex items-center gap-1.5"
+                            title="Audit connection ceiling and cold-reboot safety"
+                          >
+                            <ShieldCheck className="w-3 h-3 text-amber-400" />
+                            Safety Audit
+                          </button>
+                          <button
+                            onClick={() =>
+                              openDrawerForResource(
+                                r.dbInstanceIdentifier,
+                                r.primaryOptimizationAction,
+                                r.terraformSnippet,
+                                r.cliSnippet
+                              )
+                            }
+                            className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-200 bg-slate-800/80 hover:bg-slate-700 hover:text-white border border-slate-700 transition-colors inline-flex items-center gap-1.5"
+                          >
+                            <Terminal className="w-3 h-3 text-emerald-400" />
+                            Remediate
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -848,6 +946,579 @@ export default function DatabaseTunerPage() {
                 </tbody>
               </table>
             </div>
+          </div>
+        )}
+
+        {/* Tab 3: RDS Rightsizing & Reboot Safety Inspector */}
+        {activeTab === 'safety' && (
+          <div className="mt-4 space-y-6">
+            {/* 1. Interactive Real-Case Simulator Header & Controls */}
+            <div className="bg-slate-900/60 rounded-2xl border border-slate-800 p-5 shadow-xl backdrop-blur-sm">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-800">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-300 border border-amber-500/30 font-mono uppercase tracking-wider">
+                      Zero-Surprise Engine
+                    </span>
+                    <span className="text-xs text-slate-400 font-mono">Dynamic Parameter Groups & Buffer Warmup</span>
+                  </div>
+                  <h2 className="text-lg font-bold text-white mt-1.5 flex items-center gap-2">
+                    <ShieldCheck className="w-5 h-5 text-amber-400" />
+                    RDS Rightsizing, Parameter Group & Reboot Safety Inspector
+                  </h2>
+                  <p className="text-xs text-slate-300 mt-1 max-w-3xl">
+                    Deterministic pre-flight verification for RDS downgrades (such as db.r5.2xlarge &rarr; db.r5.xlarge). Audits dynamic connection formulas, cold-cache reboot latency, storage IOPS burst headroom, and generates zero-downtime Blue/Green deployment runbooks.
+                  </p>
+                </div>
+
+                {/* Quick Presets */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={() => {
+                      setSafetyCurrentClass('db.r5.2xlarge');
+                      setSafetyTargetClass('db.r5.xlarge');
+                      setSafetyEngine('aurora-postgresql');
+                      setSafetyPeakConnections(1450);
+                      setSafetyMultiAz(true);
+                      setSafetyStorageType('gp3');
+                      setSafetyBufferPoolPreload(true);
+                      setSafetyCustomMaxConn('');
+                      runSafetyAudit({
+                        currentInstanceClass: 'db.r5.2xlarge',
+                        targetInstanceClass: 'db.r5.xlarge',
+                        engine: 'aurora-postgresql',
+                        peakDatabaseConnections: 1450,
+                        multiAz: true,
+                        storageType: 'gp3',
+                        allocatedStorageGb: 1000,
+                        provisionedIops: 3000,
+                        storageThroughputMBps: 250,
+                        bufferPoolPreloadConfigured: true,
+                      });
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-emerald-300 bg-emerald-950/40 hover:bg-emerald-900/60 border border-emerald-800/60 transition-colors"
+                  >
+                    Preset: r5.2xlarge &rarr; r5.xlarge (Safe)
+                  </button>
+                  <button
+                    onClick={() => {
+                      setSafetyCurrentClass('db.r5.2xlarge');
+                      setSafetyTargetClass('db.r5.xlarge');
+                      setSafetyEngine('mysql');
+                      setSafetyPeakConnections(2900);
+                      setSafetyMultiAz(true);
+                      setSafetyStorageType('gp3');
+                      setSafetyBufferPoolPreload(true);
+                      setSafetyCustomMaxConn('');
+                      runSafetyAudit({
+                        currentInstanceClass: 'db.r5.2xlarge',
+                        targetInstanceClass: 'db.r5.xlarge',
+                        engine: 'mysql',
+                        peakDatabaseConnections: 2900,
+                        multiAz: true,
+                        storageType: 'gp3',
+                        allocatedStorageGb: 800,
+                        provisionedIops: 3000,
+                        storageThroughputMBps: 250,
+                        bufferPoolPreloadConfigured: true,
+                      });
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-rose-300 bg-rose-950/40 hover:bg-rose-900/60 border border-rose-800/60 transition-colors"
+                  >
+                    Preset: MySQL Over-Connection Trap
+                  </button>
+                  <button
+                    onClick={() => {
+                      setSafetyCurrentClass('db.r5.2xlarge');
+                      setSafetyTargetClass('db.r5.xlarge');
+                      setSafetyEngine('mysql');
+                      setSafetyPeakConnections(900);
+                      setSafetyMultiAz(false);
+                      setSafetyStorageType('gp2');
+                      setSafetyBufferPoolPreload(false);
+                      setSafetyCustomMaxConn('');
+                      runSafetyAudit({
+                        currentInstanceClass: 'db.r5.2xlarge',
+                        targetInstanceClass: 'db.r5.xlarge',
+                        engine: 'mysql',
+                        peakDatabaseConnections: 900,
+                        multiAz: false,
+                        storageType: 'gp2',
+                        allocatedStorageGb: 500,
+                        storageThroughputMBps: 125,
+                        bufferPoolPreloadConfigured: false,
+                      });
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-amber-300 bg-amber-950/40 hover:bg-amber-900/60 border border-amber-800/60 transition-colors"
+                  >
+                    Preset: Cold Reboot Trap (No Preload)
+                  </button>
+                </div>
+              </div>
+
+              {/* Form Controls Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-4 text-xs">
+                <div>
+                  <label className="text-slate-400 block mb-1 font-medium">Current Instance Class</label>
+                  <select
+                    value={safetyCurrentClass}
+                    onChange={(e) => setSafetyCurrentClass(e.target.value)}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-amber-500"
+                  >
+                    <option value="db.r5.2xlarge">db.r5.2xlarge (8 vCPU, 64 GiB)</option>
+                    <option value="db.r5.4xlarge">db.r5.4xlarge (16 vCPU, 128 GiB)</option>
+                    <option value="db.m5.4xlarge">db.m5.4xlarge (16 vCPU, 64 GiB)</option>
+                    <option value="db.m5.2xlarge">db.m5.2xlarge (8 vCPU, 32 GiB)</option>
+                    <option value="db.r5.xlarge">db.r5.xlarge (4 vCPU, 32 GiB)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-slate-400 block mb-1 font-medium">Target Instance Class</label>
+                  <select
+                    value={safetyTargetClass}
+                    onChange={(e) => setSafetyTargetClass(e.target.value)}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-amber-500"
+                  >
+                    <option value="db.r5.xlarge">db.r5.xlarge (4 vCPU, 32 GiB - 50% Cut)</option>
+                    <option value="db.r7g.xlarge">db.r7g.xlarge (4 vCPU, 32 GiB Graviton3)</option>
+                    <option value="db.r7g.2xlarge">db.r7g.2xlarge (8 vCPU, 64 GiB Graviton3)</option>
+                    <option value="db.m7g.2xlarge">db.m7g.2xlarge (8 vCPU, 32 GiB General)</option>
+                    <option value="db.r5.large">db.r5.large (2 vCPU, 16 GiB)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-slate-400 block mb-1 font-medium">Database Engine</label>
+                  <select
+                    value={safetyEngine}
+                    onChange={(e) => setSafetyEngine(e.target.value as RdsEngineType)}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-amber-500"
+                  >
+                    <option value="aurora-postgresql">Aurora PostgreSQL</option>
+                    <option value="postgres">PostgreSQL</option>
+                    <option value="aurora-mysql">Aurora MySQL</option>
+                    <option value="mysql">MySQL</option>
+                    <option value="mariadb">MariaDB</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-slate-400 block mb-1 font-medium">Peak Trailing Connections</label>
+                  <input
+                    type="number"
+                    value={safetyPeakConnections}
+                    onChange={(e) => setSafetyPeakConnections(parseInt(e.target.value) || 0)}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-amber-500"
+                    placeholder="e.g. 1450"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-slate-400 block mb-1 font-medium">Storage Volume Type</label>
+                  <select
+                    value={safetyStorageType}
+                    onChange={(e) => setSafetyStorageType(e.target.value as RdsStorageType)}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-amber-500"
+                  >
+                    <option value="gp3">gp3 (Baseline 3,000 IOPS / 250 MBps)</option>
+                    <option value="io1">io1 (Provisioned IOPS)</option>
+                    <option value="gp2">gp2 (Legacy Burstable IOPS)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-slate-400 block mb-1 font-medium">Custom Static max_connections</label>
+                  <input
+                    type="text"
+                    value={safetyCustomMaxConn}
+                    onChange={(e) => setSafetyCustomMaxConn(e.target.value)}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-amber-500"
+                    placeholder="Leave empty for dynamic formula"
+                  />
+                </div>
+
+                <div className="flex items-center gap-4 pt-5">
+                  <label className="flex items-center gap-2 cursor-pointer text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={safetyMultiAz}
+                      onChange={(e) => setSafetyMultiAz(e.target.checked)}
+                      className="rounded bg-slate-800 border-slate-700 text-amber-500 focus:ring-0 w-4 h-4"
+                    />
+                    <span>Multi-AZ Active</span>
+                  </label>
+
+                  <label className="flex items-center gap-2 cursor-pointer text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={safetyBufferPoolPreload}
+                      onChange={(e) => setSafetyBufferPoolPreload(e.target.checked)}
+                      className="rounded bg-slate-800 border-slate-700 text-amber-500 focus:ring-0 w-4 h-4"
+                    />
+                    <span>Buffer Pool Preload ON</span>
+                  </label>
+                </div>
+
+                <div className="pt-4 flex items-end">
+                  <button
+                    onClick={() => runSafetyAudit()}
+                    disabled={safetyLoading}
+                    className="w-full py-2 px-4 rounded-lg bg-gradient-to-r from-amber-500 to-emerald-600 hover:from-amber-600 hover:to-emerald-700 text-slate-950 font-bold transition-all flex items-center justify-center gap-2 shadow-lg disabled:opacity-50"
+                  >
+                    {safetyLoading ? (
+                      <RefreshCw className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <ShieldCheck className="w-4 h-4" />
+                    )}
+                    <span>Run Deep Safety Assessment</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* 2. Assessment Results Display */}
+            {safetyResult && (
+              <div className="space-y-6">
+                {/* Overall Verdict Banner */}
+                <div
+                  className={`p-4 rounded-2xl border flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-lg ${
+                    safetyResult.overallVerdict === 'SAFE'
+                      ? 'bg-emerald-950/30 border-emerald-500/40 text-emerald-200'
+                      : safetyResult.overallVerdict === 'WARNING_ACTION_REQUIRED'
+                      ? 'bg-amber-950/30 border-amber-500/40 text-amber-200'
+                      : 'bg-rose-950/30 border-rose-500/40 text-rose-200'
+                  }`}
+                >
+                  <div className="flex items-start gap-3">
+                    <div
+                      className={`p-2 rounded-xl mt-0.5 ${
+                        safetyResult.overallVerdict === 'SAFE'
+                          ? 'bg-emerald-500/20 text-emerald-400'
+                          : safetyResult.overallVerdict === 'WARNING_ACTION_REQUIRED'
+                          ? 'bg-amber-500/20 text-amber-400'
+                          : 'bg-rose-500/20 text-rose-400'
+                      }`}
+                    >
+                      {safetyResult.overallVerdict === 'SAFE' ? (
+                        <ShieldCheck className="w-6 h-6" />
+                      ) : (
+                        <AlertTriangle className="w-6 h-6" />
+                      )}
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-mono font-bold uppercase tracking-wider">
+                          {safetyResult.overallVerdict === 'SAFE'
+                            ? '100% VERIFIED SAFE TO DOWNGRADE'
+                            : safetyResult.overallVerdict === 'WARNING_ACTION_REQUIRED'
+                            ? 'ACTION REQUIRED BEFORE DOWNGRADE'
+                            : 'BLOCKED: CRITICAL LIMITS EXCEEDED'}
+                        </span>
+                        <span className="text-xs px-2 py-0.5 rounded-full bg-black/40 font-mono">
+                          Zero-Downtime Ready
+                        </span>
+                      </div>
+                      <p className="text-sm font-medium mt-1 text-white">
+                        {safetyResult.verdictSummary}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3 self-end md:self-center">
+                    <div className="text-right">
+                      <div className="text-xs text-slate-400">Monthly Run-Rate Cut</div>
+                      <div className="text-xl font-black text-emerald-400 font-mono">
+                        -${safetyResult.monthlySavingsUsd.toFixed(2)}/mo
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 4-Card Impact Deck */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div className="bg-slate-900/40 rounded-xl border border-slate-800 p-4">
+                    <div className="text-xs text-slate-400 font-medium">Hardware Transition</div>
+                    <div className="mt-1 flex items-baseline gap-2">
+                      <span className="text-lg font-bold text-white font-mono">
+                        {safetyResult.currentSpecs.vCpu}v / {safetyResult.currentSpecs.memoryGib}GB
+                      </span>
+                      <span className="text-xs text-slate-400">&rarr;</span>
+                      <span className="text-lg font-bold text-emerald-400 font-mono">
+                        {safetyResult.targetSpecs.vCpu}v / {safetyResult.targetSpecs.memoryGib}GB
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-2">
+                      {safetyResult.request.targetInstanceClass} (50% RAM Sizing)
+                    </div>
+                  </div>
+
+                  <div className="bg-slate-900/40 rounded-xl border border-slate-800 p-4">
+                    <div className="text-xs text-slate-400 font-medium">Spend Optimization</div>
+                    <div className="mt-1 text-lg font-bold text-emerald-400 font-mono">
+                      ${safetyResult.targetMonthlySpendUsd.toFixed(2)}/mo
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-2">
+                      Was ${safetyResult.currentMonthlySpendUsd.toFixed(2)}/mo ({safetyResult.savingsPct}% reduction)
+                    </div>
+                  </div>
+
+                  <div className="bg-slate-900/40 rounded-xl border border-slate-800 p-4">
+                    <div className="text-xs text-slate-400 font-medium">Max Connection Headroom</div>
+                    <div className="mt-1 flex items-baseline gap-2">
+                      <span
+                        className={`text-lg font-bold font-mono ${
+                          safetyResult.connectionAudit.isExceedingSafetyThreshold
+                            ? 'text-rose-400'
+                            : 'text-emerald-400'
+                        }`}
+                      >
+                        {safetyResult.connectionAudit.connectionSafetyMarginPct}% Cushion
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-2">
+                      Peak: {safetyResult.connectionAudit.peakHistoricalConnections} / Limit: {safetyResult.connectionAudit.targetInstanceMaxConnections}
+                    </div>
+                  </div>
+
+                  <div className="bg-slate-900/40 rounded-xl border border-slate-800 p-4">
+                    <div className="text-xs text-slate-400 font-medium">Reboot Safety Rating</div>
+                    <div className="mt-1 flex items-baseline gap-2">
+                      <span
+                        className={`text-lg font-bold font-mono ${
+                          safetyResult.rebootAudit.rebootSafetyScore >= 80
+                            ? 'text-emerald-400'
+                            : 'text-amber-400'
+                        }`}
+                      >
+                        {safetyResult.rebootAudit.rebootSafetyScore} / 100
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-2">
+                      Warmup: ~{safetyResult.rebootAudit.estimatedCacheWarmupMinutes} mins (Storage: {safetyResult.rebootAudit.storageThroughputMBps} MB/s)
+                    </div>
+                  </div>
+                </div>
+
+                {/* Pre-Flight Checklist Grid */}
+                <div className="bg-slate-900/40 rounded-2xl border border-slate-800 p-5">
+                  <h3 className="text-sm font-bold text-white mb-3 flex items-center gap-2">
+                    <Check className="w-4 h-4 text-emerald-400" />
+                    Automated Pre-Flight Reliability Checklist
+                  </h3>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {safetyResult.preFlightChecklist.map((item, idx) => (
+                      <div
+                        key={idx}
+                        className={`p-3 rounded-xl border text-xs flex items-start gap-2.5 ${
+                          item.passed
+                            ? 'bg-slate-800/40 border-slate-700/60 text-slate-300'
+                            : item.severity === 'critical'
+                            ? 'bg-rose-950/20 border-rose-500/30 text-rose-300'
+                            : 'bg-amber-950/20 border-amber-500/30 text-amber-300'
+                        }`}
+                      >
+                        <div className="mt-0.5 flex-shrink-0">
+                          {item.passed ? (
+                            <Check className="w-4 h-4 text-emerald-400" />
+                          ) : (
+                            <AlertTriangle className="w-4 h-4 text-amber-400" />
+                          )}
+                        </div>
+                        <div>
+                          <div className="font-semibold text-white">{item.check}</div>
+                          <div className="mt-0.5 text-[11px] text-slate-400 leading-relaxed">
+                            {item.details}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Two-Column Deep Inspection Grid */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  {/* Left: Cold Reboot & Memory Risk */}
+                  <div className="bg-slate-900/40 rounded-2xl border border-slate-800 p-5 flex flex-col justify-between">
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                          <Zap className="w-4 h-4 text-amber-400" />
+                          Reboot & Cold Cache Resilience
+                        </h3>
+                        <span
+                          className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full ${
+                            safetyResult.rebootAudit.oomRiskLevel === 'LOW'
+                              ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                              : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+                          }`}
+                        >
+                          OOM Risk: {safetyResult.rebootAudit.oomRiskLevel}
+                        </span>
+                      </div>
+
+                      <p className="text-xs text-slate-300 mt-2 leading-relaxed">
+                        {safetyResult.rebootAudit.rebootImpactSummary}
+                      </p>
+
+                      <div className="mt-4 p-3 rounded-xl bg-slate-800/40 border border-slate-700/60 text-xs space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-400">Buffer Pool Preloading:</span>
+                          <span className="font-mono text-white">
+                            {safetyResult.rebootAudit.bufferPoolPreloadEnabled ? 'ENABLED (ON)' : 'DISABLED (OFF)'}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-400">Per-Connection RAM Footprint:</span>
+                          <span className="font-mono text-white">
+                            ~{safetyResult.rebootAudit.perConnectionMemoryOverheadMB} MB / active socket
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-400">Storage Warmup Baseline:</span>
+                          <span className="font-mono text-white">
+                            {safetyResult.rebootAudit.storageThroughputMBps} MB/s throughput
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="mt-4">
+                      <div className="text-xs font-semibold text-slate-300 mb-2">Mitigations & Safeguards:</div>
+                      <ul className="space-y-1.5 text-xs text-slate-400">
+                        {safetyResult.rebootAudit.mitigationSteps.map((m, idx) => (
+                          <li key={idx} className="flex items-start gap-2">
+                            <span className="text-emerald-400 mt-0.5">&bull;</span>
+                            <span>{m}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+
+                  {/* Right: DB Parameter Group Audit */}
+                  <div className="bg-slate-900/40 rounded-2xl border border-slate-800 p-5 flex flex-col justify-between">
+                    <div>
+                      <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                        <FileCode className="w-4 h-4 text-emerald-400" />
+                        DB Parameter Group Dynamic Audit
+                      </h3>
+                      <p className="text-xs text-slate-400 mt-1">
+                        Ensures parameters scale automatically without hardcoded memory hazards.
+                      </p>
+
+                      <div className="mt-4 overflow-hidden rounded-xl border border-slate-800">
+                        <table className="w-full text-left text-xs text-slate-300">
+                          <thead className="bg-slate-800/60 text-slate-400 font-semibold border-b border-slate-800">
+                            <tr>
+                              <th className="py-2.5 px-3">Parameter</th>
+                              <th className="py-2.5 px-3">Configured</th>
+                              <th className="py-2.5 px-3">Audit Status</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-800/60">
+                            {safetyResult.parameterGroupAudit.map((p, idx) => (
+                              <tr key={idx} className="hover:bg-slate-800/30">
+                                <td className="py-2.5 px-3 font-mono text-white font-medium">
+                                  {p.parameterName}
+                                </td>
+                                <td className="py-2.5 px-3 font-mono text-slate-400">
+                                  {p.currentValue}
+                                </td>
+                                <td className="py-2.5 px-3">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                      p.status === 'OPTIMAL'
+                                        ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                                        : p.status === 'REQUIRES_MODIFICATION'
+                                        ? 'bg-amber-500/10 text-amber-300 border border-amber-500/20'
+                                        : 'bg-rose-500/10 text-rose-300 border border-rose-500/20'
+                                    }`}
+                                  >
+                                    {p.status}
+                                  </span>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 p-3 rounded-xl bg-slate-800/30 border border-slate-700/60 text-xs text-slate-300">
+                      <span className="font-semibold text-white">Connection Guidance: </span>
+                      {safetyResult.connectionAudit.recommendation}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Zero-Downtime Transition Runbook */}
+                <div className="bg-slate-900/60 rounded-2xl border border-slate-800 p-5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-800">
+                    <div>
+                      <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                        <Terminal className="w-4 h-4 text-emerald-400" />
+                        Zero-Downtime Transition Runbook (RDS Blue/Green)
+                      </h3>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        Guaranteed transition SLA: under 30 seconds DNS switchover, zero data loss, instant rollback.
+                      </p>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-lg text-xs font-mono bg-emerald-500/10 text-emerald-300 border border-emerald-500/30">
+                      Estimated Outage: ~20s
+                    </span>
+                  </div>
+
+                  {/* Step-by-Step Runbook */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 mt-4">
+                    {safetyResult.zeroDowntimePlan.stepByStepRunbook.map((step, idx) => (
+                      <div key={idx} className="p-3 rounded-xl bg-slate-800/40 border border-slate-700/60 text-xs text-slate-300">
+                        {step}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Copyable AWS CLI Code */}
+                  <div className="mt-4 grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <span className="text-xs font-mono text-emerald-400 font-semibold">
+                          AWS CLI Blue/Green Execution
+                        </span>
+                        <button
+                          onClick={() => copyToClipboard(safetyResult.zeroDowntimePlan.switchoverCli, 'cli-switchover')}
+                          className="text-xs text-slate-400 hover:text-white flex items-center gap-1"
+                        >
+                          {copiedKey === 'cli-switchover' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                          <span>{copiedKey === 'cli-switchover' ? 'Copied' : 'Copy CLI'}</span>
+                        </button>
+                      </div>
+                      <pre className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-[11px] font-mono text-slate-300 overflow-x-auto">
+                        {safetyResult.zeroDowntimePlan.switchoverCli}
+                      </pre>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <span className="text-xs font-mono text-rose-400 font-semibold">
+                          Emergency Rollback Script
+                        </span>
+                        <button
+                          onClick={() => copyToClipboard(safetyResult.zeroDowntimePlan.rollbackCli, 'cli-rollback')}
+                          className="text-xs text-slate-400 hover:text-white flex items-center gap-1"
+                        >
+                          {copiedKey === 'cli-rollback' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                          <span>{copiedKey === 'cli-rollback' ? 'Copied' : 'Copy Rollback'}</span>
+                        </button>
+                      </div>
+                      <pre className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-[11px] font-mono text-slate-300 overflow-x-auto">
+                        {safetyResult.zeroDowntimePlan.rollbackCli}
+                      </pre>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

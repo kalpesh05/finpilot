@@ -104,3 +104,99 @@ export interface DatabaseTunerSummary {
   rdsInstances: RdsInstanceInsight[];
   dynamoTables: DynamoDbTableInsight[];
 }
+
+export type SafetyRating = 'SAFE' | 'WARNING_ACTION_REQUIRED' | 'CRITICAL_RISK';
+
+export interface ParameterGroupAuditItem {
+  parameterName: string;
+  currentValue: string | number;
+  isDynamicFormula: boolean;
+  status: 'OPTIMAL' | 'REQUIRES_MODIFICATION' | 'POTENTIAL_HAZARD';
+  recommendation: string;
+  recommendedValue?: string | number;
+}
+
+export interface RebootRiskAnalysis {
+  rebootSafetyScore: number; // 0 - 100
+  bufferPoolPreloadEnabled: boolean;
+  bufferPoolEngineSetting: string;
+  estimatedCacheWarmupMinutes: number;
+  storageIopsSufficient: boolean;
+  storageThroughputMBps: number;
+  oomRiskLevel: 'LOW' | 'MEDIUM' | 'HIGH';
+  perConnectionMemoryOverheadMB: number;
+  rebootImpactSummary: string;
+  mitigationSteps: string[];
+}
+
+export interface ConnectionCeilingAnalysis {
+  currentInstanceMaxConnections: number;
+  targetInstanceMaxConnections: number;
+  peakHistoricalConnections: number;
+  averageConnections: number;
+  connectionSafetyMarginPct: number;
+  isExceedingSafetyThreshold: boolean;
+  requiresRdsProxy: boolean;
+  recommendation: string;
+}
+
+export interface ZeroDowntimePlan {
+  strategy: 'BLUE_GREEN' | 'MULTI_AZ_ROLLING' | 'REPLICA_PROMOTION';
+  estimatedDowntimeSeconds: number;
+  riskLevel: 'LOW' | 'MEDIUM';
+  stepByStepRunbook: string[];
+  switchoverCli: string;
+  rollbackCli: string;
+  terraformSnippet: string;
+}
+
+export interface RdsSafetyEvaluationRequest {
+  dbInstanceIdentifier?: string;
+  currentInstanceClass: string;
+  targetInstanceClass: string;
+  engine: RdsEngineType;
+  engineVersion?: string;
+  multiAz: boolean;
+  storageType: RdsStorageType;
+  allocatedStorageGb: number;
+  provisionedIops?: number;
+  storageThroughputMBps?: number;
+  peakDatabaseConnections: number;
+  averageDatabaseConnections?: number;
+  averageCpuPct?: number;
+  peakCpuPct?: number;
+  freeableMemoryGb?: number;
+  swapUsageMb?: number;
+  parameterGroupName?: string;
+  hasCustomParameterGroup?: boolean;
+  customMaxConnections?: number;
+  bufferPoolPreloadConfigured?: boolean;
+}
+
+export interface RdsSafetyEvaluationResult {
+  request: RdsSafetyEvaluationRequest;
+  overallVerdict: SafetyRating;
+  verdictSummary: string;
+  currentMonthlySpendUsd: number;
+  targetMonthlySpendUsd: number;
+  monthlySavingsUsd: number;
+  savingsPct: number;
+  currentSpecs: {
+    vCpu: number;
+    memoryGib: number;
+  };
+  targetSpecs: {
+    vCpu: number;
+    memoryGib: number;
+  };
+  connectionAudit: ConnectionCeilingAnalysis;
+  rebootAudit: RebootRiskAnalysis;
+  parameterGroupAudit: ParameterGroupAuditItem[];
+  preFlightChecklist: {
+    check: string;
+    passed: boolean;
+    severity: 'critical' | 'warning' | 'info';
+    details: string;
+  }[];
+  zeroDowntimePlan: ZeroDowntimePlan;
+}

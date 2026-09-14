@@ -34,6 +34,7 @@ import { runQuotasEngineTests } from './quotas-engine.test';
 import { runEdgeOptimizerTests } from './edge-optimizer.test';
 import { runStorageLensTests } from './storage-lens.test';
 import { runDatabaseTunerTests } from './database-tuner.test';
+import { runRdsSafetyTests } from './rds-safety.test';
 import { runWorkspacePackagingTests } from './workspace-packaging.test';
 import { runDataSourceRegistryTests } from './data-source-registry.test';
 import { runPhase1EaseOfUseTests } from './phase1-ease-of-use.test';
@@ -81,6 +82,7 @@ async function main() {
     await runEdgeOptimizerTests();
     await runStorageLensTests();
     await runDatabaseTunerTests();
+    await runRdsSafetyTests();
     await runWorkspacePackagingTests();
     await runDataSourceRegistryTests();
     await runPhase1EaseOfUseTests();
