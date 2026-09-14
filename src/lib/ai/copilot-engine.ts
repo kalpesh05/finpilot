@@ -81,41 +81,51 @@ Respond with senior-level architectural clarity:
         parts: [{ text: prompt }],
       });
 
-      const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${geminiKey}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemInstruction }] },
-            contents,
-            generationConfig: {
-              temperature: 0.3,
-              maxOutputTokens: 1200,
-            },
-          }),
-        }
-      );
+      // Models supported by Gemini v1beta API
+      const modelsToTry = ['gemini-3.5-flash-lite', 'gemini-3.6-flash'];
+      for (const model of modelsToTry) {
+        try {
+          const response = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                systemInstruction: { parts: [{ text: systemInstruction }] },
+                contents,
+                generationConfig: {
+                  temperature: 0.3,
+                  maxOutputTokens: 1200,
+                },
+              }),
+            }
+          );
 
-      if (response.ok) {
-        const json = await response.json();
-        const textReply = json?.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (textReply) {
-          return {
-            reply: textReply,
-            suggestions: [
-              'How to rightsize database compute?',
-              'What about RDS Multi-AZ vs Aurora Serverless v2?',
-              'Show me 1-click zero-downtime quick wins',
-              'Explain Data Transfer cost reduction',
-            ],
-            referencedLinks: [
-              { label: 'RDS & DynamoDB Tuner', href: '/database-tuner' },
-              { label: 'Data Transfer Cost Radar', href: '/data-transfer' },
-              { label: '1-Click Autopilot Hub', href: '/devops' },
-            ],
-            provider: 'external-llm',
-          };
+          if (response.ok) {
+            const json = await response.json();
+            const textReply = json?.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (textReply) {
+              return {
+                reply: textReply,
+                suggestions: [
+                  'How to rightsize database compute?',
+                  'What about RDS Multi-AZ vs Aurora Serverless v2?',
+                  'Show me 1-click zero-downtime quick wins',
+                  'Explain Data Transfer cost reduction',
+                ],
+                referencedLinks: [
+                  { label: 'RDS & DynamoDB Tuner', href: '/database-tuner' },
+                  { label: 'Data Transfer Cost Radar', href: '/data-transfer' },
+                  { label: '1-Click Autopilot Hub', href: '/devops' },
+                ],
+                provider: 'external-llm',
+              };
+            }
+          }
+        } catch (mErr) {
+          if (process.env.NODE_ENV !== 'test') {
+            console.warn(`Gemini model ${model} attempt failed:`, mErr);
+          }
         }
       }
     }

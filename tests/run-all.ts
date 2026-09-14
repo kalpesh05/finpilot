@@ -1,3 +1,5 @@
+process.env.NODE_ENV = 'test';
+
 import { runAnomalyTests } from './anomaly-hunter.test';
 import { runAuthTests } from './auth-crypto.test';
 import { runSavingsPlansTests } from './savings-plans.test';
