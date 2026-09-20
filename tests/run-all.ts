@@ -40,6 +40,10 @@ import { runDataSourceRegistryTests } from './data-source-registry.test';
 import { runPhase1EaseOfUseTests } from './phase1-ease-of-use.test';
 import { runPhase2SafetyTierTests } from './phase2-safety-tier.test';
 import { runPhase3DeterministicCopilotTests } from './phase3-deterministic-copilot.test';
+import { runEc2ModernizerTests } from './ec2-modernizer.test';
+import { runElastiCacheTunerTests } from './elasticache-tuner.test';
+import { runEcsAutopilotTests } from './ecs-autopilot.test';
+import { runOpenSearchTunerTests } from './opensearch-tuner.test';
 
 async function main() {
   const startTime = Date.now();
@@ -88,6 +92,10 @@ async function main() {
     await runPhase1EaseOfUseTests();
     await runPhase2SafetyTierTests();
     await runPhase3DeterministicCopilotTests();
+    await runEc2ModernizerTests();
+    await runElastiCacheTunerTests();
+    await runEcsAutopilotTests();
+    await runOpenSearchTunerTests();
 
     const elapsed = Date.now() - startTime;
     console.log('\n=============================================================');

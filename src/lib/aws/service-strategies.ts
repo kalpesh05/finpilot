@@ -160,12 +160,21 @@ export const SERVICE_STRATEGIES: Record<string, ServiceStrategyDefinition> = {
     strategies: [
       {
         tier: 'immediate',
-        title: 'Modernize x86 Instances to AWS Graviton (t4g / c6g / m6g)',
-        description: 'Migrate legacy Intel/AMD instances (t2/t3, c5, m5) to ARM64 Graviton-based equivalents (t4g, c6g, m6g). Graviton instances are priced ~20% lower while delivering up to 40% higher price-performance.',
+        title: 'In-Place Switch to AMD EPYC (t3a / c5a / m5a)',
+        description: 'Migrate Intel instances (t3, c5, m5) to AMD-based equivalents (t3a, c5a, m5a). Because both share the x86_64 architecture, AWS allows modify-instance-attribute in-place, preserving your EBS root volume, IP address, and binaries with an instant ~10% cost reduction.',
+        savingsPotential: '10% instant price reduction with zero code changes',
+        risk: 'Zero Downtime',
+        cliCommand: `aws ec2 stop-instances --instance-ids <INSTANCE_ID>\naws ec2 wait instance-stopped --instance-ids <INSTANCE_ID>\naws ec2 modify-instance-attribute --instance-id <INSTANCE_ID> --instance-type "{\\"Value\\": \\"t3a.large\\"}"\naws ec2 start-instances --instance-ids <INSTANCE_ID>`,
+        terraformCode: `resource "aws_instance" "app" {\n  # Modernized to AMD (10% lower cost, identical x86_64 binaries)\n  instance_type = "t3a.large"\n}`,
+      },
+      {
+        tier: 'architecture',
+        title: 'Modernize x86 Instances to AWS Graviton (t4g / c7g / m7g)',
+        description: 'AWS Graviton (ARM64) delivers up to 20% lower cost and 40% better price-performance. Because x86 and ARM64 use different instruction sets, cross-architecture migration requires spinning up a new ARM64 instance, replicating workload dependencies via SSM, and performing zero-downtime cutover via Route 53 or ALB target groups.',
         savingsPotential: '20% direct price reduction + 40% performance gain',
         risk: 'Low Risk',
-        cliCommand: `aws ec2 stop-instances --instance-ids <INSTANCE_ID>\naws ec2 modify-instance-attribute --instance-id <INSTANCE_ID> --instance-type "{\\"Value\\": \\"c6g.xlarge\\"}"\naws ec2 start-instances --instance-ids <INSTANCE_ID>`,
-        terraformCode: `resource "aws_instance" "app" {\n  # Upgraded to Graviton3\n  instance_type = "c6g.xlarge"\n}`,
+        cliCommand: `# 1. Spin up new ARM64 Graviton instance with Ubuntu 22.04 ARM64 AMI\naws ec2 run-instances --image-id <ARM64_AMI_ID> --instance-type t4g.large --subnet-id <SUBNET_ID> --security-group-ids <SG_ID>\n# 2. Replicate packages & services via SSM\n# 3. Cutover ALB target group or Route 53 DNS record`,
+        terraformCode: `resource "aws_instance" "graviton_app" {\n  # Migrated to ARM64 Graviton3\n  ami           = data.aws_ami.ubuntu_arm64.id\n  instance_type = "t4g.large"\n}`,
       },
       {
         tier: 'architecture',
@@ -367,6 +376,125 @@ export const SERVICE_STRATEGIES: Record<string, ServiceStrategyDefinition> = {
       },
     ],
   },
+
+  elasticache: {
+    serviceKey: 'elasticache',
+    serviceName: 'Amazon ElastiCache (Redis & Memcached)',
+    category: 'Database & In-Memory',
+    iconName: 'Server',
+    description: 'In-memory data store and cache service providing sub-millisecond response times.',
+    commonCostDrivers: [
+      { usageType: 'NodeUsage (Redis/Memcached)', description: 'Hourly rates for cache node types (r5, m5, r7g).', impact: 'high' },
+      { usageType: 'Multi-AZ Replication', description: 'Redundant replica nodes in secondary Availability Zones.', impact: 'medium' },
+      { usageType: 'Data Tiering Memory', description: 'High memory cache nodes storing cold keys without NVMe tiering.', impact: 'medium' },
+    ],
+    strategies: [
+      {
+        tier: 'immediate',
+        title: 'Upgrade Cache Nodes to AWS Graviton3 (cache.r7g / cache.m7g)',
+        description: 'Migrate legacy Intel/AMD nodes to ARM64 Graviton3. Delivers a direct 20% price cut and up to 30% higher throughput with managed online modification.',
+        savingsPotential: '20% direct price reduction + 30% throughput',
+        risk: 'Zero Downtime',
+        cliCommand: `aws elasticache modify-replication-group --replication-group-id <CLUSTER_ID> --cache-node-type cache.r7g.large --apply-immediately`,
+        terraformCode: `resource "aws_elasticache_replication_group" "cache" {\n  node_type = "cache.r7g.large" # Graviton3\n}`,
+      },
+      {
+        tier: 'architecture',
+        title: 'Enable ElastiCache Data Tiering on Large Redis Datasets (r7gd NVMe)',
+        description: 'For clusters with >50GB RAM, Data Tiering automatically keeps hot keys in memory while storing colder keys on NVMe SSDs, slashing memory costs by up to 60%.',
+        savingsPotential: '45% to 60% reduction in cluster memory spend',
+        risk: 'Requires Planning',
+        cliCommand: `aws elasticache modify-replication-group --replication-group-id <CLUSTER_ID> --cache-node-type cache.r7gd.xlarge --data-tiering-enabled --apply-immediately`,
+        terraformCode: `resource "aws_elasticache_replication_group" "cache" {\n  node_type            = "cache.r7gd.xlarge"\n  data_tiering_enabled = true\n}`,
+      },
+      {
+        tier: 'governance',
+        title: 'De-provision Multi-AZ Standbys on Non-Production Clusters',
+        description: 'Development and staging Redis clusters do not require high availability failover replicas. Removing redundant replica nodes cuts non-prod cache bills in half.',
+        savingsPotential: '50% cut on non-prod cache nodes',
+        risk: 'Zero Downtime',
+      },
+    ],
+  },
+
+  ecs: {
+    serviceKey: 'ecs',
+    serviceName: 'Amazon Elastic Container Service (ECS & Fargate)',
+    category: 'Compute & Containers',
+    iconName: 'Boxes',
+    description: 'Fully managed container orchestration service running Docker containers on AWS Fargate or EC2.',
+    commonCostDrivers: [
+      { usageType: 'Fargate:vCPU-Hours', description: 'Compute allocated per container task.', impact: 'high' },
+      { usageType: 'Fargate:GB-Hours', description: 'Memory allocated per container task.', impact: 'high' },
+      { usageType: 'DataTransfer-Regional-Bytes', description: 'Inter-AZ traffic between tasks and databases.', impact: 'medium' },
+    ],
+    strategies: [
+      {
+        tier: 'immediate',
+        title: 'Adopt Fargate Spot for Stateless & Scalable Tasks',
+        description: 'Configure a mixed capacity provider strategy (base = 2 on On-Demand, weight = 4 on Fargate Spot) to capture up to 70% discounts on container burst capacity.',
+        savingsPotential: '50% - 70% on burst task capacity',
+        risk: 'Low Risk',
+        cliCommand: `aws ecs update-service --cluster <CLUSTER> --service <SERVICE> --capacity-provider-strategy "capacityProvider=FARGATE,weight=1,base=2" "capacityProvider=FARGATE_SPOT,weight=4"`,
+        terraformCode: `resource "aws_ecs_service" "app" {\n  capacity_provider_strategy {\n    capacity_provider = "FARGATE"\n    weight            = 1\n    base              = 2\n  }\n  capacity_provider_strategy {\n    capacity_provider = "FARGATE_SPOT"\n    weight            = 4\n  }\n}`,
+      },
+      {
+        tier: 'architecture',
+        title: 'Modernize Container Task Definitions to ARM64 Graviton',
+        description: 'Setting runtime_platform cpu_architecture to ARM64 delivers a direct 20% discount on Fargate vCPU and memory rates.',
+        savingsPotential: '20% direct reduction on compute & memory',
+        risk: 'Zero Downtime',
+        terraformCode: `resource "aws_ecs_task_definition" "app" {\n  runtime_platform {\n    operating_system_family = "LINUX"\n    cpu_architecture        = "ARM64"\n  }\n}`,
+      },
+      {
+        tier: 'governance',
+        title: 'Rightsize Over-Allocated Task vCPU and Memory Limits',
+        description: 'Audit CloudWatch task telemetry to eliminate over-provisioned tasks requesting 4 vCPU / 8GB RAM when actual peak consumption is under 500MB.',
+        savingsPotential: '40% - 75% on rightsized services',
+        risk: 'Low Risk',
+      },
+    ],
+  },
+
+  opensearch: {
+    serviceKey: 'opensearch',
+    serviceName: 'Amazon OpenSearch Service',
+    category: 'Analytics & Search',
+    iconName: 'Search',
+    description: 'Managed search, observability, and log analytics engine powered by OpenSearch and Elasticsearch.',
+    commonCostDrivers: [
+      { usageType: 'DataNodes (r5/r7g)', description: 'Hourly compute for indexing and real-time search queries.', impact: 'high' },
+      { usageType: 'EBS Storage (gp3/io1)', description: 'Hot block storage attached to data nodes ($0.122/GB-mo).', impact: 'high' },
+      { usageType: 'Dedicated Master Nodes', description: '3x master nodes managing cluster state and shard coordination.', impact: 'medium' },
+    ],
+    strategies: [
+      {
+        tier: 'immediate',
+        title: 'Enable UltraWarm Storage Tiering with ISM Policies',
+        description: 'Migrating historical indices (>7 days) from hot SSDs to S3-backed UltraWarm nodes cuts storage costs by up to 80% with zero downtime.',
+        savingsPotential: '50% - 80% cut on historical log storage',
+        risk: 'Zero Downtime',
+        cliCommand: `aws opensearch update-domain-config --domain-name <DOMAIN> --warm-enabled --warm-type ultrawarm1.medium.search --warm-count 2`,
+        terraformCode: `resource "aws_opensearch_domain" "search" {\n  cluster_config {\n    warm_enabled = true\n    warm_type    = "ultrawarm1.medium.search"\n    warm_count   = 2\n  }\n}`,
+      },
+      {
+        tier: 'architecture',
+        title: 'Upgrade Data and Master Nodes to Graviton3 (r7g.search)',
+        description: 'Modernizing Intel nodes to ARM64 Graviton3 provides an automatic 20% price cut and up to 25% higher indexing throughput.',
+        savingsPotential: '20% direct price reduction',
+        risk: 'Zero Downtime',
+        cliCommand: `aws opensearch update-domain-config --domain-name <DOMAIN> --cluster-config "InstanceType=r7g.large.search"`,
+        terraformCode: `resource "aws_opensearch_domain" "search" {\n  cluster_config {\n    instance_type = "r7g.large.search"\n  }\n}`,
+      },
+      {
+        tier: 'governance',
+        title: 'Enable Cold Storage for Long-Term Audit Logs',
+        description: 'Cold storage detaches compute from older logs while keeping them searchable on demand, saving up to 93% compared to hot storage.',
+        savingsPotential: '90%+ reduction for compliance archives',
+        risk: 'Zero Downtime',
+      },
+    ],
+  },
 };
 
 /**
@@ -384,5 +512,9 @@ export function getServiceStrategyKey(rawServiceName: string): string {
   if (lower.includes('cloudwatch')) return 'cloudwatch';
   if (lower.includes('dynamodb')) return 'dynamodb';
   if (lower.includes('elastic block store') || lower.includes('ebs')) return 'ebs';
+  if (lower.includes('elasticache') || lower.includes('redis') || lower.includes('memcached')) return 'elasticache';
+  if (lower.includes('elastic container') || lower.includes('ecs') || lower.includes('fargate')) return 'ecs';
+  if (lower.includes('opensearch') || lower.includes('elasticsearch')) return 'opensearch';
   return 'other';
 }
+

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import {
   ArrowLeftRight,
   ShieldCheck,
@@ -26,6 +27,10 @@ import {
   Sparkles,
   ArrowRight,
   CheckSquare,
+  Cpu,
+  RefreshCw,
+  Terminal,
+  RotateCcw,
 } from 'lucide-react';
 import {
   InstanceMapping,
@@ -50,9 +55,80 @@ export default function MigrationTcoPage() {
   const [commitmentPeriod, setCommitmentPeriod] = useState<WorkloadCommitment>('1_year');
 
   // UI tabs & states
-  const [activeTab, setActiveTab] = useState<'comparison' | 'instances' | 'storage' | 'economics' | 'terraform'>('comparison');
+  const [activeTab, setActiveTab] = useState<'comparison' | 'instances' | 'storage' | 'economics' | 'terraform' | 'ec2_to_ec2'>('comparison');
   const [selectedTerraformCloud, setSelectedTerraformCloud] = useState<'gcp' | 'azure'>('gcp');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // EC2-to-EC2 live migration state
+  const [ec2Fleet, setEc2Fleet] = useState<any[]>([]);
+  const [selectedSourceEc2Id, setSelectedSourceEc2Id] = useState<string>('');
+  const [selectedEc2Strategy, setSelectedEc2Strategy] = useState<'cross_arch_graviton' | 'in_place_amd'>('cross_arch_graviton');
+  const [ec2Blueprint, setEc2Blueprint] = useState<any | null>(null);
+  const [isMigratingEc2, setIsMigratingEc2] = useState<boolean>(false);
+  const [ec2MigrationResult, setEc2MigrationResult] = useState<any | null>(null);
+  const [loadingEc2Fleet, setLoadingEc2Fleet] = useState<boolean>(false);
+
+  async function loadEc2Fleet() {
+    setLoadingEc2Fleet(true);
+    try {
+      const res = await fetch('/api/ec2-modernizer');
+      const json = await res.json();
+      if (json.success && json.fleet) {
+        setEc2Fleet(json.fleet);
+        if (json.fleet.length > 0) {
+          const first = json.fleet[0];
+          setSelectedSourceEc2Id(first.instanceId);
+          loadEc2Blueprint(first.instanceId, first.modernization.recommended);
+        }
+      }
+    } catch (err) {
+      console.error('Failed to load EC2 fleet:', err);
+    } finally {
+      setLoadingEc2Fleet(false);
+    }
+  }
+
+  async function loadEc2Blueprint(instanceId: string, strategy: 'cross_arch_graviton' | 'in_place_amd') {
+    try {
+      const res = await fetch('/api/ec2-modernizer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ instanceId, strategy }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        setEc2Blueprint(json.blueprint);
+        setSelectedEc2Strategy(strategy);
+      }
+    } catch (err) {
+      console.error('Failed to generate blueprint:', err);
+    }
+  }
+
+  async function executeLiveEc2Migration() {
+    if (!selectedSourceEc2Id) return;
+    setIsMigratingEc2(true);
+    setEc2MigrationResult(null);
+    try {
+      const res = await fetch('/api/ec2-modernizer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          instanceId: selectedSourceEc2Id,
+          strategy: selectedEc2Strategy,
+          action: 'execute_migration',
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        setEc2MigrationResult(json.execution);
+      }
+    } catch (err) {
+      console.error('Failed to execute migration:', err);
+    } finally {
+      setIsMigratingEc2(false);
+    }
+  }
 
   useEffect(() => {
     loadDefaultTco();
@@ -142,6 +218,20 @@ export default function MigrationTcoPage() {
               </p>
             </div>
           </div>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => {
+              setActiveTab('ec2_to_ec2');
+              if (!ec2Fleet.length) loadEc2Fleet();
+            }}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-emerald-600 hover:from-blue-500 hover:to-emerald-500 text-white text-xs font-semibold shadow-lg shadow-blue-950/40 transition-all cursor-pointer"
+          >
+            <Cpu className="w-4 h-4" />
+            <span>Move EC2 &rarr; Graviton Autopilot</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
         </div>
       </div>
 
@@ -462,6 +552,24 @@ export default function MigrationTcoPage() {
           <Code className="w-4 h-4" />
           Cross-Cloud Terraform IaC
         </button>
+
+        <button
+          onClick={() => {
+            setActiveTab('ec2_to_ec2');
+            if (!ec2Fleet.length) loadEc2Fleet();
+          }}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all ${
+            activeTab === 'ec2_to_ec2'
+              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
+              : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
+          }`}
+        >
+          <Cpu className="w-4 h-4 text-emerald-400" />
+          Move EC2 to EC2 (Graviton/AMD)
+          <span className="px-1.5 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-300 font-mono">
+            Autopilot
+          </span>
+        </button>
       </div>
 
       {/* TAB 1: TCO PARITY ANALYSIS */}
@@ -753,6 +861,214 @@ export default function MigrationTcoPage() {
                 ? data?.terraform.gcpHcl
                 : data?.terraform.azureHcl}
             </pre>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 6: EC2 TO EC2 MIGRATION AUTOPILOT */}
+      {activeTab === 'ec2_to_ec2' && (
+        <div className="space-y-6">
+          <div className="p-6 rounded-2xl bg-gradient-to-r from-slate-900 via-slate-900 to-blue-950/40 border border-slate-800 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-semibold mb-2">
+                  <Cpu className="w-3.5 h-3.5" />
+                  <span>Autonomous Workload Replication</span>
+                </div>
+                <h3 className="text-lg font-bold text-white">
+                  Move Workloads Between EC2 Instances (In-Place AMD or Graviton ARM64)
+                </h3>
+                <p className="text-xs text-slate-400 max-w-2xl mt-1 leading-relaxed">
+                  Automatically extract installed packages, active systemd services, and configurations from any running EC2 host via AWS Systems Manager (SSM). Replicate the workload to an AMD or Graviton target with automated zero-downtime Route 53 or ALB traffic cutover.
+                </p>
+              </div>
+
+              <Link
+                href="/ec2-autopilot"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold border border-slate-700 transition-all flex-shrink-0"
+              >
+                <span>Full EC2 Modernizer Studio</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+
+            {loadingEc2Fleet ? (
+              <div className="py-12 flex flex-col items-center justify-center space-y-3 text-slate-400 text-xs">
+                <RefreshCw className="w-6 h-6 text-blue-400 animate-spin" />
+                <span>Scanning running EC2 instances & ingress bindings...</span>
+              </div>
+            ) : ec2Fleet.length === 0 ? (
+              <div className="py-8 text-center text-slate-400 text-xs">
+                <button
+                  onClick={loadEc2Fleet}
+                  className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-500"
+                >
+                  Load EC2 Fleet Inventory
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-6 pt-2">
+                {/* Selector Row */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {/* Source Instance */}
+                  <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-2">
+                    <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider block">
+                      1. Select Source Running EC2 Instance
+                    </span>
+                    <select
+                      value={selectedSourceEc2Id}
+                      onChange={(e) => {
+                        setSelectedSourceEc2Id(e.target.value);
+                        const inst = ec2Fleet.find((i) => i.instanceId === e.target.value);
+                        if (inst) loadEc2Blueprint(inst.instanceId, selectedEc2Strategy);
+                      }}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs text-white font-mono focus:border-blue-500 outline-none"
+                    >
+                      {ec2Fleet.map((inst) => (
+                        <option key={inst.instanceId} value={inst.instanceId}>
+                          {inst.name} ({inst.instanceId}) &bull; {inst.instanceType} &bull; ${inst.monthlyCostUsd}/mo
+                        </option>
+                      ))}
+                    </select>
+
+                    {(() => {
+                      const current = ec2Fleet.find((i) => i.instanceId === selectedSourceEc2Id);
+                      if (!current) return null;
+                      return (
+                        <div className="pt-2 text-[11px] text-slate-400 space-y-1">
+                          <div>
+                            <span className="text-slate-500">Ingress:</span>{' '}
+                            <span className="text-cyan-300 font-medium">{current.ingress.summary}</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-500">Workload:</span>{' '}
+                            <span className="text-slate-300">
+                              {current.workload.osFamily} {current.workload.osVersion} &bull; {current.workload.primaryRuntime} runtime &bull; {current.workload.packagesCount} packages
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </div>
+
+                  {/* Target Strategy */}
+                  <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-2">
+                    <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider block">
+                      2. Select Target Architecture & Destination
+                    </span>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        onClick={() => {
+                          setSelectedEc2Strategy('cross_arch_graviton');
+                          if (selectedSourceEc2Id) loadEc2Blueprint(selectedSourceEc2Id, 'cross_arch_graviton');
+                        }}
+                        className={`p-3 rounded-lg border text-left transition-all ${
+                          selectedEc2Strategy === 'cross_arch_graviton'
+                            ? 'bg-emerald-950/40 border-emerald-500 text-white shadow-sm'
+                            : 'bg-slate-900/40 border-slate-800 text-slate-400 hover:border-slate-700'
+                        }`}
+                      >
+                        <span className="font-bold text-xs text-emerald-400 block">Graviton ARM64</span>
+                        <span className="text-[11px] text-slate-300 mt-1 block">20% cheaper + 40% perf</span>
+                        <span className="text-[10px] text-slate-500">Zero-downtime cutover</span>
+                      </button>
+
+                      <button
+                        onClick={() => {
+                          setSelectedEc2Strategy('in_place_amd');
+                          if (selectedSourceEc2Id) loadEc2Blueprint(selectedSourceEc2Id, 'in_place_amd');
+                        }}
+                        className={`p-3 rounded-lg border text-left transition-all ${
+                          selectedEc2Strategy === 'in_place_amd'
+                            ? 'bg-blue-950/40 border-blue-500 text-white shadow-sm'
+                            : 'bg-slate-900/40 border-slate-800 text-slate-400 hover:border-slate-700'
+                        }`}
+                      >
+                        <span className="font-bold text-xs text-blue-400 block">In-Place AMD (t3a)</span>
+                        <span className="text-[11px] text-slate-300 mt-1 block">10% cheaper, x86_64</span>
+                        <span className="text-[10px] text-slate-500">2 min in-place resize</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Execution CTA & Status Box */}
+                <div className="p-5 rounded-xl bg-slate-950/80 border border-slate-800 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                      <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                        <Zap className="w-4 h-4 text-emerald-400" />
+                        <span>Ready to Replicate & Cutover Workload</span>
+                      </h4>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        Will extract runtime state from source host, provision target server, replicate services, and re-bind {ec2Blueprint?.ingressType?.toUpperCase() || 'ingress'}.
+                      </p>
+                    </div>
+
+                    <button
+                      onClick={executeLiveEc2Migration}
+                      disabled={isMigratingEc2 || !selectedSourceEc2Id}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-50 text-white text-xs font-bold shadow-lg shadow-emerald-950/40 transition-all cursor-pointer flex-shrink-0"
+                    >
+                      {isMigratingEc2 ? (
+                        <>
+                          <RefreshCw className="w-4 h-4 animate-spin" />
+                          <span>Replicating Workload...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Cpu className="w-4 h-4" />
+                          <span>Launch 1-Click EC2 Migration</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {/* Migration Results Terminal Display */}
+                  {ec2MigrationResult && (
+                    <div className="p-4 rounded-lg bg-slate-900 border border-emerald-500/40 space-y-3">
+                      <div className="flex items-center justify-between text-xs">
+                        <div className="flex items-center gap-2 text-emerald-400 font-semibold">
+                          <CheckCircle2 className="w-4 h-4" />
+                          <span>Migration Complete: Target ID {ec2MigrationResult.targetInstanceId}</span>
+                        </div>
+                        <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono text-[11px]">
+                          72h Rollback Active
+                        </span>
+                      </div>
+
+                      <div className="space-y-1.5 font-mono text-xs text-slate-300 bg-slate-950 p-3 rounded border border-slate-800">
+                        {ec2MigrationResult.logs?.map((log: string, idx: number) => (
+                          <div key={idx} className="flex items-start gap-2">
+                            <span className="text-emerald-400">&bull;</span>
+                            <span>{log}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Preview Execution Steps */}
+                  {ec2Blueprint && !ec2MigrationResult && (
+                    <div className="space-y-2 pt-2">
+                      <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider block">
+                        Planned Execution Timeline ({ec2Blueprint.steps.length} Phases)
+                      </span>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                        {ec2Blueprint.steps.map((s: any, idx: number) => (
+                          <div key={idx} className="p-2.5 rounded bg-slate-900/50 border border-slate-800/80 text-xs">
+                            <span className="text-emerald-400 font-mono text-[10px] block">
+                              Phase {idx + 1}
+                            </span>
+                            <span className="font-semibold text-slate-200 block truncate">{s.title}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

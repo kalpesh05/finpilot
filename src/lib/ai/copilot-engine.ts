@@ -845,32 +845,35 @@ Cluster: \`${k8sSummary.clusterName}\` (${k8sSummary.nodeCount} nodes &bull; EKS
 
 EC2 instances often represent 40% to 60% of total cloud spend due to historical over-provisioning:
 
-1. **Graviton3 Upgrade (t4g / c7g / m7g):**
-   * Migrating from x86 (\`t3\`, \`m5\`, \`c5\`) to AWS Graviton delivers up to **20% lower cost** and **40% better price-performance**.
-2. **Right-Sizing Over-Provisioned Compute:**
+1. **In-Place AMD EPYC Migration (t3a / c5a / m5a):**
+   * Migrating from Intel (\`t3\`, \`c5\`, \`m5\`) to AMD saves **10% immediately**. Because both use \`x86_64\`, you can modify instance attributes in-place without rebuilding binaries or re-attaching EBS.
+2. **Graviton3 Upgrade & Modernization (t4g / c7g / m7g):**
+   * Migrating from x86 to AWS Graviton (ARM64) delivers up to **20% lower cost** and **40% better price-performance**. Requires launching an ARM64 AMI, replicating dependencies via SSM, and cutting over Route 53 or ALB target groups.
+3. **Right-Sizing Over-Provisioned Compute:**
    * Instances operating at **<20% average CPU** can be safely downsized by one tier (e.g. \`m5.xlarge\` ➔ \`m5.large\`), halving instance hourly cost without risking memory contention.
-3. **Automated Dev/Test Scheduling:**
+4. **Automated Dev/Test Scheduling:**
    * Shutting down non-production EC2 instances nights and weekends (12h/day + weekends) cuts monthly run time from 730 hours to ~250 hours — saving **65% on dev compute**.`,
       codeSnippet: {
         language: 'bash',
-        title: 'AWS CLI: Downsize Stopped EC2 Instance to Graviton t4g.large',
-        code: `# 1. Stop instance (if not already stopped)
+        title: 'AWS CLI: Option A (In-Place AMD) vs. Option B (Graviton ARM64 Cutover)',
+        code: `# --- OPTION A: In-Place AMD Switch (10% Savings, Same x86_64 Arch) ---
 aws ec2 stop-instances --instance-ids i-0a1b2c3d4e5f6g7h8
+aws ec2 modify-instance-attribute --instance-id i-0a1b2c3d4e5f6g7h8 --instance-type "{\"Value\": \"t3a.large\"}"
+aws ec2 start-instances --instance-ids i-0a1b2c3d4e5f6g7h8
 
-# 2. Modify instance type to Graviton3/4
-aws ec2 modify-instance-attribute \\
-  --instance-id i-0a1b2c3d4e5f6g7h8 \\
-  --instance-type "{\"Value\": \"t4g.large\"}"
-
-# 3. Start instance
-aws ec2 start-instances --instance-ids i-0a1b2c3d4e5f6g7h8`,
+# --- OPTION B: Graviton ARM64 (20% Savings + 40% Perf, Cross-Architecture) ---
+# 1. Launch new ARM64 instance with Ubuntu 22.04 / AL2023 ARM64 AMI
+# 2. Replicate packages via SSM Run Command
+# 3. Register target in ALB Target Group / Update Route 53 DNS record
+# 4. Deregister old instance with zero downtime`,
       },
       suggestions: [
+        'Open EC2 Modernizer Studio',
         'How much can we save with Savings Plans?',
         'Show 1-click zero-downtime quick wins',
-        'Audit Kubernetes cluster waste',
       ],
       referencedLinks: [
+        { label: 'EC2 Modernizer Studio', href: '/ec2-autopilot' },
         { label: 'Cloud Waste Safe-Cleaner', href: '/cleanup' },
         { label: 'Savings Plans Simulator', href: '/savings-plans' },
       ],
