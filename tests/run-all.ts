@@ -44,6 +44,8 @@ import { runEc2ModernizerTests } from './ec2-modernizer.test';
 import { runElastiCacheTunerTests } from './elasticache-tuner.test';
 import { runEcsAutopilotTests } from './ecs-autopilot.test';
 import { runOpenSearchTunerTests } from './opensearch-tuner.test';
+import { runIamWizardTests } from './iam-wizard.test';
+import { runAutopilotCenterTests } from './autopilot-center.test';
 
 async function main() {
   const startTime = Date.now();
@@ -96,6 +98,8 @@ async function main() {
     await runElastiCacheTunerTests();
     await runEcsAutopilotTests();
     await runOpenSearchTunerTests();
+    await runIamWizardTests();
+    await runAutopilotCenterTests();
 
     const elapsed = Date.now() - startTime;
     console.log('\n=============================================================');

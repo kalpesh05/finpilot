@@ -1,0 +1,630 @@
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import {
+  Zap,
+  Shield,
+  ShieldCheck,
+  ShieldAlert,
+  CheckCircle2,
+  AlertTriangle,
+  Play,
+  RotateCcw,
+  Sparkles,
+  ChevronDown,
+  ChevronUp,
+  Terminal,
+  FileCode,
+  Lock,
+  Layers,
+  Check,
+  Copy,
+  Server,
+  Database,
+  Cloud,
+  HardDrive,
+  RefreshCw,
+  Search,
+  ExternalLink,
+} from 'lucide-react';
+import { PageHeader } from '@/components/PageHeader';
+import { AutopilotAction, AutopilotSummary, BatchExecutionResult } from '@/lib/autopilot/types';
+import { PermissionTier, verifyPermissionForAction } from '@/lib/aws/iam-wizard';
+import { PermissionMissingCard } from '@/components/iam/PermissionMissingCard';
+
+export default function AutopilotActionCenterPage() {
+  const [actions, setActions] = useState<AutopilotAction[]>([]);
+  const [summary, setSummary] = useState<AutopilotSummary | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  // Filter & Tabs
+  const [activeBucket, setActiveBucket] = useState<'safe_wins' | 'modernization' | 'data_tiering'>('safe_wins');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedService, setSelectedService] = useState('all');
+
+  // Execution states
+  const [isBatchRunning, setIsBatchRunning] = useState(false);
+  const [batchProgress, setBatchProgress] = useState(0);
+  const [batchMessage, setBatchMessage] = useState('');
+  const [expandedActionId, setExpandedActionId] = useState<string | null>(null);
+  const [executingSingleId, setExecutingSingleId] = useState<string | null>(null);
+  const [prodConfirmed, setProdConfirmed] = useState<Record<string, boolean>>({});
+
+  // IAM Permission Sentinel
+  const [permissionTier, setPermissionTier] = useState<PermissionTier>('SAFE_QUICK_WINS');
+  const [blockedActionCheck, setBlockedActionCheck] = useState<any>(null);
+
+  // Load data
+  useEffect(() => {
+    async function loadData() {
+      try {
+        const res = await fetch(`/api/autopilot-center?tier=${permissionTier}`);
+        const data = await res.json();
+        if (data.actions) setActions(data.actions);
+        if (data.summary) setSummary(data.summary);
+      } catch (err) {
+        console.error('Failed to load autopilot actions:', err);
+      } finally {
+        setLoading(false);
+      }
+    }
+    loadData();
+  }, [permissionTier]);
+
+  // Master "1-Click Optimize All Safe Wins"
+  const handleBatchOptimize = async () => {
+    setIsBatchRunning(true);
+    setBatchProgress(15);
+    setBatchMessage('Running Pre-Flight Permission Sentinel on all safe targets...');
+
+    await new Promise((r) => setTimeout(r, 600));
+    setBatchProgress(40);
+    setBatchMessage('Verifying zero-downtime safety checks & capturing 72-hour rollback snapshots...');
+
+    try {
+      const res = await fetch('/api/autopilot-center', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'optimize_all_safe', tier: permissionTier }),
+      });
+      const result: BatchExecutionResult = await res.json();
+
+      setBatchProgress(80);
+      setBatchMessage('Applying non-disruptive cloud optimizations in AWS...');
+      await new Promise((r) => setTimeout(r, 700));
+
+      setBatchProgress(100);
+      setBatchMessage(`Success! Executed ${result.executedCount} optimizations (+$${result.monthlySavingsUnlockedUsd}/mo saved).`);
+
+      // Update state locally
+      setActions((prev) =>
+        prev.map((act) => {
+          const match = result.actionResults.find((r) => r.actionId === act.id);
+          if (match) {
+            return {
+              ...act,
+              status: match.status,
+              rollbackAvailable: !!match.rollbackToken,
+            };
+          }
+          return act;
+        })
+      );
+
+      // Re-calculate summary
+      if (summary) {
+        setSummary({
+          ...summary,
+          executedActionsCount: summary.executedActionsCount + result.executedCount,
+          realizedMonthlySavingsUsd: summary.realizedMonthlySavingsUsd + result.monthlySavingsUnlockedUsd,
+        });
+      }
+
+      setTimeout(() => {
+        setIsBatchRunning(false);
+        setBatchProgress(0);
+        setBatchMessage('');
+      }, 3500);
+    } catch (err) {
+      console.error(err);
+      setIsBatchRunning(false);
+      setBatchMessage('Failed to execute batch run.');
+    }
+  };
+
+  // Single Action Execution
+  const handleExecuteSingle = async (action: AutopilotAction) => {
+    setExecutingSingleId(action.id);
+    setBlockedActionCheck(null);
+
+    // Pre-flight permission test
+    const permCheck = verifyPermissionForAction(action.actionType, permissionTier, action.resourceArn);
+    if (!permCheck.allowed) {
+      setBlockedActionCheck(permCheck);
+      setExecutingSingleId(null);
+      return;
+    }
+
+    try {
+      const res = await fetch('/api/autopilot-center', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'execute_single',
+          actionId: action.id,
+          tier: permissionTier,
+          isManualOverride: prodConfirmed[action.id] || false,
+        }),
+      });
+      const data = await res.json();
+
+      if (data.success) {
+        setActions((prev) =>
+          prev.map((a) => (a.id === action.id ? { ...a, status: 'completed', rollbackAvailable: true } : a))
+        );
+        if (summary) {
+          setSummary({
+            ...summary,
+            executedActionsCount: summary.executedActionsCount + 1,
+            realizedMonthlySavingsUsd: summary.realizedMonthlySavingsUsd + action.monthlySavingsUsd,
+          });
+        }
+      } else if (data.status === 'permission_blocked') {
+        setBlockedActionCheck(permCheck);
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setExecutingSingleId(null);
+    }
+  };
+
+  // Rollback Action
+  const handleRollback = async (action: AutopilotAction) => {
+    try {
+      await fetch('/api/autopilot-center', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'rollback', actionId: action.id }),
+      });
+
+      setActions((prev) =>
+        prev.map((a) => (a.id === action.id ? { ...a, status: 'rolled_back', rollbackAvailable: false } : a))
+      );
+
+      if (summary) {
+        setSummary({
+          ...summary,
+          executedActionsCount: Math.max(0, summary.executedActionsCount - 1),
+          realizedMonthlySavingsUsd: Math.max(0, summary.realizedMonthlySavingsUsd - action.monthlySavingsUsd),
+        });
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  // Filtered list
+  const filteredActions = actions.filter((act) => {
+    if (act.bucket !== activeBucket) return false;
+    if (selectedService !== 'all' && act.serviceKey !== selectedService) return false;
+    if (searchQuery) {
+      const q = searchQuery.toLowerCase();
+      return (
+        act.title.toLowerCase().includes(q) ||
+        act.resourceId.toLowerCase().includes(q) ||
+        act.serviceName.toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
+
+  const safeWinsRemaining = actions.filter(
+    (a) => a.bucket === 'safe_wins' && a.status === 'pending' && a.isAutoExecutable
+  );
+  const safeWinsSavingsAvailable = safeWinsRemaining.reduce((s, a) => s + a.monthlySavingsUsd, 0);
+
+  if (loading) {
+    return (
+      <div className="flex h-96 items-center justify-center">
+        <RefreshCw className="w-8 h-8 animate-spin text-blue-500" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6 pb-12 max-w-7xl mx-auto">
+      <PageHeader
+        title="Autopilot Action Center"
+        description="Radically simple, one-click guarded cloud optimization. Inspect, execute, or roll back high-confidence savings in 60 seconds."
+        badge="Zero-Risk Automation"
+      />
+
+      {/* Hero Cockpit */}
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-blue-950/40 via-slate-900 to-indigo-950/30 border border-blue-500/30 p-6 md:p-8 shadow-2xl backdrop-blur-xl">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-blue-500/20 text-blue-300 border border-blue-500/30 flex items-center gap-1.5">
+                <Zap className="w-3.5 h-3.5 fill-blue-400 text-blue-400" />
+                Autonomous FinOps Engine Active
+              </span>
+              <span className="text-xs text-slate-400">
+                Connected IAM Mode: <strong className="text-white">{permissionTier}</strong>
+              </span>
+            </div>
+
+            <h2 className="text-2xl md:text-3xl font-black text-white tracking-tight">
+              ${summary?.totalMonthlySavingsUsd.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+              <span className="text-sm font-semibold text-slate-400 font-sans"> / month total available</span>
+            </h2>
+
+            <p className="text-xs md:text-sm text-slate-300 max-w-xl leading-relaxed">
+              FinPilot detected <strong className="text-white">{actions.length} optimization opportunities</strong> across
+              your cloud infrastructure. Execute safe wins in 1 click or inspect architecture modernizations below.
+            </p>
+          </div>
+
+          {/* Master 1-Click Action Button */}
+          <div className="flex flex-col sm:flex-row items-center gap-3 shrink-0">
+            <button
+              onClick={handleBatchOptimize}
+              disabled={isBatchRunning || safeWinsRemaining.length === 0}
+              className={`w-full sm:w-auto flex items-center justify-center gap-2.5 px-6 py-4 rounded-xl text-sm font-black transition-all shadow-xl ${
+                safeWinsRemaining.length > 0 && !isBatchRunning
+                  ? 'bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-zinc-950 shadow-emerald-500/20 scale-100 hover:scale-[1.02]'
+                  : 'bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700'
+              }`}
+            >
+              {isBatchRunning ? (
+                <RefreshCw className="w-4 h-4 animate-spin text-zinc-950" />
+              ) : (
+                <Play className="w-4 h-4 fill-zinc-950" />
+              )}
+              <span>
+                {isBatchRunning
+                  ? 'Executing Safe Wins...'
+                  : safeWinsRemaining.length > 0
+                  ? `1-Click Optimize All ${safeWinsRemaining.length} Safe Wins (+$${safeWinsSavingsAvailable.toFixed(2)}/mo)`
+                  : 'All Safe Wins Optimized!'}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* Live Progress Bar during Batch Execution */}
+        {isBatchRunning && (
+          <div className="mt-6 pt-4 border-t border-slate-800/80 space-y-2 animate-in fade-in duration-300">
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-300">
+              <span className="flex items-center gap-2 text-emerald-400">
+                <Sparkles className="w-4 h-4" />
+                {batchMessage}
+              </span>
+              <span className="font-mono text-emerald-300">{batchProgress}%</span>
+            </div>
+            <div className="w-full h-2 rounded-full bg-slate-950 overflow-hidden border border-slate-800">
+              <div
+                className="h-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-500"
+                style={{ width: `${batchProgress}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Realized Savings Meter */}
+        {summary && summary.realizedMonthlySavingsUsd > 0 && (
+          <div className="mt-6 pt-4 border-t border-slate-800/80 flex items-center justify-between text-xs">
+            <div className="flex items-center gap-2 text-emerald-400 font-bold">
+              <CheckCircle2 className="w-4 h-4" />
+              <span>
+                Realized Savings Unlocked So Far: +${summary.realizedMonthlySavingsUsd.toFixed(2)}/mo ($
+                {(summary.realizedMonthlySavingsUsd * 12).toFixed(2)}/yr)
+              </span>
+            </div>
+            <span className="text-slate-400">
+              {summary.executedActionsCount} actions executed &bull; 72-hour rollback active
+            </span>
+          </div>
+        )}
+
+        {/* Safety Guarantees Footer */}
+        <div className="mt-6 pt-4 border-t border-slate-800/60 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div className="flex items-center gap-2 text-slate-300">
+            <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>Zero-Downtime Guarantee for Tier 0/1</span>
+          </div>
+          <div className="flex items-center gap-2 text-slate-300">
+            <Lock className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>Production Blast-Radius Lock Active</span>
+          </div>
+          <div className="flex items-center gap-2 text-slate-300">
+            <RotateCcw className="w-4 h-4 text-blue-400 shrink-0" />
+            <span>72-Hour Instant Rollback Safety Hold</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Missing Permission Diagnostic Alert (if triggered) */}
+      {blockedActionCheck && (
+        <div className="animate-in fade-in zoom-in-95 duration-200">
+          <PermissionMissingCard
+            checkResult={blockedActionCheck}
+            onDismiss={() => setBlockedActionCheck(null)}
+            onRetest={() => {
+              setBlockedActionCheck(null);
+            }}
+          />
+        </div>
+      )}
+
+      {/* Bucket Tabs & Filters */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800 pb-3">
+        {/* Prioritized Bucket Tabs */}
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          <button
+            onClick={() => setActiveBucket('safe_wins')}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition whitespace-nowrap ${
+              activeBucket === 'safe_wins'
+                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4" />
+            <span>Safe Quick-Wins</span>
+            <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/30 text-emerald-200 text-[10px] font-mono">
+              {actions.filter((a) => a.bucket === 'safe_wins').length}
+            </span>
+          </button>
+
+          <button
+            onClick={() => setActiveBucket('modernization')}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition whitespace-nowrap ${
+              activeBucket === 'modernization'
+                ? 'bg-blue-500/20 text-blue-300 border border-blue-500/40 shadow-sm'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+            }`}
+          >
+            <Server className="w-4 h-4" />
+            <span>Compute & Containers</span>
+            <span className="px-1.5 py-0.5 rounded-full bg-blue-500/30 text-blue-200 text-[10px] font-mono">
+              {actions.filter((a) => a.bucket === 'modernization').length}
+            </span>
+          </button>
+
+          <button
+            onClick={() => setActiveBucket('data_tiering')}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition whitespace-nowrap ${
+              activeBucket === 'data_tiering'
+                ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40 shadow-sm'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+            }`}
+          >
+            <HardDrive className="w-4 h-4" />
+            <span>Storage & Data Tiering</span>
+            <span className="px-1.5 py-0.5 rounded-full bg-purple-500/30 text-purple-200 text-[10px] font-mono">
+              {actions.filter((a) => a.bucket === 'data_tiering').length}
+            </span>
+          </button>
+        </div>
+
+        {/* Search & Service Filter */}
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 absolute left-3 top-3 text-slate-500" />
+            <input
+              type="text"
+              placeholder="Search resource or title..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="pl-8 pr-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white focus:border-blue-500 w-48 sm:w-56"
+            />
+          </div>
+
+          <select
+            value={selectedService}
+            onChange={(e) => setSelectedService(e.target.value)}
+            className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white focus:border-blue-500"
+          >
+            <option value="all">All Services</option>
+            <option value="ec2">Amazon EC2</option>
+            <option value="ebs">Amazon EBS</option>
+            <option value="s3">Amazon S3</option>
+            <option value="ecs">Amazon ECS</option>
+            <option value="elasticache">ElastiCache</option>
+            <option value="opensearch">OpenSearch</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Action Cards Queue */}
+      <div className="space-y-3">
+        {filteredActions.length === 0 ? (
+          <div className="text-center py-12 bg-slate-900/60 border border-slate-800 rounded-2xl text-slate-400 text-xs">
+            No optimization actions match your active filters.
+          </div>
+        ) : (
+          filteredActions.map((action) => {
+            const isExpanded = expandedActionId === action.id;
+            const isCompleted = action.status === 'completed';
+            const isRolledBack = action.status === 'rolled_back';
+
+            return (
+              <div
+                key={action.id}
+                className={`bg-slate-900/90 border rounded-2xl transition-all overflow-hidden ${
+                  isCompleted
+                    ? 'border-emerald-500/40 bg-emerald-950/10'
+                    : isRolledBack
+                    ? 'border-slate-700 bg-slate-950/40'
+                    : action.isProduction
+                    ? 'border-amber-500/30'
+                    : 'border-slate-800 hover:border-slate-700'
+                }`}
+              >
+                {/* Main Card Row */}
+                <div className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div className="space-y-1.5 flex-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-semibold px-2.5 py-0.5 rounded-md bg-slate-800 text-slate-300 font-mono">
+                        {action.serviceName}
+                      </span>
+
+                      {action.isProduction ? (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 flex items-center gap-1">
+                          <Lock className="w-3 h-3" />
+                          Production Guarded
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                          {action.environment.toUpperCase()}
+                        </span>
+                      )}
+
+                      <span className="text-[10px] font-semibold text-slate-400 font-mono">
+                        Requires: {action.requiredPermission}
+                      </span>
+                    </div>
+
+                    <h3 className="text-sm md:text-base font-bold text-white flex items-center gap-2">
+                      {action.title}
+                      {isCompleted && (
+                        <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
+                          <Check className="w-3 h-3" />
+                          Optimized
+                        </span>
+                      )}
+                      {isRolledBack && (
+                        <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700">
+                          Rolled Back
+                        </span>
+                      )}
+                    </h3>
+
+                    <p className="text-xs text-slate-300 leading-relaxed max-w-3xl">
+                      {action.description}
+                    </p>
+
+                    <div className="text-[11px] text-slate-400 font-mono pt-1">
+                      Resource: <span className="text-slate-200">{action.resourceId}</span>
+                    </div>
+                  </div>
+
+                  {/* Financial Value & Action Buttons */}
+                  <div className="flex flex-row md:flex-col items-center md:items-end justify-between md:justify-center gap-3 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-slate-800">
+                    <div className="text-left md:text-right">
+                      <div className="text-base font-black text-emerald-400 font-mono">
+                        +${action.monthlySavingsUsd.toFixed(2)}
+                        <span className="text-xs text-slate-400 font-normal"> / mo</span>
+                      </div>
+                      <div className="text-[10px] text-slate-500">
+                        ${action.annualSavingsUsd.toFixed(2)}/yr
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {isCompleted ? (
+                        <button
+                          onClick={() => handleRollback(action)}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          Rollback
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => handleExecuteSingle(action)}
+                          disabled={executingSingleId === action.id || isBatchRunning}
+                          className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition shadow ${
+                            action.isProduction
+                              ? 'bg-amber-500 hover:bg-amber-400 text-zinc-950 shadow-amber-500/10'
+                              : 'bg-emerald-500 hover:bg-emerald-400 text-zinc-950 shadow-emerald-500/10'
+                          }`}
+                        >
+                          {executingSingleId === action.id ? (
+                            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Play className="w-3.5 h-3.5 fill-current" />
+                          )}
+                          <span>{action.isProduction ? 'Review & Execute' : 'Execute Win'}</span>
+                        </button>
+                      )}
+
+                      <button
+                        onClick={() => setExpandedActionId(isExpanded ? null : action.id)}
+                        className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition"
+                      >
+                        {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Expandable Drawer: Code & Production Guards */}
+                {isExpanded && (
+                  <div className="p-5 border-t border-slate-800 bg-slate-950/70 space-y-4 animate-in fade-in duration-150">
+                    {action.isProduction && !isCompleted && (
+                      <div className="p-3 bg-amber-950/30 border border-amber-500/40 rounded-xl flex items-center gap-3 text-xs text-amber-200">
+                        <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                        <label className="flex items-center gap-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={prodConfirmed[action.id] || false}
+                            onChange={(e) =>
+                              setProdConfirmed({ ...prodConfirmed, [action.id]: e.target.checked })
+                            }
+                            className="rounded bg-slate-900 border-slate-700 text-amber-500 focus:ring-0"
+                          />
+                          <span>
+                            <strong>Production Blast-Radius Acknowledgment:</strong> I confirm this resource is in a scheduled maintenance window and approve execution.
+                          </span>
+                        </label>
+                      </div>
+                    )}
+
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between text-xs text-slate-400">
+                        <span className="font-semibold flex items-center gap-1.5">
+                          <Terminal className="w-3.5 h-3.5 text-blue-400" />
+                          AWS CLI Playbook (Dry-Run / Manual Alternative)
+                        </span>
+                        <button
+                          onClick={() => navigator.clipboard.writeText(action.cliCommand)}
+                          className="text-xs text-slate-300 hover:text-white flex items-center gap-1"
+                        >
+                          <Copy className="w-3 h-3" />
+                          Copy Command
+                        </button>
+                      </div>
+                      <pre className="p-3 rounded-lg bg-slate-900 border border-slate-800 text-xs font-mono text-slate-300 overflow-x-auto leading-5">
+                        {action.cliCommand}
+                      </pre>
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between text-xs text-slate-400">
+                        <span className="font-semibold flex items-center gap-1.5">
+                          <FileCode className="w-3.5 h-3.5 text-purple-400" />
+                          Declarative Terraform HCL
+                        </span>
+                        <button
+                          onClick={() => navigator.clipboard.writeText(action.terraformCode)}
+                          className="text-xs text-slate-300 hover:text-white flex items-center gap-1"
+                        >
+                          <Copy className="w-3 h-3" />
+                          Copy HCL
+                        </button>
+                      </div>
+                      <pre className="p-3 rounded-lg bg-slate-900 border border-slate-800 text-xs font-mono text-purple-300/90 overflow-x-auto leading-5">
+                        {action.terraformCode}
+                      </pre>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+}

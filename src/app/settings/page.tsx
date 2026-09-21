@@ -34,6 +34,7 @@ import { PageHeader } from '@/components/PageHeader';
 import { useToast } from '@/lib/toast-context';
 import { usePersona } from '@/lib/persona-context';
 import { PACK_DEFINITIONS, FeaturePackId, CommercialTier } from '@/lib/packaging/types';
+import { IamOnboardingWizard } from '@/components/iam/IamOnboardingWizard';
 
 interface AuditLogItem {
   id: string;
@@ -579,6 +580,9 @@ export default function SettingsPage() {
               </div>
             ))}
           </div>
+
+          {/* Guided AWS IAM Onboarding & Pre-Flight Permission Sentinel */}
+          <IamOnboardingWizard />
         </div>
       )}
 

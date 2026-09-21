@@ -77,6 +77,7 @@ const NAV_SECTIONS: NavSection[] = [
     title: 'Core Platform',
     items: [
       { href: '/', label: 'Overview', icon: LayoutDashboard },
+      { href: '/autopilot', label: 'Autopilot Action Center', icon: Zap, badge: '1-Click', badgeColor: 'emerald' },
       { href: '/copilot', label: 'AI Copilot', icon: Bot, badge: 'AI', badgeColor: 'indigo' },
       { href: '/docs', label: 'Documentation', icon: BookOpen, badge: 'Guide', badgeColor: 'blue' },
       { href: '/multicloud', label: 'Multi-Cloud Hub', icon: Cloud },

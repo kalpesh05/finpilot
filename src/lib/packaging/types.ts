@@ -114,6 +114,7 @@ export const PACK_DEFINITIONS: Record<FeaturePackId, FeaturePackDefinition> = {
 export const LENS_ROUTES: Record<WorkspaceLens, string[]> = {
   executive: [
     '/',
+    '/autopilot',
     '/docs',
     '/forecast',
     '/unit-economics',
@@ -125,6 +126,7 @@ export const LENS_ROUTES: Record<WorkspaceLens, string[]> = {
   ],
   devops: [
     '/',
+    '/autopilot',
     '/docs',
     '/copilot',
     '/architecture',
@@ -142,6 +144,7 @@ export const LENS_ROUTES: Record<WorkspaceLens, string[]> = {
   ],
   finops: [
     '/',
+    '/autopilot',
     '/docs',
     '/services',
     '/tags',
@@ -160,6 +163,7 @@ export const LENS_ROUTES: Record<WorkspaceLens, string[]> = {
   ],
   all: [
     '/',
+    '/autopilot',
     '/docs',
     '/copilot',
     '/multicloud',
