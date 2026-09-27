@@ -10,7 +10,7 @@ import { generateDevOpsInsights } from '@/lib/aws/devops-engine';
 
 export async function POST(req: Request) {
   try {
-    const { roleArn } = await req.json();
+    const { roleArn, accountName, region } = await req.json();
 
     if (!roleArn || typeof roleArn !== 'string') {
       return NextResponse.json(
@@ -141,6 +141,26 @@ export async function POST(req: Request) {
           },
         });
       }
+
+      if (!coRes.isOptedIn) {
+        await db.computeRecommendation.create({
+          data: {
+            tenantId: tenant.id,
+            awsAccountId: targetAccountId,
+            resourceType: 'COMPUTE_OPTIMIZER',
+            resourceArn: `arn:aws:compute-optimizer:${targetAccountId}:opt-in`,
+            resourceId: 'opt-in-required',
+            category: 'quick_win',
+            riskLevel: 'none',
+            currentSpec: JSON.stringify({ status: 'Not Opted In' }),
+            recommendedSpec: JSON.stringify({ action: 'Enable AWS Compute Optimizer' }),
+            estimatedMonthlySavingsUsd: 0,
+            findingReason: 'AWS Compute Optimizer is not yet opted into on this AWS account. Enabling it is 100% free from AWS and unlocks automated EC2, EBS, and Lambda rightsizing recommendations.',
+            consolePlaybook: '1. Open AWS Management Console.\n2. Navigate to "AWS Compute Optimizer".\n3. Click "Opt In" (AWS provides this at zero charge).',
+            isActive: true,
+          },
+        });
+      }
     } catch (coErr) {
       console.warn('Non-blocking Compute Optimizer fetch issue:', coErr);
     }
@@ -171,7 +191,9 @@ export async function POST(req: Request) {
     await db.awsConnection.update({
       where: { id: connection.id },
       data: {
+        accountName: accountName ? accountName.trim() : connection.accountName || 'Primary AWS Account',
         roleArn,
+        primaryRegion: region || connection.primaryRegion || 'us-east-1',
         awsAccountId: targetAccountId,
         connectionStatus: 'active',
         supportTier,

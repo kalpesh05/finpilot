@@ -3,6 +3,8 @@ import { db } from '@/lib/db';
 import { getOrCreateDefaultTenant } from '@/lib/tenant';
 import { generateExternalId, encryptString, hashExternalId, decryptString } from '@/lib/crypto';
 
+import { getCallerIdentity } from '@/lib/aws/sts-client';
+
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
@@ -35,10 +37,17 @@ export async function GET() {
       plaintextExternalId = decryptString(connection.externalIdEncrypted);
     }
 
+    // Auto-detect host AWS account dynamically via STS, fallback to connection awsAccountId or placeholder
+    const callerIdentity = await getCallerIdentity();
+    const platformAccountId = callerIdentity?.accountId || process.env.PLATFORM_AWS_ACCOUNT_ID || '123456789012';
+
     return NextResponse.json({
       externalId: plaintextExternalId,
-      platformAccountId: process.env.PLATFORM_AWS_ACCOUNT_ID || '123456789012',
+      platformAccountId,
+      autoDetected: !!callerIdentity?.accountId,
       roleArn: connection.roleArn,
+      awsAccountId: connection.awsAccountId,
+      accountName: connection.accountName,
       connectionStatus: connection.connectionStatus,
       isDemoMode: connection.isDemoMode,
     });

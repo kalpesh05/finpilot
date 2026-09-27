@@ -35,6 +35,10 @@ import {
 import {
   InstanceMapping,
   MigrationEconomics,
+  MySQLMigrationBlueprint,
+  MySQLSourceType,
+  MySQLTargetType,
+  MySQLVersion,
   ProviderTcoBreakdown,
   TcoComparisonSummary,
   WorkloadCommitment,
@@ -55,9 +59,21 @@ export default function MigrationTcoPage() {
   const [commitmentPeriod, setCommitmentPeriod] = useState<WorkloadCommitment>('1_year');
 
   // UI tabs & states
-  const [activeTab, setActiveTab] = useState<'comparison' | 'instances' | 'storage' | 'economics' | 'terraform' | 'ec2_to_ec2'>('comparison');
+  const [activeTab, setActiveTab] = useState<'comparison' | 'instances' | 'storage' | 'economics' | 'terraform' | 'ec2_to_ec2' | 'mysql_zero_loss'>('comparison');
   const [selectedTerraformCloud, setSelectedTerraformCloud] = useState<'gcp' | 'azure'>('gcp');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // MySQL Zero-Loss Migration state
+  const [mysqlSourceType, setMysqlSourceType] = useState<MySQLSourceType>('rds_mysql');
+  const [mysqlTargetType, setMysqlTargetType] = useState<MySQLTargetType>('gcp_cloud_sql');
+  const [mysqlVersion, setMysqlVersion] = useState<MySQLVersion>('8.0');
+  const [mysqlDbSizeGb, setMysqlDbSizeGb] = useState<number>(120);
+  const [mysqlDbName, setMysqlDbName] = useState<string>('production_main');
+  const [mysqlSourceHost, setMysqlSourceHost] = useState<string>('rds-prod-master.c7abcdef.us-east-1.rds.amazonaws.com');
+  const [mysqlTargetHost, setMysqlTargetHost] = useState<string>('cloudsql-replica.internal.gcp.net');
+  const [mysqlBlueprint, setMysqlBlueprint] = useState<MySQLMigrationBlueprint | null>(null);
+  const [loadingMysql, setLoadingMysql] = useState<boolean>(false);
+  const [mysqlActivePhase, setMysqlActivePhase] = useState<string>('all');
 
   // EC2-to-EC2 live migration state
   const [ec2Fleet, setEc2Fleet] = useState<any[]>([]);
@@ -187,6 +203,33 @@ export default function MigrationTcoPage() {
       console.error('Failed to recalculate migration TCO:', err);
     } finally {
       setCalculating(false);
+    }
+  }
+
+  async function loadMySQLBlueprint() {
+    setLoadingMysql(true);
+    try {
+      const res = await fetch('/api/migration/mysql', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sourceType: mysqlSourceType,
+          targetType: mysqlTargetType,
+          mysqlVersion: mysqlVersion,
+          databaseSizeGb: mysqlDbSizeGb,
+          databaseName: mysqlDbName,
+          sourceHost: mysqlSourceHost,
+          targetHost: mysqlTargetHost,
+        }),
+      });
+      const json = await res.json();
+      if (json.success && json.blueprint) {
+        setMysqlBlueprint(json.blueprint);
+      }
+    } catch (err) {
+      console.error('Failed to load MySQL blueprint:', err);
+    } finally {
+      setLoadingMysql(false);
     }
   }
 
@@ -568,6 +611,24 @@ export default function MigrationTcoPage() {
           Move EC2 to EC2 (Graviton/AMD)
           <span className="px-1.5 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-300 font-mono">
             Autopilot
+          </span>
+        </button>
+
+        <button
+          onClick={() => {
+            setActiveTab('mysql_zero_loss');
+            if (!mysqlBlueprint) loadMySQLBlueprint();
+          }}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all ${
+            activeTab === 'mysql_zero_loss'
+              ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 shadow-sm'
+              : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
+          }`}
+        >
+          <Database className="w-4 h-4 text-amber-400" />
+          MySQL Zero-Loss Migration
+          <span className="px-1.5 py-0.5 rounded text-[10px] bg-amber-500/20 text-amber-300 font-mono">
+            Zero-Downtime
           </span>
         </button>
       </div>
@@ -1070,6 +1131,331 @@ export default function MigrationTcoPage() {
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* TAB 7: MYSQL ZERO-LOSS MIGRATION */}
+      {activeTab === 'mysql_zero_loss' && (
+        <div className="space-y-6">
+          {/* Header & Guarantees Banner */}
+          <div className="p-6 rounded-2xl bg-gradient-to-br from-amber-950/30 via-slate-900 to-slate-900 border border-amber-500/30 space-y-4">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                    Zero-Loss Guarantee
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                    Sub-Second CDC Lag
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
+                    72h Reversible Rollback
+                  </span>
+                </div>
+                <h3 className="text-xl font-bold text-white flex items-center gap-2">
+                  <Database className="w-5 h-5 text-amber-400" />
+                  MySQL Zero-Loss Migration & Verification Runbook
+                </h3>
+                <p className="text-xs text-slate-300 mt-1 max-w-3xl leading-relaxed">
+                  Deterministic database migration pipeline supporting <strong>Amazon RDS MySQL</strong>, <strong>Aurora MySQL</strong>, and <strong>EC2 MySQL</strong>. Eliminates data loss using consistent ACID snapshots, continuous GTID replication, automated SHA-256 integrity audits, and bidirectional failback safety nets.
+                </p>
+              </div>
+
+              <button
+                onClick={loadMySQLBlueprint}
+                disabled={loadingMysql}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-xs font-bold shadow-lg shadow-amber-950/40 transition-all cursor-pointer flex-shrink-0"
+              >
+                {loadingMysql ? (
+                  <RefreshCw className="w-4 h-4 animate-spin text-slate-950" />
+                ) : (
+                  <Sparkles className="w-4 h-4 text-slate-950" />
+                )}
+                <span>Generate Runbook</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Sizing & Target Configurator */}
+          <div className="p-6 rounded-2xl bg-slate-900/70 border border-slate-800 space-y-4">
+            <h4 className="text-sm font-bold text-slate-200 flex items-center gap-2">
+              <Sliders className="w-4 h-4 text-amber-400" />
+              Source & Target Topology Configuration
+            </h4>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+              <div className="space-y-1.5">
+                <label className="text-slate-400 font-semibold block">AWS MySQL Flavor (Source)</label>
+                <select
+                  value={mysqlSourceType}
+                  onChange={(e) => setMysqlSourceType(e.target.value as MySQLSourceType)}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-200 focus:outline-none focus:border-amber-500/50"
+                >
+                  <option value="rds_mysql">Amazon RDS for MySQL</option>
+                  <option value="aurora_mysql">Amazon Aurora MySQL (v2/v3)</option>
+                  <option value="ec2_mysql">Self-Hosted MySQL on EC2</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-slate-400 font-semibold block">Destination Provider (Target)</label>
+                <select
+                  value={mysqlTargetType}
+                  onChange={(e) => setMysqlTargetType(e.target.value as MySQLTargetType)}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-200 focus:outline-none focus:border-amber-500/50"
+                >
+                  <option value="gcp_cloud_sql">Google Cloud SQL (GCP)</option>
+                  <option value="azure_flexible">Azure Database for MySQL (Flexible)</option>
+                  <option value="bare_metal_vps">Bare-Metal / Hetzner / OVH VPS</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-slate-400 font-semibold block">MySQL Engine Version</label>
+                <select
+                  value={mysqlVersion}
+                  onChange={(e) => setMysqlVersion(e.target.value as MySQLVersion)}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-200 focus:outline-none focus:border-amber-500/50"
+                >
+                  <option value="8.0">MySQL 8.0 (Recommended)</option>
+                  <option value="8.4">MySQL 8.4 LTS</option>
+                  <option value="5.7">MySQL 5.7 (Legacy)</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-slate-400 font-semibold block">Database Storage Volume (GB)</label>
+                <input
+                  type="number"
+                  min="1"
+                  max="10000"
+                  value={mysqlDbSizeGb}
+                  onChange={(e) => setMysqlDbSizeGb(Number(e.target.value))}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-200 focus:outline-none focus:border-amber-500/50"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-slate-400 font-semibold block">Database Schema Name</label>
+                <input
+                  type="text"
+                  value={mysqlDbName}
+                  onChange={(e) => setMysqlDbName(e.target.value)}
+                  placeholder="production_main"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-200 focus:outline-none focus:border-amber-500/50"
+                />
+              </div>
+
+              <div className="space-y-1.5 lg:col-span-2">
+                <label className="text-slate-400 font-semibold block">AWS RDS / Source Host Endpoint</label>
+                <input
+                  type="text"
+                  value={mysqlSourceHost}
+                  onChange={(e) => setMysqlSourceHost(e.target.value)}
+                  placeholder="rds-prod.c7xyz.us-east-1.rds.amazonaws.com"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-200 font-mono focus:outline-none focus:border-amber-500/50"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-slate-400 font-semibold block">Target Host Endpoint</label>
+                <input
+                  type="text"
+                  value={mysqlTargetHost}
+                  onChange={(e) => setMysqlTargetHost(e.target.value)}
+                  placeholder="cloudsql-replica.internal.gcp.net"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-200 font-mono focus:outline-none focus:border-amber-500/50"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Operational Metrics Cards */}
+          {mysqlBlueprint && (
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 space-y-1">
+                <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">
+                  Est. Initial Dump Duration
+                </span>
+                <span className="text-2xl font-bold text-amber-400 font-mono">
+                  ~{mysqlBlueprint.estimatedTransferHours} hrs
+                </span>
+                <span className="text-[11px] text-slate-500 block">
+                  At 35 GB/hr cross-cloud throughput
+                </span>
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 space-y-1">
+                <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">
+                  AWS Internet Egress Fee
+                </span>
+                <span className="text-2xl font-bold text-emerald-400 font-mono">
+                  ${mysqlBlueprint.estimatedEgressCostUsd.toFixed(2)}
+                </span>
+                <span className="text-[11px] text-slate-500 block">
+                  Standard $0.09/GB outbound rate
+                </span>
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 space-y-1">
+                <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">
+                  Binlog Retention Locked
+                </span>
+                <span className="text-2xl font-bold text-cyan-400 font-mono">
+                  {mysqlBlueprint.recommendedBinlogRetentionHours} hrs
+                </span>
+                <span className="text-[11px] text-slate-500 block">
+                  Prevents AWS RDS binlog purging
+                </span>
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 space-y-1">
+                <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">
+                  Reversible Rollback
+                </span>
+                <span className="text-2xl font-bold text-purple-400 font-mono">
+                  72 Hours
+                </span>
+                <span className="text-[11px] text-slate-500 block">
+                  Reverse CDC replication to AWS
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Interactive Runbook Steps */}
+          {mysqlBlueprint && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Terminal className="w-4 h-4 text-amber-400" />
+                  Deterministic Execution Runbook ({mysqlBlueprint.steps.length} Steps)
+                </h4>
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="text-slate-400">Total Runbook Steps:</span>
+                  <span className="px-2 py-0.5 rounded bg-slate-800 text-amber-300 font-mono font-bold">
+                    {mysqlBlueprint.steps.length}
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-4">
+                {mysqlBlueprint.steps.map((step, idx) => (
+                  <div
+                    key={step.id}
+                    className="p-5 rounded-2xl bg-slate-900/70 border border-slate-800 space-y-3"
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <span className="flex items-center justify-center w-6 h-6 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold font-mono">
+                          {idx + 1}
+                        </span>
+                        <div>
+                          <span className="text-[11px] font-semibold text-amber-400 uppercase tracking-wider block">
+                            {step.phaseDisplayName}
+                          </span>
+                          <h5 className="text-sm font-bold text-slate-100">{step.title}</h5>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {step.riskLevel === 'safe' && (
+                          <span className="px-2 py-0.5 rounded text-[11px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                            Safe Action
+                          </span>
+                        )}
+                        {step.riskLevel === 'critical_gate' && (
+                          <span className="px-2 py-0.5 rounded text-[11px] bg-rose-500/20 text-rose-300 border border-rose-500/30 font-semibold flex items-center gap-1">
+                            <AlertTriangle className="w-3 h-3" />
+                            Planned Cutover Gate
+                          </span>
+                        )}
+                        <span className="px-2 py-0.5 rounded text-[11px] bg-slate-800 text-slate-300 font-mono">
+                          ~{step.estimatedMinutes} min
+                        </span>
+                        <button
+                          onClick={() => copyToClipboard(step.codeSnippet, step.id)}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-all cursor-pointer"
+                        >
+                          {copiedId === step.id ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-emerald-400" />
+                              <span className="text-emerald-400">Copied!</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>Copy Script</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    <p className="text-xs text-slate-300 leading-relaxed">{step.description}</p>
+
+                    <div className="relative group">
+                      <pre className="p-3.5 rounded-xl bg-slate-950 border border-slate-800/80 font-mono text-xs text-amber-200/90 overflow-x-auto leading-relaxed">
+                        {step.codeSnippet}
+                      </pre>
+                    </div>
+
+                    <div className="flex items-center gap-2 p-2.5 rounded-lg bg-slate-950/60 border border-slate-800/60 text-[11px] text-slate-400">
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
+                      <span>
+                        <strong className="text-slate-300">Validation Gate:</strong>{' '}
+                        {step.validationCheck}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Standalone Python Verification Script */}
+          {mysqlBlueprint && (
+            <div className="p-6 rounded-2xl bg-slate-900/70 border border-slate-800 space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                    <FileCode className="w-4 h-4 text-cyan-400" />
+                    Automated Data Integrity & Divergence Auditor (Python)
+                  </h4>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Connects directly to AWS MySQL and Target MySQL, validates table existence, and verifies zero row count divergence before cutover.
+                  </p>
+                </div>
+                <button
+                  onClick={() =>
+                    copyToClipboard(
+                      mysqlBlueprint.verificationScriptPython,
+                      'verify-script'
+                    )
+                  }
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-all cursor-pointer"
+                >
+                  {copiedId === 'verify-script' ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      <span className="text-emerald-400">Copied!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copy verify_mysql_divergence.py</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              <div className="relative">
+                <pre className="p-4 rounded-xl bg-slate-950 border border-slate-800 font-mono text-xs text-cyan-200/90 overflow-x-auto max-h-96 leading-relaxed">
+                  {mysqlBlueprint.verificationScriptPython}
+                </pre>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

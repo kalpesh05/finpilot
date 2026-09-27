@@ -2,19 +2,44 @@ version: '3.8'
 
 services:
   # ==========================================
-  # AWS Manager Next.js WebApp Service
+  # PostgreSQL Production Database Service
+  # ==========================================
+  postgres:
+    image: postgres:16-alpine
+    container_name: finpilot-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-finpilot}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-finpilot_secure_pg_password_2026}
+      POSTGRES_DB: ${POSTGRES_DB:-finpilot}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-finpilot} -d ${POSTGRES_DB:-finpilot}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  # ==========================================
+  # FinPilot Next.js WebApp Service
   # ==========================================
   app:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: aws-manager-app
+    container_name: finpilot-app
     restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
       - "3000:3000"
     environment:
       - NODE_ENV=production
-      - DATABASE_URL=file:/app/data/app.db
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-finpilot}:${POSTGRES_PASSWORD:-finpilot_secure_pg_password_2026}@postgres:5432/${POSTGRES_DB:-finpilot}?schema=public
       - PLATFORM_AWS_ACCOUNT_ID=${PLATFORM_AWS_ACCOUNT_ID:-123456789012}
       - APP_ENCRYPTION_KEY=${APP_ENCRYPTION_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
       - CRON_SECRET=${CRON_SECRET:-production-cron-secret-token}
@@ -22,15 +47,13 @@ services:
       - AWS_REGION=${AWS_REGION:-us-east-1}
       - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID:-}
       - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY:-}
-    volumes:
-      - app_data:/app/data
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 10s
+      start_period: 15s
 
 volumes:
-  app_data:
+  pg_data:
     driver: local

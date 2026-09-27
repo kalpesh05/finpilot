@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { Menu, Search, RefreshCw, CheckCircle2, AlertCircle, Bot } from 'lucide-react';
+import { Menu, Search, RefreshCw, CheckCircle2, AlertCircle, Bot, LogOut, User as UserIcon, Building2, ChevronDown, Settings as SettingsIcon } from 'lucide-react';
 import AccountSwitcher from './AccountSwitcher';
 import PersonaLensSwitcher from './PersonaLensSwitcher';
 import ViewModeSwitcher from './ViewModeSwitcher';
@@ -75,6 +75,49 @@ export default function Header({
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncSuccess, setSyncSuccess] = useState(false);
   const [lastSyncedTime, setLastSyncedTime] = useState<string>('Just now');
+  const [userProfile, setUserProfile] = useState<{
+    name: string;
+    email: string;
+    role: string;
+    organizationName: string;
+  } | null>(null);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const userMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    async function loadUserProfile() {
+      try {
+        const res = await fetch('/api/auth');
+        const data = await res.json();
+        if (data.authenticated && data.user) {
+          setUserProfile(data.user);
+        }
+      } catch (err) {
+        // fail silently
+      }
+    }
+    loadUserProfile();
+  }, []);
+
+  useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+        setUserMenuOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const handleLogout = async () => {
+    try {
+      await fetch('/api/auth', { method: 'DELETE' });
+      router.push('/login');
+      router.refresh();
+    } catch (err) {
+      console.error('Logout error:', err);
+    }
+  };
 
   // Derive breadcrumb from current route
   const getBreadcrumb = () => {
@@ -289,13 +332,86 @@ export default function Header({
           <span className="hidden sm:inline">Ask FinPilot</span>
         </button>
 
-        {/* User avatar */}
-        <div
-          className="w-7 h-7 rounded-lg bg-indigo-600/25 border border-indigo-500/30 flex items-center justify-center text-[11px] font-bold text-indigo-300 cursor-default select-none"
-          title="Signed in"
-          aria-label="User profile"
-        >
-          FP
+        {/* User avatar & dropdown */}
+        <div className="relative" ref={userMenuRef}>
+          <button
+            type="button"
+            onClick={() => setUserMenuOpen((prev) => !prev)}
+            className="flex items-center gap-1.5 p-1 rounded-lg hover:bg-slate-800/80 transition-colors focus:outline-none"
+            aria-label="User profile menu"
+          >
+            <div
+              className="w-7 h-7 rounded-lg bg-gradient-to-tr from-blue-600 to-indigo-600 border border-blue-500/30 flex items-center justify-center text-[11px] font-bold text-white shadow-sm select-none"
+            >
+              {userProfile?.name
+                ? userProfile.name
+                    .split(' ')
+                    .map((n) => n[0])
+                    .join('')
+                    .toUpperCase()
+                    .slice(0, 2)
+                : 'FP'}
+            </div>
+            <ChevronDown className="w-3 h-3 text-slate-400 hidden sm:block" />
+          </button>
+
+          {/* Dropdown Menu */}
+          {userMenuOpen && (
+            <div className="absolute right-0 mt-2 w-64 rounded-xl bg-[#0b101e] border border-slate-800 shadow-2xl shadow-black/80 py-2 z-50 text-xs animate-in fade-in zoom-in-95 duration-100">
+              <div className="px-3.5 py-2.5 border-b border-slate-800/80">
+                <p className="font-semibold text-white truncate">
+                  {userProfile?.name || 'Administrator'}
+                </p>
+                <p className="text-slate-400 text-[11px] truncate">
+                  {userProfile?.email || 'admin@company.internal'}
+                </p>
+                <div className="mt-2 flex items-center gap-1.5">
+                  <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-blue-500/10 text-blue-300 border border-blue-500/20 truncate max-w-[150px]">
+                    {userProfile?.organizationName || 'Default Org'}
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase bg-slate-800 text-slate-400 border border-slate-700">
+                    {userProfile?.role || 'owner'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="py-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUserMenuOpen(false);
+                    router.push('/connect');
+                  }}
+                  className="w-full text-left px-3.5 py-2 text-slate-300 hover:text-white hover:bg-slate-800/60 flex items-center gap-2"
+                >
+                  <Building2 className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Cloud Connections</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUserMenuOpen(false);
+                    router.push('/settings');
+                  }}
+                  className="w-full text-left px-3.5 py-2 text-slate-300 hover:text-white hover:bg-slate-800/60 flex items-center gap-2"
+                >
+                  <SettingsIcon className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Platform Settings</span>
+                </button>
+              </div>
+
+              <div className="pt-1 border-t border-slate-800/80">
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="w-full text-left px-3.5 py-2 text-red-400 hover:text-red-300 hover:bg-red-500/10 flex items-center gap-2 font-medium"
+                >
+                  <LogOut className="w-3.5 h-3.5 text-red-400" />
+                  <span>Sign Out</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </header>

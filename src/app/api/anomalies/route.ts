@@ -9,6 +9,9 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   try {
     const session = await getCurrentSession();
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized: Session required' }, { status: 401 });
+    }
 
     // Query cost snapshots to compute actual service costs
     const snapshots = await db.costDailySnapshot.findMany({
@@ -50,6 +53,9 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const session = await getCurrentSession();
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized: Session required' }, { status: 401 });
+    }
     const { incidentId, status } = await req.json();
 
     if (!incidentId || !status) {

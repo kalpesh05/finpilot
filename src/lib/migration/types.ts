@@ -90,3 +90,47 @@ export interface TcoComparisonSummary {
   storageParity: StorageParity[];
   terraform: CrossCloudTerraformCode;
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MySQL Zero-Loss Migration Types
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type MySQLSourceType = 'rds_mysql' | 'aurora_mysql' | 'ec2_mysql';
+export type MySQLTargetType = 'gcp_cloud_sql' | 'azure_flexible' | 'bare_metal_vps';
+export type MySQLVersion = '5.7' | '8.0' | '8.4';
+
+export interface MySQLMigrationRequest {
+  sourceType: MySQLSourceType;
+  targetType: MySQLTargetType;
+  mysqlVersion: MySQLVersion;
+  databaseSizeGb: number;
+  averageWriteRateMbPerSec: number;
+  databaseName?: string;
+  sourceHost?: string;
+  targetHost?: string;
+}
+
+export interface MySQLRunbookStep {
+  id: string;
+  phase: 'preflight' | 'initial_sync' | 'continuous_cdc' | 'verification' | 'cutover' | 'rollback';
+  phaseDisplayName: string;
+  title: string;
+  description: string;
+  commandType: 'bash' | 'sql' | 'python';
+  codeSnippet: string;
+  riskLevel: 'safe' | 'medium' | 'critical_gate';
+  estimatedMinutes: number;
+  validationCheck: string;
+}
+
+export interface MySQLMigrationBlueprint {
+  generatedAt: string;
+  config: MySQLMigrationRequest;
+  estimatedTransferHours: number;
+  estimatedEgressCostUsd: number;
+  recommendedBinlogRetentionHours: number;
+  steps: MySQLRunbookStep[];
+  verificationScriptPython: string;
+  reverseReplicationSql: string;
+}
+

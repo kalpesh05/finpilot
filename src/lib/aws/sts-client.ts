@@ -1,4 +1,4 @@
-import { STSClient, AssumeRoleCommand } from '@aws-sdk/client-sts';
+import { STSClient, AssumeRoleCommand, GetCallerIdentityCommand } from '@aws-sdk/client-sts';
 import { db } from '../db';
 import { decryptString } from '../crypto';
 
@@ -7,6 +7,28 @@ export interface AssumedCredentials {
   secretAccessKey: string;
   sessionToken: string;
   expiration: Date;
+}
+
+/**
+ * Dynamically queries AWS STS to auto-discover the running platform's AWS Account ID.
+ * Returns null if no AWS credentials are configured on the host.
+ */
+export async function getCallerIdentity(): Promise<{ accountId: string; arn: string } | null> {
+  try {
+    const sts = new STSClient({
+      region: process.env.AWS_REGION || 'us-east-1',
+    });
+    const res = await sts.send(new GetCallerIdentityCommand({}));
+    if (res.Account) {
+      return {
+        accountId: res.Account,
+        arn: res.Arn || '',
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -74,8 +96,10 @@ export async function assumeCustomerRole(
 
     // Provide clear, actionable diagnostic messages based on AWS error codes
     if (error.name === 'AccessDenied' || error.__type?.includes('AccessDenied')) {
+      const identity = await getCallerIdentity();
+      const trustedAccount = identity?.accountId || process.env.PLATFORM_AWS_ACCOUNT_ID || 'the FinPilot host account';
       throw new Error(
-        `Access Denied: Unable to assume role. Please verify that the IAM Role's Trust Policy includes your External ID: "${externalId}" and trusts Platform Account: "${process.env.PLATFORM_AWS_ACCOUNT_ID || '123456789012'}"`
+        `Access Denied: Unable to assume role. Please verify that the IAM Role's Trust Policy includes your External ID: "${externalId}" and trusts Platform Account: "${trustedAccount}"`
       );
     } else if (error.name === 'MalformedPolicyDocument' || error.__type?.includes('MalformedPolicyDocument')) {
       throw new Error('Role trust policy is malformed. Please redeploy via the provided CloudFormation template.');

@@ -8,6 +8,9 @@ export const dynamic = 'force-dynamic';
 export async function POST(req: Request) {
   try {
     const session = await getCurrentSession();
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized: Session required' }, { status: 401 });
+    }
     const { message, route, history } = await req.json();
 
     if (!message || typeof message !== 'string') {

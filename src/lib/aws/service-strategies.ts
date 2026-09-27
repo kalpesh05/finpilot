@@ -495,6 +495,30 @@ export const SERVICE_STRATEGIES: Record<string, ServiceStrategyDefinition> = {
       },
     ],
   },
+
+  apigateway: {
+    serviceKey: 'apigateway',
+    serviceName: 'Amazon API Gateway',
+    category: 'Application Integration & Ingress',
+    iconName: 'Globe',
+    description: 'Managed API ingress service for REST, HTTP, and WebSocket APIs.',
+    commonCostDrivers: [
+      { usageType: 'RestApi-Requests', description: 'Legacy v1 REST API requests ($3.50 per 1M).', impact: 'high' },
+      { usageType: 'HttpApi-Requests', description: 'Modern v2 HTTP API requests ($1.00 per 1M).', impact: 'medium' },
+      { usageType: 'DataTransfer-Out-Bytes', description: 'Egress payload transfer to Internet clients.', impact: 'medium' },
+    ],
+    strategies: [
+      {
+        tier: 'immediate',
+        title: 'Migrate REST APIs to HTTP APIs (71% Cost Reduction)',
+        description: 'HTTP APIs cost $1.00/M vs $3.50/M for REST APIs with lower latency and native OIDC authorization.',
+        savingsPotential: '71% cut on API Gateway request charges',
+        risk: 'Low Risk',
+        cliCommand: `aws apigatewayv2 create-api --name <API_NAME>-v2 --protocol-type HTTP`,
+        terraformCode: `resource "aws_apigatewayv2_api" "http" {\n  name          = "api-v2"\n  protocol_type = "HTTP"\n}`,
+      },
+    ],
+  },
 };
 
 /**
@@ -509,6 +533,7 @@ export function getServiceStrategyKey(rawServiceName: string): string {
   if (lower.includes('relational database') || lower.includes('rds')) return 'rds';
   if (lower.includes('virtual private cloud') || lower.includes('vpc') || lower.includes('nat gateway')) return 'vpc';
   if (lower.includes('lambda')) return 'lambda';
+  if (lower.includes('api gateway') || lower.includes('apigateway')) return 'apigateway';
   if (lower.includes('cloudwatch')) return 'cloudwatch';
   if (lower.includes('dynamodb')) return 'dynamodb';
   if (lower.includes('elastic block store') || lower.includes('ebs')) return 'ebs';

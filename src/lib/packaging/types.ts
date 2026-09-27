@@ -135,6 +135,7 @@ export const LENS_ROUTES: Record<WorkspaceLens, string[]> = {
     '/k8s-headroom',
     '/database-tuner',
     '/storage-lens',
+    '/serverless-tuner',
     '/cleanup',
     '/devops',
     '/iac',
@@ -155,6 +156,7 @@ export const LENS_ROUTES: Record<WorkspaceLens, string[]> = {
     '/unit-economics',
     '/data-transfer',
     '/forecast',
+    '/serverless-tuner',
     '/cost-categories',
     '/organizations',
     '/governance',
@@ -164,6 +166,7 @@ export const LENS_ROUTES: Record<WorkspaceLens, string[]> = {
   all: [
     '/',
     '/autopilot',
+    '/serverless-tuner',
     '/docs',
     '/copilot',
     '/multicloud',

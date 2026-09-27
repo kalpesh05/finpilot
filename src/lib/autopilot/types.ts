@@ -12,7 +12,7 @@ export type ActionExecutionStatus =
 
 export interface AutopilotAction {
   id: string;
-  serviceKey: 'ec2' | 'ebs' | 's3' | 'rds' | 'elasticache' | 'opensearch' | 'ecs' | 'networking';
+  serviceKey: 'ec2' | 'ebs' | 's3' | 'rds' | 'elasticache' | 'opensearch' | 'ecs' | 'networking' | 'lambda' | 'apigateway';
   serviceName: string;
   title: string;
   description: string;

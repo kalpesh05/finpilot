@@ -8,6 +8,9 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   try {
     const session = await getCurrentSession();
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized: Session required' }, { status: 401 });
+    }
 
     // Get active account
     const activeConnection = await db.awsConnection.findFirst({

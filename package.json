@@ -10,6 +10,9 @@
     "test": "tsx tests/run-all.ts",
     "prisma:generate": "prisma generate",
     "prisma:push": "prisma db push",
+    "db:postgres": "tsx scripts/migrate-to-postgres.ts",
+    "db:sqlite": "cp prisma/schema.sqlite.prisma prisma/schema.prisma && prisma generate",
+    "db:push:postgres": "prisma db push --schema=prisma/schema.postgresql.prisma",
     "deploy:aws": "tsx scripts/deploy-to-apprunner.ts"
   },
   "dependencies": {

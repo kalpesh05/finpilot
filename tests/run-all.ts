@@ -46,6 +46,9 @@ import { runEcsAutopilotTests } from './ecs-autopilot.test';
 import { runOpenSearchTunerTests } from './opensearch-tuner.test';
 import { runIamWizardTests } from './iam-wizard.test';
 import { runAutopilotCenterTests } from './autopilot-center.test';
+import { runServerlessTunerTests } from './serverless-tuner.test';
+import { runMySQLMigrationTests } from './mysql-migration.test';
+import { runAuthWallTenantIsolationTests } from './auth-wall-tenant-isolation.test';
 
 async function main() {
   const startTime = Date.now();
@@ -72,6 +75,7 @@ async function main() {
     await runCloudWatchTests();
     await runCloudWasteTests();
     await runMigrationTcoTests();
+    await runMySQLMigrationTests();
     await runCloudTrailTests();
     await runTagEnforcerTests();
     await runSpAutopilotTests();
@@ -100,6 +104,8 @@ async function main() {
     await runOpenSearchTunerTests();
     await runIamWizardTests();
     await runAutopilotCenterTests();
+    await runServerlessTunerTests();
+    await runAuthWallTenantIsolationTests();
 
     const elapsed = Date.now() - startTime;
     console.log('\n=============================================================');

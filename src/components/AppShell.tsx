@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, usePathname } from 'next/navigation';
 import Sidebar from './Sidebar';
 import Header from './Header';
 import { Sparkles, X } from 'lucide-react';
@@ -78,6 +78,26 @@ export default function AppShell({
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   }, []);
+
+  const pathname = usePathname();
+  const isPublicAuthPage =
+    pathname === '/login' ||
+    pathname === '/register' ||
+    pathname === '/landing' ||
+    pathname === '/security' ||
+    pathname === '/terms' ||
+    pathname === '/privacy';
+
+  if (isPublicAuthPage) {
+    return (
+      <ToastProvider>
+        <main className="min-h-screen bg-[#070b14] text-slate-100">
+          {children}
+          <ToastContainer />
+        </main>
+      </ToastProvider>
+    );
+  }
 
   const isBasicPlan = supportTier === 'basic_developer';
 

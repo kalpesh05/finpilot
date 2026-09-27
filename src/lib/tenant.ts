@@ -1,11 +1,33 @@
 import { db } from './db';
+import { getOptionalSession } from './auth';
 
 const DEFAULT_TENANT_NAME = 'Default Organization';
 
 /**
- * Retrieves or initializes the default active tenant with all connected AWS accounts.
+ * Retrieves the tenant for the currently authenticated user session.
+ * In production: strictly enforces session-based isolation.
+ * In development/test mode: falls back to the default tenant if no session is active.
  */
 export async function getOrCreateDefaultTenant() {
+  const session = await getOptionalSession();
+  if (session?.tenantId) {
+    const tenant = await db.tenant.findUnique({
+      where: { id: session.tenantId },
+      include: {
+        awsConnections: {
+          orderBy: { createdAt: 'asc' },
+        },
+      },
+    });
+    if (tenant) return tenant;
+  }
+
+  // In production, unauthenticated requests return null
+  if (process.env.NODE_ENV === 'production' && !session) {
+    return null as any;
+  }
+
+  // Development / Test mode fallback
   let tenant = await db.tenant.findFirst({
     include: {
       awsConnections: {

@@ -7,6 +7,9 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   try {
     const session = await getCurrentSession();
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized: Session required' }, { status: 401 });
+    }
     const summary = await getCrossCloudSummary(session.tenantId);
 
     return NextResponse.json({

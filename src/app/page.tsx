@@ -27,11 +27,25 @@ import ProgressiveDisclosureHomeView from '@/components/ProgressiveDisclosureHom
 import FinOpsTooltip from '@/components/FinOpsTooltip';
 import { getRankedActionList } from '@/lib/recommendations/action-ranker';
 import { ServerDataBridge } from '@/lib/data-source/client-context';
+import { getOptionalSession } from '@/lib/auth';
+import LandingPage from '@/app/landing/page';
 
 export const revalidate = 0;
 
 export default async function DashboardPage() {
-  const tenant = await getOrCreateDefaultTenant();
+  const session = await getOptionalSession();
+
+  // Public Auth Wall: Unauthenticated visitors see the public SaaS landing page
+  if (!session) {
+    return <LandingPage />;
+  }
+
+  let tenant;
+  try {
+    tenant = await getOrCreateDefaultTenant();
+  } catch (err) {
+    return <LandingPage />;
+  }
 
   const connection = await db.awsConnection.findFirst({
     where: { tenantId: tenant.id, isDefault: true },
@@ -176,6 +190,29 @@ export default async function DashboardPage() {
               </Link>
             }
           />
+
+          {/* AWS 24-Hour Telemetry Ingestion In Progress Banner */}
+          {costSnapshots.length === 0 && (
+            <div className="rounded-2xl bg-gradient-to-r from-blue-950/60 via-slate-900 to-indigo-950/60 border border-blue-500/30 p-5 sm:p-6 shadow-xl flex items-start space-x-4">
+              <div className="p-2.5 rounded-xl bg-blue-500/15 border border-blue-500/30 text-blue-400 shrink-0 mt-0.5">
+                <Clock className="w-5 h-5 animate-pulse text-cyan-400" />
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex items-center space-x-2">
+                  <h3 className="text-sm font-bold text-white">AWS Billing Telemetry Ingestion In Progress</h3>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-500/20 text-blue-300 border border-blue-500/30">
+                    Awaiting AWS Telemetry
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Your AWS cross-account IAM role is active and verified! If Cost Explorer was enabled recently on this account, AWS requires up to <strong className="text-white">12 to 24 hours</strong> to generate and compile your initial historical billing data.
+                </p>
+                <p className="text-[11px] text-slate-400">
+                  FinPilot runs automated hourly syncs and will populate your cost breakdown charts and anomaly hunter as soon as AWS publishes the dataset.
+                </p>
+              </div>
+            </div>
+          )}
 
           {/* Support-Tier Awareness Chip (Compact, graceful degradation) */}
           <div

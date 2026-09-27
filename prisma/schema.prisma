@@ -70,6 +70,7 @@ model AwsConnection {
   accountName         String    @default("Primary Account")
   awsAccountId        String?
   roleArn             String
+  primaryRegion       String    @default("us-east-1")
   externalIdEncrypted String
   externalIdHash      String    @unique
   connectionStatus    String    @default("pending") // pending, active, degraded, disconnected, failed

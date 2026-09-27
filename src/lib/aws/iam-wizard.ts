@@ -98,6 +98,7 @@ export const IAM_TIER_DEFINITIONS: Record<PermissionTier, IamTierDefinition> = {
       'ec2:StopInstances',
       's3:AbortMultipartUpload',
       's3:PutLifecycleConfiguration',
+      'lambda:UpdateFunctionConfiguration',
       'tag:TagResources',
     ],
   },
@@ -120,6 +121,7 @@ export const IAM_TIER_DEFINITIONS: Record<PermissionTier, IamTierDefinition> = {
       'ec2:StopInstances',
       's3:AbortMultipartUpload',
       's3:PutLifecycleConfiguration',
+      'lambda:UpdateFunctionConfiguration',
       'tag:TagResources',
       // Modernizer Write Permissions
       'ec2:ModifyInstanceAttribute',
@@ -131,6 +133,8 @@ export const IAM_TIER_DEFINITIONS: Record<PermissionTier, IamTierDefinition> = {
       'opensearch:UpdateDomainConfig',
       'ecs:UpdateService',
       'ecs:RegisterTaskDefinition',
+      'apigateway:POST',
+      'apigateway:PUT',
       'iam:PassRole',
       'ssm:SendCommand',
     ],
@@ -233,6 +237,23 @@ export const ACTION_REQUIRED_PERMISSIONS: Record<
     permissions: ['ecs:UpdateService'],
     explanation: 'Required to configure mixed capacity providers (FARGATE + FARGATE_SPOT) on ECS services.',
     defaultResource: 'arn:aws:ecs:*:*:service/*/*',
+  },
+
+  // Serverless: AWS Lambda & API Gateway
+  lambda_memory_rightsize: {
+    permissions: ['lambda:UpdateFunctionConfiguration'],
+    explanation: 'Required to rightsize Lambda function memory allocation based on observed peak CloudWatch usage.',
+    defaultResource: 'arn:aws:lambda:*:*:function:*',
+  },
+  lambda_arm64_modernize: {
+    permissions: ['lambda:UpdateFunctionConfiguration'],
+    explanation: 'Required to switch Lambda function runtime architecture to ARM64 Graviton for a 20% direct price cut.',
+    defaultResource: 'arn:aws:lambda:*:*:function:*',
+  },
+  apigateway_http_migration: {
+    permissions: ['apigateway:POST'],
+    explanation: 'Required to create modern HTTP API v2 target endpoints to replace expensive v1 REST APIs.',
+    defaultResource: 'arn:aws:apigateway:*::/apis*',
   },
 };
 

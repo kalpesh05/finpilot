@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request) {
   try {
-    const { accessKeyId, secretAccessKey, region } = await req.json();
+    const { accessKeyId, secretAccessKey, region, accountName } = await req.json();
 
     if (!accessKeyId || !secretAccessKey) {
       return NextResponse.json(

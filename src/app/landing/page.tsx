@@ -219,16 +219,16 @@ export default function LandingPage() {
 
           <div className="flex items-center space-x-3">
             <Link
-              href="/"
+              href="/login"
               className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition-all"
             >
               Sign In
             </Link>
             <Link
-              href="/connect"
+              href="/register"
               className="px-4 py-2 rounded-lg text-xs font-semibold bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white shadow-md shadow-blue-600/20 transition-all flex items-center space-x-1.5"
             >
-              <span>Connect Cloud</span>
+              <span>Start Free Audit</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
@@ -256,18 +256,18 @@ export default function LandingPage() {
 
           <div className="pt-4 flex flex-col sm:flex-row items-center justify-center gap-3">
             <Link
-              href="/"
+              href="/register"
               className="w-full sm:w-auto px-6 py-3.5 rounded-xl text-sm font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/30 transition-all flex items-center justify-center space-x-2"
             >
               <Sparkles className="w-4 h-4 text-cyan-300" />
-              <span>Launch Interactive Demo</span>
+              <span>Get Started Free</span>
             </Link>
             <Link
-              href="/connect"
+              href="/login"
               className="w-full sm:w-auto px-6 py-3.5 rounded-xl text-sm font-semibold bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-800 transition-all flex items-center justify-center space-x-2"
             >
               <ShieldCheck className="w-4 h-4 text-emerald-400" />
-              <span>Connect Read-Only AWS</span>
+              <span>Sign In to Organization</span>
             </Link>
           </div>
 
@@ -615,11 +615,12 @@ export default function LandingPage() {
             <span>&copy; {new Date().getFullYear()} FinOps Open-Source & Commercial Decision Platform.</span>
           </div>
 
-          <div className="flex items-center space-x-6 text-slate-400">
-            <Link href="/" className="hover:text-white transition-colors">App Dashboard</Link>
-            <Link href="/iac" className="hover:text-white transition-colors">IaC Guard</Link>
-            <Link href="/reports" className="hover:text-white transition-colors">Reports</Link>
-            <Link href="/connect" className="hover:text-white transition-colors">Connect</Link>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-slate-400">
+            <Link href="/security" className="hover:text-white transition-colors">Security Architecture</Link>
+            <Link href="/terms" className="hover:text-white transition-colors">Terms of Service</Link>
+            <Link href="/privacy" className="hover:text-white transition-colors">Privacy Policy</Link>
+            <Link href="/login" className="hover:text-white transition-colors">Sign In</Link>
+            <Link href="/register" className="text-cyan-400 hover:text-cyan-300 transition-colors font-medium">Start Free Audit</Link>
           </div>
         </div>
       </footer>

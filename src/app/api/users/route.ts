@@ -7,6 +7,9 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   try {
     const session = await getCurrentSession();
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized: Session required' }, { status: 401 });
+    }
 
     const users = await db.user.findMany({
       where: { tenantId: session.tenantId },
@@ -33,6 +36,9 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const session = await getCurrentSession();
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized: Session required' }, { status: 401 });
+    }
 
     // Verify Admin permission
     if (!hasPermission(session.role, 'manage_users')) {

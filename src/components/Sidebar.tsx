@@ -101,6 +101,7 @@ const NAV_SECTIONS: NavSection[] = [
       { href: '/database-tuner', label: 'RDS & Dynamo Tuner', icon: Server, badge: 'Tuner', badgeColor: 'emerald' },
       { href: '/elasticache-tuner', label: 'ElastiCache Tuner', icon: HardDrive, badge: 'Redis', badgeColor: 'emerald' },
       { href: '/opensearch-tuner', label: 'OpenSearch Tuner', icon: Search, badge: 'Warm', badgeColor: 'amber' },
+      { href: '/serverless-tuner', label: 'Serverless Tuner', icon: Zap, badge: 'Lambda', badgeColor: 'indigo' },
     ],
   },
   {

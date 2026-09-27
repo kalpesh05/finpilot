@@ -27,14 +27,14 @@ export default async function RootLayout({
 
   try {
     const tenant = await getOrCreateDefaultTenant();
-    const conn = tenant?.awsConnections?.find((a) => a.isDefault) || tenant?.awsConnections?.[0];
+    const conn = tenant?.awsConnections?.find((a: any) => a.isDefault) || tenant?.awsConnections?.[0];
     if (conn) {
       connectionStatus = conn.connectionStatus;
       isDemoMode = conn.isDemoMode;
       supportTier = conn.supportTier;
     }
   } catch (err) {
-    console.error('Failed to load tenant in RootLayout:', err);
+    // Unauthenticated visitor or static build pre-rendering: defaults safely to disconnected
   }
 
   return (

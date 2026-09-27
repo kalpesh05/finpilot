@@ -12,7 +12,7 @@ export interface AuthSession {
   tenantId: string;
 }
 
-const SESSION_COOKIE_NAME = 'aws_manager_session';
+export const SESSION_COOKIE_NAME = 'aws_manager_session';
 const SECRET = process.env.APP_ENCRYPTION_KEY || 'default-secret-encryption-key-32-chars';
 
 /**
@@ -68,18 +68,35 @@ export function verifySessionToken(token: string): AuthSession | null {
 }
 
 /**
- * Resolves the currently authenticated session or returns default admin session in local mode.
+ * Returns the session if validly authenticated, or null if no session.
  */
-export async function getCurrentSession(): Promise<AuthSession> {
-  const cookieStore = cookies();
-  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+export async function getOptionalSession(): Promise<AuthSession | null> {
+  try {
+    const cookieStore = cookies();
+    const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    if (token) {
+      const session = verifySessionToken(token);
+      if (session) return session;
+    }
+  } catch {
+    // cookies() might not be available in non-request contexts
+  }
+  return null;
+}
 
-  if (token) {
-    const session = verifySessionToken(token);
-    if (session) return session;
+/**
+ * Resolves the currently authenticated session or returns default admin session in local development/test mode.
+ */
+export async function getCurrentSession(): Promise<AuthSession | null> {
+  const session = await getOptionalSession();
+  if (session) return session;
+
+  // In production, never impersonate or leak default admin
+  if (process.env.NODE_ENV === 'production') {
+    return null;
   }
 
-  // Default fallback session for single-tenant local experience
+  // Development/Test fallback for single-tenant local experience
   const defaultUser = await db.user.findFirst({
     where: { isActive: true },
     orderBy: { createdAt: 'asc' },
