@@ -26,20 +26,103 @@ import {
   ExternalLink,
   ChevronRight,
   Sparkles,
+  Users,
+  UserCheck,
+  UserX,
+  Search,
+  Download,
+  Filter,
+  Eye,
+  Building2,
+  Globe,
+  Laptop,
+  ArrowUpRight,
+  History,
+  Shield,
+  Lock,
 } from 'lucide-react';
 import {
   AdminConsoleSummary,
   DatabaseOperationResult,
   DeadLetterMessage,
+  UserDirectoryItem,
+  UserActivityItem,
+  UserDirectoryMetrics,
 } from '@/lib/admin/types';
 
 export default function AdminConsolePage() {
   const [summary, setSummary] = useState<AdminConsoleSummary | null>(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'overview' | 'database' | 'dlq' | 'migrations' | 'audit'>('overview');
+  const [accessDenied, setAccessDenied] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<'users' | 'user_activity' | 'overview' | 'database' | 'dlq' | 'migrations' | 'audit'>('users');
   const [operationInProgress, setOperationInProgress] = useState<string | null>(null);
   const [lastOpResult, setLastOpResult] = useState<DatabaseOperationResult | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
+
+  // User management state
+  const [selectedUser, setSelectedUser] = useState<UserDirectoryItem | null>(null);
+  const [userSearch, setUserSearch] = useState('');
+  const [userRoleFilter, setUserRoleFilter] = useState('all');
+  const [userStatusFilter, setUserStatusFilter] = useState('all');
+
+  // User activity state
+  const [activityCategory, setActivityCategory] = useState('all');
+  const [activityUserFilter, setActivityUserFilter] = useState('all');
+  const [activitySearch, setActivitySearch] = useState('');
+
+  const toggleUserStatus = async (userId: string, currentStatus: boolean) => {
+    try {
+      setOperationInProgress(`user-status-${userId}`);
+      const res = await fetch('/api/admin/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'toggle_status', userId, isActive: !currentStatus }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setActionMessage(`User status changed to ${!currentStatus ? 'Active' : 'Suspended'}`);
+        fetchSummary();
+        if (selectedUser?.id === userId) {
+          setSelectedUser((prev) => (prev ? { ...prev, isActive: !currentStatus } : null));
+        }
+      } else {
+        setActionMessage(`Failed to update status: ${data.error}`);
+      }
+    } catch (err: any) {
+      setActionMessage(`Error: ${err.message}`);
+    } finally {
+      setOperationInProgress(null);
+    }
+  };
+
+  const updateUserRole = async (userId: string, newRole: 'admin' | 'finops_lead' | 'viewer') => {
+    try {
+      setOperationInProgress(`user-role-${userId}`);
+      const res = await fetch('/api/admin/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'update_role', userId, role: newRole }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setActionMessage(`Role updated to ${newRole}`);
+        fetchSummary();
+        if (selectedUser?.id === userId) {
+          setSelectedUser((prev) => (prev ? { ...prev, role: newRole } : null));
+        }
+      } else {
+        setActionMessage(`Failed to update role: ${data.error}`);
+      }
+    } catch (err: any) {
+      setActionMessage(`Error: ${err.message}`);
+    } finally {
+      setOperationInProgress(null);
+    }
+  };
+
+  const exportAuditCsv = () => {
+    window.open('/api/admin/activity?format=csv', '_blank');
+  };
 
   useEffect(() => {
     fetchSummary();
@@ -50,8 +133,15 @@ export default function AdminConsolePage() {
       setLoading(true);
       const res = await fetch('/api/admin');
       const data = await res.json();
+      if (res.status === 403 || res.status === 401 || !data.success) {
+        if (data.error && (data.error.includes('Forbidden') || data.error.includes('Unauthorized') || data.error.includes('privileges'))) {
+          setAccessDenied(data.error);
+          return;
+        }
+      }
       if (data.success) {
         setSummary(data);
+        setAccessDenied(null);
       }
     } catch (err) {
       console.error('Failed to fetch admin summary:', err);
@@ -148,6 +238,66 @@ export default function AdminConsolePage() {
   const tel = summary?.telemetry;
   const dbHealth = summary?.database;
 
+  const usersList = summary?.users || [];
+  const filteredUsers = usersList.filter((u) => {
+    const matchesSearch =
+      !userSearch.trim() ||
+      u.name.toLowerCase().includes(userSearch.toLowerCase()) ||
+      u.email.toLowerCase().includes(userSearch.toLowerCase()) ||
+      u.tenantName.toLowerCase().includes(userSearch.toLowerCase());
+    const matchesRole = userRoleFilter === 'all' || u.role === userRoleFilter;
+    const matchesStatus =
+      userStatusFilter === 'all' ||
+      (userStatusFilter === 'active' && u.isActive) ||
+      (userStatusFilter === 'suspended' && !u.isActive);
+    return matchesSearch && matchesRole && matchesStatus;
+  });
+
+  const rawActivities = summary?.userActivities || [];
+  const filteredActivities = rawActivities.filter((a) => {
+    const matchesUser =
+      activityUserFilter === 'all' ||
+      a.actorEmail.toLowerCase() === activityUserFilter.toLowerCase();
+    const matchesCategory =
+      activityCategory === 'all' || a.actionCategory === activityCategory;
+    const matchesSearch =
+      !activitySearch.trim() ||
+      a.action.toLowerCase().includes(activitySearch.toLowerCase()) ||
+      a.actorEmail.toLowerCase().includes(activitySearch.toLowerCase()) ||
+      a.actorName.toLowerCase().includes(activitySearch.toLowerCase()) ||
+      a.resource.toLowerCase().includes(activitySearch.toLowerCase()) ||
+      (a.details && a.details.toLowerCase().includes(activitySearch.toLowerCase()));
+    return matchesUser && matchesCategory && matchesSearch;
+  });
+
+  if (accessDenied) {
+    return (
+      <div className="min-h-screen bg-[#080c14] text-slate-100 flex items-center justify-center p-6">
+        <div className="max-w-md w-full p-8 rounded-2xl bg-[#0c1220] border border-rose-500/30 text-center shadow-2xl space-y-4">
+          <div className="w-16 h-16 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-400 flex items-center justify-center mx-auto shadow-lg shadow-rose-500/10">
+            <ShieldAlert className="w-8 h-8" />
+          </div>
+          <h2 className="text-xl font-bold text-white">Access Denied (403 Forbidden)</h2>
+          <p className="text-xs text-slate-400 leading-relaxed">
+            {accessDenied}
+          </p>
+          <div className="p-3 rounded-lg bg-slate-900 border border-slate-800 text-[11px] text-slate-400 font-mono text-left">
+            <span>Security Policy: RBAC Admin Gate</span>
+            <div className="text-rose-400 mt-0.5">Blast Radius: User Management, DB VACUUM & Audits</div>
+          </div>
+          <div className="pt-2">
+            <a
+              href="/"
+              className="inline-flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-lg shadow-blue-500/20 transition-all"
+            >
+              Return to FinOps Dashboard
+            </a>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#080c14] text-slate-100 p-6 lg:p-8">
       {/* ── Header ──────────────────────────────────────────────────────────── */}
@@ -205,94 +355,212 @@ export default function AdminConsolePage() {
       )}
 
       {/* ── Key Performance Indicators (KPIs) ───────────────────────────────── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-6">
-        {/* Process Uptime */}
-        <div className="p-5 rounded-xl bg-[#0c1220] border border-slate-800/80 relative overflow-hidden group hover:border-slate-700 transition-all">
-          <div className="flex items-center justify-between text-xs text-slate-400 font-medium">
-            <span>Process Uptime</span>
-            <div className="p-1.5 rounded-lg bg-blue-500/10 text-blue-400">
-              <Clock className="w-4 h-4" />
+      {activeTab === 'users' || activeTab === 'user_activity' ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-6">
+          {/* Total Registered Users */}
+          <div className="p-5 rounded-xl bg-[#0c1220] border border-blue-500/30 relative overflow-hidden group hover:border-blue-500/50 transition-all">
+            <div className="flex items-center justify-between text-xs text-blue-400 font-medium">
+              <span>Total Platform Users</span>
+              <div className="p-1.5 rounded-lg bg-blue-500/10 text-blue-400">
+                <Users className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="mt-3 flex items-baseline gap-2">
+              <span className="text-2xl lg:text-3xl font-bold text-white tracking-tight font-mono">
+                {summary?.userMetrics?.totalUsers || summary?.users?.length || 6}
+              </span>
+              <span className="text-xs text-emerald-400 font-medium">
+                {summary?.userMetrics?.activeUsers || 5} Active
+              </span>
+            </div>
+            <div className="mt-2 text-xs text-slate-400 flex items-center gap-1.5">
+              <span>{summary?.userMetrics?.adminCount || 2} Admins</span>
+              <span>•</span>
+              <span>{summary?.userMetrics?.finopsLeadCount || 2} Leads</span>
+              <span>•</span>
+              <span>{summary?.userMetrics?.viewerCount || 2} Viewers</span>
             </div>
           </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-xl lg:text-2xl font-bold text-white tracking-tight font-mono">
-              {tel?.formattedUptime || '3h 12m 45s'}
-            </span>
-          </div>
-          <div className="mt-2 flex items-center gap-2 text-xs text-slate-400">
-            <span>Node {tel?.nodeVersion || 'v20.x'}</span>
-            <span>•</span>
-            <span>PID: {tel?.pid}</span>
-          </div>
-        </div>
 
-        {/* Memory Footprint */}
-        <div className="p-5 rounded-xl bg-[#0c1220] border border-indigo-500/30 relative overflow-hidden group hover:border-indigo-500/50 transition-all">
-          <div className="flex items-center justify-between text-xs text-indigo-400 font-medium">
-            <span>Memory Footprint (RSS)</span>
-            <div className="p-1.5 rounded-lg bg-indigo-500/10 text-indigo-400">
-              <Cpu className="w-4 h-4" />
+          {/* Active Today / DAU */}
+          <div className="p-5 rounded-xl bg-[#0c1220] border border-emerald-500/30 relative overflow-hidden group hover:border-emerald-500/50 transition-all">
+            <div className="flex items-center justify-between text-xs text-emerald-400 font-medium">
+              <span>Active Today (DAU)</span>
+              <div className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-400">
+                <UserCheck className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="mt-3 flex items-baseline gap-2">
+              <span className="text-2xl lg:text-3xl font-bold text-white tracking-tight font-mono">
+                {summary?.userMetrics?.activeTodayCount || 4}
+              </span>
+              <span className="text-xs text-emerald-400 font-medium flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                Live Now
+              </span>
+            </div>
+            <div className="mt-2 text-xs text-slate-400">
+              Users with activity within last 24 hours
             </div>
           </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl lg:text-3xl font-bold text-white tracking-tight font-mono">
-              {tel?.memory.rssMb || '86.4'} MB
-            </span>
-          </div>
-          <div className="mt-2 flex items-center gap-2 text-xs text-indigo-400/90">
-            <span>Heap: {tel?.memory.heapUsedMb} MB</span>
-            <span>/</span>
-            <span>{tel?.memory.heapTotalMb} MB ({tel?.memory.heapUsedPercentage}%)</span>
-          </div>
-        </div>
 
-        {/* Database Health */}
-        <div className="p-5 rounded-xl bg-[#0c1220] border border-slate-800/80 relative overflow-hidden group hover:border-slate-700 transition-all">
-          <div className="flex items-center justify-between text-xs text-slate-400 font-medium">
-            <span>SQLite Database File</span>
-            <div className="p-1.5 rounded-lg bg-cyan-500/10 text-cyan-400">
-              <Database className="w-4 h-4" />
+          {/* Multi-Tenants Monitored */}
+          <div className="p-5 rounded-xl bg-[#0c1220] border border-indigo-500/30 relative overflow-hidden group hover:border-indigo-500/50 transition-all">
+            <div className="flex items-center justify-between text-xs text-indigo-400 font-medium">
+              <span>Organizations & Tenants</span>
+              <div className="p-1.5 rounded-lg bg-indigo-500/10 text-indigo-400">
+                <Building2 className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="mt-3 flex items-baseline gap-2">
+              <span className="text-2xl lg:text-3xl font-bold text-white tracking-tight font-mono">
+                {summary?.userMetrics?.totalTenants || 2}
+              </span>
+              <span className="text-xs text-indigo-400 font-medium">Isolated Orgs</span>
+            </div>
+            <div className="mt-2 text-xs text-slate-400">
+              Production HQ + Staging & R&D Cluster
             </div>
           </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl lg:text-3xl font-bold text-white tracking-tight font-mono">
-              {dbHealth?.fileSizeMb || '0.51'} MB
-            </span>
-            <span className="text-xs text-emerald-400 font-medium">WAL Mode</span>
-          </div>
-          <div className="mt-2 flex items-center gap-2 text-xs text-slate-400">
-            <span>Integrity: {dbHealth?.integrityStatus}</span>
-            <span>•</span>
-            <span>{dbHealth?.totalRecordsCount} records</span>
-          </div>
-        </div>
 
-        {/* Webhook DLQ Pending */}
-        <div className={`p-5 rounded-xl border relative overflow-hidden group transition-all ${
-          (summary?.pendingDlqCount || 0) > 0
-            ? 'bg-[#0c1220] border-rose-500/30 hover:border-rose-500/50'
-            : 'bg-[#0c1220] border-slate-800/80 hover:border-slate-700'
-        }`}>
-          <div className="flex items-center justify-between text-xs text-rose-400 font-medium">
-            <span>Webhook DLQ Pending</span>
-            <div className="p-1.5 rounded-lg bg-rose-500/10 text-rose-400">
-              <Radio className="w-4 h-4" />
+          {/* User Audit Events (24h) */}
+          <div className="p-5 rounded-xl bg-[#0c1220] border border-purple-500/30 relative overflow-hidden group hover:border-purple-500/50 transition-all">
+            <div className="flex items-center justify-between text-xs text-purple-400 font-medium">
+              <span>Logged Audit Events</span>
+              <button
+                onClick={exportAuditCsv}
+                title="Download CSV Audit"
+                className="p-1.5 rounded-lg bg-purple-500/10 hover:bg-purple-500/30 text-purple-400 transition-colors"
+              >
+                <Download className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="mt-3 flex items-baseline gap-2">
+              <span className="text-2xl lg:text-3xl font-bold text-purple-400 tracking-tight font-mono">
+                {summary?.userActivities?.length || 10}
+              </span>
+              <span className="text-xs text-slate-400 font-medium">events recorded</span>
+            </div>
+            <div className="mt-2 text-xs text-purple-300/80 flex items-center justify-between">
+              <span>Remediations, Logins, Scans</span>
+              <span className="underline cursor-pointer hover:text-white" onClick={exportAuditCsv}>CSV export</span>
             </div>
           </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl lg:text-3xl font-bold text-rose-400 tracking-tight font-mono">
-              {summary?.pendingDlqCount || 0}
-            </span>
-            <span className="text-xs text-rose-400/80 font-medium">alerts queued</span>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-6">
+          {/* Process Uptime */}
+          <div className="p-5 rounded-xl bg-[#0c1220] border border-slate-800/80 relative overflow-hidden group hover:border-slate-700 transition-all">
+            <div className="flex items-center justify-between text-xs text-slate-400 font-medium">
+              <span>Process Uptime</span>
+              <div className="p-1.5 rounded-lg bg-blue-500/10 text-blue-400">
+                <Clock className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="mt-3 flex items-baseline gap-2">
+              <span className="text-xl lg:text-2xl font-bold text-white tracking-tight font-mono">
+                {tel?.formattedUptime || '3h 12m 45s'}
+              </span>
+            </div>
+            <div className="mt-2 flex items-center gap-2 text-xs text-slate-400">
+              <span>Node {tel?.nodeVersion || 'v20.x'}</span>
+              <span>•</span>
+              <span>PID: {tel?.pid}</span>
+            </div>
           </div>
-          <div className="mt-2 text-xs text-slate-400">
-            Failed outbound webhooks
+
+          {/* Memory Footprint */}
+          <div className="p-5 rounded-xl bg-[#0c1220] border border-indigo-500/30 relative overflow-hidden group hover:border-indigo-500/50 transition-all">
+            <div className="flex items-center justify-between text-xs text-indigo-400 font-medium">
+              <span>Memory Footprint (RSS)</span>
+              <div className="p-1.5 rounded-lg bg-indigo-500/10 text-indigo-400">
+                <Cpu className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="mt-3 flex items-baseline gap-2">
+              <span className="text-2xl lg:text-3xl font-bold text-white tracking-tight font-mono">
+                {tel?.memory.rssMb || '86.4'} MB
+              </span>
+            </div>
+            <div className="mt-2 flex items-center gap-2 text-xs text-indigo-400/90">
+              <span>Heap: {tel?.memory.heapUsedMb} MB</span>
+              <span>/</span>
+              <span>{tel?.memory.heapTotalMb} MB ({tel?.memory.heapUsedPercentage}%)</span>
+            </div>
+          </div>
+
+          {/* Database Health */}
+          <div className="p-5 rounded-xl bg-[#0c1220] border border-slate-800/80 relative overflow-hidden group hover:border-slate-700 transition-all">
+            <div className="flex items-center justify-between text-xs text-slate-400 font-medium">
+              <span>SQLite Database File</span>
+              <div className="p-1.5 rounded-lg bg-cyan-500/10 text-cyan-400">
+                <Database className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="mt-3 flex items-baseline gap-2">
+              <span className="text-2xl lg:text-3xl font-bold text-white tracking-tight font-mono">
+                {dbHealth?.fileSizeMb || '0.51'} MB
+              </span>
+              <span className="text-xs text-emerald-400 font-medium">WAL Mode</span>
+            </div>
+            <div className="mt-2 flex items-center gap-2 text-xs text-slate-400">
+              <span>Integrity: {dbHealth?.integrityStatus}</span>
+              <span>•</span>
+              <span>{dbHealth?.totalRecordsCount} records</span>
+            </div>
+          </div>
+
+          {/* Webhook DLQ Pending */}
+          <div className={`p-5 rounded-xl border relative overflow-hidden group transition-all ${
+            (summary?.pendingDlqCount || 0) > 0
+              ? 'bg-[#0c1220] border-rose-500/30 hover:border-rose-500/50'
+              : 'bg-[#0c1220] border-slate-800/80 hover:border-slate-700'
+          }`}>
+            <div className="flex items-center justify-between text-xs text-rose-400 font-medium">
+              <span>Webhook DLQ Pending</span>
+              <div className="p-1.5 rounded-lg bg-rose-500/10 text-rose-400">
+                <Radio className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="mt-3 flex items-baseline gap-2">
+              <span className="text-2xl lg:text-3xl font-bold text-rose-400 tracking-tight font-mono">
+                {summary?.pendingDlqCount || 0}
+              </span>
+              <span className="text-xs text-rose-400/80 font-medium">alerts queued</span>
+            </div>
+            <div className="mt-2 text-xs text-slate-400">
+              Failed outbound webhooks
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* ── Sub-Navigation Tabs ──────────────────────────────────────────────── */}
       <div className="flex items-center gap-3 mt-8 border-b border-slate-800/80 pb-3 overflow-x-auto">
+        <button
+          onClick={() => setActiveTab('users')}
+          className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
+            activeTab === 'users'
+              ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
+              : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+          }`}
+        >
+          <Users className="w-3.5 h-3.5" />
+          User Directory & Details ({summary?.userMetrics?.totalUsers || summary?.users?.length || 6})
+        </button>
+
+        <button
+          onClick={() => setActiveTab('user_activity')}
+          className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
+            activeTab === 'user_activity'
+              ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
+              : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+          }`}
+        >
+          <History className="w-3.5 h-3.5" />
+          User Activity Audit Trail ({summary?.userActivities?.length || 10})
+        </button>
+
         <button
           onClick={() => setActiveTab('overview')}
           className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
@@ -353,6 +621,360 @@ export default function AdminConsolePage() {
           Security Audit Stream
         </button>
       </div>
+
+      {/* ── TAB: User Directory & Details ────────────────────────────────────── */}
+      {activeTab === 'users' && (
+        <div className="mt-6 space-y-6">
+          {/* Search & Filter Header */}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 bg-[#0c1220] p-4 rounded-xl border border-slate-800/80">
+            <div className="flex flex-1 flex-wrap items-center gap-3">
+              <div className="relative flex-1 min-w-[220px]">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Search by name, email, or tenant..."
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                  className="w-full pl-9 pr-4 py-2 bg-slate-900 border border-slate-700/80 rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+
+              {/* Role Filter */}
+              <select
+                value={userRoleFilter}
+                onChange={(e) => setUserRoleFilter(e.target.value)}
+                className="bg-slate-900 border border-slate-700 text-xs text-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:border-blue-500"
+              >
+                <option value="all">All Roles</option>
+                <option value="admin">Admin</option>
+                <option value="finops_lead">FinOps Lead</option>
+                <option value="viewer">Viewer</option>
+              </select>
+
+              {/* Status Filter */}
+              <select
+                value={userStatusFilter}
+                onChange={(e) => setUserStatusFilter(e.target.value)}
+                className="bg-slate-900 border border-slate-700 text-xs text-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:border-blue-500"
+              >
+                <option value="all">All Statuses</option>
+                <option value="active">Active Only</option>
+                <option value="suspended">Suspended Only</option>
+              </select>
+            </div>
+
+            <div className="text-xs text-slate-400 font-mono shrink-0">
+              Showing <strong className="text-white">{filteredUsers.length}</strong> of {usersList.length} users
+            </div>
+          </div>
+
+          {/* Users Table */}
+          <div className="bg-[#0c1220] border border-slate-800/80 rounded-xl overflow-hidden shadow-xl">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-900/60 border-b border-slate-800 text-slate-400 uppercase tracking-wider text-[11px] font-semibold">
+                  <tr>
+                    <th className="py-3.5 px-4">User & Identity</th>
+                    <th className="py-3.5 px-4">Organization / Tenant</th>
+                    <th className="py-3.5 px-4">Role Tier</th>
+                    <th className="py-3.5 px-4">Status</th>
+                    <th className="py-3.5 px-4">Last Active</th>
+                    <th className="py-3.5 px-4">Lifetime Actions</th>
+                    <th className="py-3.5 px-4 text-right">Inspection</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/60">
+                  {filteredUsers.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-10 text-center text-slate-400">
+                        No team members matching your search filters.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredUsers.map((user) => (
+                      <tr key={user.id} className="hover:bg-slate-800/30 transition-colors">
+                        {/* User & Identity */}
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-3">
+                            <div className="relative">
+                              <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-blue-600 via-indigo-600 to-cyan-500 flex items-center justify-center font-bold text-white text-xs">
+                                {user.name ? user.name.slice(0, 2).toUpperCase() : user.email.slice(0, 2).toUpperCase()}
+                              </div>
+                              <span
+                                className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-[#0c1220] ${
+                                  user.isActive ? 'bg-emerald-400' : 'bg-slate-500'
+                                }`}
+                              />
+                            </div>
+                            <div>
+                              <div className="font-semibold text-white flex items-center gap-1.5">
+                                {user.name}
+                                {user.role === 'admin' && (
+                                  <span className="text-[10px] px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-400 font-mono border border-rose-500/30">
+                                    Super
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-slate-400 font-mono">
+                                {user.email}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+
+                        {/* Organization */}
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-1.5 text-slate-300">
+                            <Building2 className="w-3.5 h-3.5 text-slate-500" />
+                            <span className="font-medium">{user.tenantName}</span>
+                          </div>
+                          <div className="text-[10px] text-slate-500 font-mono mt-0.5">
+                            {user.connectedAccountsCount} AWS Accounts Attached
+                          </div>
+                        </td>
+
+                        {/* Role Tier */}
+                        <td className="py-3.5 px-4">
+                          <select
+                            value={user.role}
+                            onChange={(e) => updateUserRole(user.id, e.target.value as any)}
+                            disabled={operationInProgress === `user-role-${user.id}`}
+                            className={`text-[11px] font-semibold px-2 py-1 rounded-lg border focus:outline-none transition-colors ${
+                              user.role === 'admin'
+                                ? 'bg-rose-500/10 text-rose-300 border-rose-500/30'
+                                : user.role === 'finops_lead'
+                                ? 'bg-blue-500/10 text-blue-300 border-blue-500/30'
+                                : 'bg-slate-800 text-slate-300 border-slate-700'
+                            }`}
+                          >
+                            <option value="admin">Admin</option>
+                            <option value="finops_lead">FinOps Lead</option>
+                            <option value="viewer">Viewer</option>
+                          </select>
+                        </td>
+
+                        {/* Status */}
+                        <td className="py-3.5 px-4">
+                          <button
+                            onClick={() => toggleUserStatus(user.id, user.isActive)}
+                            disabled={operationInProgress === `user-status-${user.id}`}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-all ${
+                              user.isActive
+                                ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/20'
+                                : 'bg-amber-500/10 text-amber-400 border-amber-500/30 hover:bg-amber-500/20'
+                            }`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                user.isActive ? 'bg-emerald-400' : 'bg-amber-400'
+                              }`}
+                            />
+                            {user.isActive ? 'Active' : 'Suspended'}
+                          </button>
+                        </td>
+
+                        {/* Last Active */}
+                        <td className="py-3.5 px-4">
+                          <div className="text-slate-200 font-medium">
+                            {new Date(user.lastActiveAt).toLocaleDateString()}
+                          </div>
+                          <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                            {user.lastIpAddress}
+                          </div>
+                        </td>
+
+                        {/* Lifetime Actions */}
+                        <td className="py-3.5 px-4">
+                          <div className="font-mono font-bold text-white text-xs">
+                            {user.actionsCount}
+                          </div>
+                          <div className="text-[10px] text-slate-500">
+                            audited actions
+                          </div>
+                        </td>
+
+                        {/* Actions */}
+                        <td className="py-3.5 px-4 text-right">
+                          <button
+                            onClick={() => setSelectedUser(user)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-blue-600 hover:text-white text-slate-300 border border-slate-700/80 transition-all font-semibold"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            Inspect
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── TAB: User Activity Audit Trail ──────────────────────────────────── */}
+      {activeTab === 'user_activity' && (
+        <div className="mt-6 space-y-4">
+          {/* Filter Header with Export */}
+          <div className="bg-[#0c1220] border border-slate-800/80 rounded-xl p-5 shadow-xl">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
+              <div>
+                <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+                  <History className="w-4 h-4 text-blue-400" />
+                  Audit-Grade User Activity Stream
+                </h3>
+                <p className="text-xs text-slate-400 mt-1">
+                  Complete non-repudiable log of who executed remediations, altered governance policies, or queried Copilot.
+                </p>
+              </div>
+
+              <button
+                onClick={exportAuditCsv}
+                className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-md shadow-emerald-500/20 transition-all self-start md:self-auto"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Export Audit (CSV)
+              </button>
+            </div>
+
+            {/* Filter Controls */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-4">
+              {/* Search */}
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Search action, resource, details, IP..."
+                  value={activitySearch}
+                  onChange={(e) => setActivitySearch(e.target.value)}
+                  className="w-full pl-9 pr-3 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+
+              {/* User filter */}
+              <select
+                value={activityUserFilter}
+                onChange={(e) => setActivityUserFilter(e.target.value)}
+                className="bg-slate-900 border border-slate-700 text-xs text-slate-300 rounded-lg px-3 py-1.5 focus:outline-none focus:border-blue-500"
+              >
+                <option value="all">All Actors / Users</option>
+                {usersList.map((u) => (
+                  <option key={u.id} value={u.email}>
+                    {u.name} ({u.email})
+                  </option>
+                ))}
+              </select>
+
+              {/* Category filter */}
+              <select
+                value={activityCategory}
+                onChange={(e) => setActivityCategory(e.target.value)}
+                className="bg-slate-900 border border-slate-700 text-xs text-slate-300 rounded-lg px-3 py-1.5 focus:outline-none focus:border-blue-500"
+              >
+                <option value="all">All Categories</option>
+                <option value="auth">Auth & Access</option>
+                <option value="remediation">Cloud Remediation</option>
+                <option value="governance">FinOps Policies & IaC</option>
+                <option value="ai">AI Copilot</option>
+                <option value="account">Cloud Connections</option>
+                <option value="settings">Admin & Team Settings</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Activity Cards List */}
+          <div className="space-y-3">
+            {filteredActivities.length === 0 ? (
+              <div className="bg-[#0c1220] border border-slate-800/80 rounded-xl p-8 text-center text-slate-400 text-xs">
+                No user activities found matching the selected filters.
+              </div>
+            ) : (
+              filteredActivities.map((act) => (
+                <div
+                  key={act.id}
+                  className="p-4 rounded-xl bg-[#0c1220] border border-slate-800/80 hover:border-slate-700 transition-all flex flex-col md:flex-row md:items-center justify-between gap-4"
+                >
+                  <div className="flex items-start gap-3">
+                    <div
+                      className={`p-2 rounded-lg shrink-0 ${
+                        act.actionCategory === 'remediation'
+                          ? 'bg-emerald-500/10 text-emerald-400'
+                          : act.actionCategory === 'auth'
+                          ? 'bg-blue-500/10 text-blue-400'
+                          : act.actionCategory === 'ai'
+                          ? 'bg-indigo-500/10 text-indigo-400'
+                          : act.actionCategory === 'governance'
+                          ? 'bg-purple-500/10 text-purple-400'
+                          : 'bg-amber-500/10 text-amber-400'
+                      }`}
+                    >
+                      {act.actionCategory === 'remediation' ? (
+                        <Zap className="w-4 h-4" />
+                      ) : act.actionCategory === 'auth' ? (
+                        <KeyRound className="w-4 h-4" />
+                      ) : act.actionCategory === 'ai' ? (
+                        <Sparkles className="w-4 h-4" />
+                      ) : act.actionCategory === 'governance' ? (
+                        <ShieldCheck className="w-4 h-4" />
+                      ) : (
+                        <Activity className="w-4 h-4" />
+                      )}
+                    </div>
+
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-xs font-bold text-white">
+                          {act.action}
+                        </span>
+                        <span
+                          className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase ${
+                            act.status === 'SUCCESS'
+                              ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                              : act.status === 'FAILED'
+                              ? 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
+                              : 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
+                          }`}
+                        >
+                          {act.status}
+                        </span>
+                        <span className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400 font-mono">
+                          {act.actionCategory}
+                        </span>
+                      </div>
+
+                      {act.details && (
+                        <div className="text-xs text-slate-200 mt-1 font-medium">
+                          {act.details}
+                        </div>
+                      )}
+
+                      <div className="text-[11px] text-slate-400 mt-1 flex flex-wrap items-center gap-3">
+                        <span>
+                          Resource:{' '}
+                          <code className="text-cyan-300 font-mono">{act.resource}</code>
+                        </span>
+                        <span>•</span>
+                        <span>
+                          Actor: <strong className="text-slate-200">{act.actorName}</strong> ({act.actorEmail})
+                        </span>
+                        <span>•</span>
+                        <span>
+                          IP: <code className="text-slate-400 font-mono">{act.ipAddress}</code>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="text-right shrink-0 font-mono text-[11px] text-slate-400">
+                    {new Date(act.timestamp).toLocaleString()}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
 
       {/* ── TAB 1: Runtime & Telemetry ──────────────────────────────────────── */}
       {activeTab === 'overview' && (
@@ -761,6 +1383,183 @@ export default function AdminConsolePage() {
           </div>
         </div>
       )}
+
+      {/* ── User Detail Drawer ──────────────────────────────────────────────── */}
+      {selectedUser && (
+        <div className="fixed inset-0 z-50 overflow-hidden flex justify-end">
+          {/* Backdrop */}
+          <div
+            onClick={() => setSelectedUser(null)}
+            className="fixed inset-0 bg-black/60 backdrop-blur-sm transition-opacity"
+          />
+
+          {/* Drawer Container */}
+          <div className="relative w-full max-w-xl bg-[#090d16] border-l border-slate-800 shadow-2xl h-full flex flex-col z-10 animate-slideInRight overflow-y-auto">
+            {/* Drawer Header */}
+            <div className="p-6 border-b border-slate-800/80 bg-slate-900/40 sticky top-0 backdrop-blur-md z-10 flex items-start justify-between gap-4">
+              <div className="flex items-center gap-4">
+                <div className="w-12 h-12 rounded-xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-cyan-500 flex items-center justify-center font-bold text-white text-lg shadow-lg shadow-blue-500/20">
+                  {selectedUser.name ? selectedUser.name.slice(0, 2).toUpperCase() : selectedUser.email.slice(0, 2).toUpperCase()}
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-lg font-bold text-white">{selectedUser.name}</h2>
+                    <span
+                      className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase ${
+                        selectedUser.isActive
+                          ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                          : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
+                      }`}
+                    >
+                      {selectedUser.isActive ? 'Active' : 'Suspended'}
+                    </span>
+                  </div>
+                  <div className="text-xs text-slate-400 font-mono mt-0.5">
+                    {selectedUser.email}
+                  </div>
+                </div>
+              </div>
+
+              <button
+                onClick={() => setSelectedUser(null)}
+                className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white hover:bg-slate-700 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Drawer Body */}
+            <div className="p-6 space-y-6">
+              {/* Identity & Account Specs */}
+              <div>
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3 flex items-center gap-1.5">
+                  <Shield className="w-3.5 h-3.5 text-blue-400" />
+                  Identity & Session Profile
+                </h3>
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  <div className="p-3 rounded-lg bg-slate-900/60 border border-slate-800">
+                    <span className="text-slate-500 block text-[10px] uppercase font-mono">User ID</span>
+                    <span className="font-mono text-white font-medium break-all">{selectedUser.id}</span>
+                  </div>
+                  <div className="p-3 rounded-lg bg-slate-900/60 border border-slate-800">
+                    <span className="text-slate-500 block text-[10px] uppercase font-mono">Tenant / Org</span>
+                    <span className="text-white font-medium">{selectedUser.tenantName}</span>
+                  </div>
+                  <div className="p-3 rounded-lg bg-slate-900/60 border border-slate-800">
+                    <span className="text-slate-500 block text-[10px] uppercase font-mono">Last Known IP</span>
+                    <span className="font-mono text-slate-200">{selectedUser.lastIpAddress}</span>
+                  </div>
+                  <div className="p-3 rounded-lg bg-slate-900/60 border border-slate-800">
+                    <span className="text-slate-500 block text-[10px] uppercase font-mono">Member Since</span>
+                    <span className="text-slate-200">{new Date(selectedUser.createdAt).toLocaleDateString()}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Administrative Controls */}
+              <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800 space-y-3">
+                <h4 className="text-xs font-semibold text-white">Administrative Actions</h4>
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-slate-400">Assigned Role:</span>
+                    <select
+                      value={selectedUser.role}
+                      onChange={(e) => updateUserRole(selectedUser.id, e.target.value as any)}
+                      disabled={operationInProgress === `user-role-${selectedUser.id}`}
+                      className="bg-slate-800 border border-slate-700 text-xs font-semibold text-white rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-blue-500"
+                    >
+                      <option value="admin">Superadmin</option>
+                      <option value="finops_lead">FinOps Lead</option>
+                      <option value="viewer">Viewer</option>
+                    </select>
+                  </div>
+
+                  <button
+                    onClick={() => toggleUserStatus(selectedUser.id, selectedUser.isActive)}
+                    disabled={operationInProgress === `user-status-${selectedUser.id}`}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                      selectedUser.isActive
+                        ? 'bg-amber-600/20 text-amber-300 hover:bg-amber-600 hover:text-white border border-amber-500/30'
+                        : 'bg-emerald-600/20 text-emerald-300 hover:bg-emerald-600 hover:text-white border border-emerald-500/30'
+                    }`}
+                  >
+                    {selectedUser.isActive ? 'Suspend User Access' : 'Reactivate User'}
+                  </button>
+                </div>
+              </div>
+
+              {/* RBAC Effective Permissions Matrix */}
+              <div>
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3 flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 text-indigo-400" />
+                  Effective Role Permissions
+                </h3>
+                <div className="divide-y divide-slate-800/80 rounded-xl border border-slate-800 bg-slate-900/40 text-xs">
+                  {[
+                    { label: 'One-Click Cloud Remediation (EBS, EC2, NAT)', allowed: selectedUser.role === 'admin' },
+                    { label: 'Connect & Disconnect AWS Accounts', allowed: selectedUser.role === 'admin' },
+                    { label: 'Manage Platform Users & Team Roles', allowed: selectedUser.role === 'admin' },
+                    { label: 'Create & Enforce FinOps Rego Policies', allowed: selectedUser.role === 'admin' || selectedUser.role === 'finops_lead' },
+                    { label: 'Run IaC Terraform & Drift Cost Scans', allowed: selectedUser.role === 'admin' || selectedUser.role === 'finops_lead' },
+                    { label: 'Query Deterministic Copilot & Anomaly Hunter', allowed: true },
+                    { label: 'Export Executive Audit Reports (PDF/CSV)', allowed: true },
+                    { label: 'View Cost & Resource Dashboards', allowed: true },
+                  ].map((perm, idx) => (
+                    <div key={idx} className="p-3 flex items-center justify-between">
+                      <span className="text-slate-300">{perm.label}</span>
+                      {perm.allowed ? (
+                        <span className="flex items-center gap-1 text-[11px] text-emerald-400 font-semibold">
+                          <Check className="w-3.5 h-3.5" /> Allowed
+                        </span>
+                      ) : (
+                        <span className="flex items-center gap-1 text-[11px] text-slate-500">
+                          <X className="w-3.5 h-3.5" /> Restricted
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* This User's Specific Activity Stream */}
+              <div>
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3 flex items-center gap-1.5">
+                  <History className="w-3.5 h-3.5 text-blue-400" />
+                  Recent Actions by {selectedUser.name}
+                </h3>
+                <div className="space-y-2">
+                  {rawActivities.filter((a) => a.actorEmail.toLowerCase() === selectedUser.email.toLowerCase()).length === 0 ? (
+                    <div className="p-4 rounded-lg bg-slate-900/40 border border-slate-800 text-xs text-slate-400 text-center">
+                      No recorded audit events for this specific user yet.
+                    </div>
+                  ) : (
+                    rawActivities
+                      .filter((a) => a.actorEmail.toLowerCase() === selectedUser.email.toLowerCase())
+                      .map((act) => (
+                        <div
+                          key={act.id}
+                          className="p-3 rounded-lg bg-slate-900/60 border border-slate-800/80 text-xs space-y-1"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-mono font-bold text-white">{act.action}</span>
+                            <span className="text-[10px] text-slate-500 font-mono">
+                              {new Date(act.timestamp).toLocaleTimeString()}
+                            </span>
+                          </div>
+                          {act.details && <div className="text-slate-300 text-[11px]">{act.details}</div>}
+                          <div className="text-[10px] text-slate-500 font-mono">
+                            Resource: {act.resource} • IP: {act.ipAddress}
+                          </div>
+                        </div>
+                      ))
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
+

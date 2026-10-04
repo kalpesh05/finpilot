@@ -11,6 +11,7 @@ import {
   ExternalLink,
   ShieldCheck,
   Zap,
+  X,
 } from 'lucide-react';
 import { useToast } from '@/lib/toast-context';
 
@@ -28,9 +29,18 @@ export interface ActiveDeploymentItem {
   rollbackCommand: string;
 }
 
-export default function ActiveDeploymentsBanner() {
+interface ActiveDeploymentsBannerProps {
+  connectionStatus?: string;
+  isDemoMode?: boolean;
+}
+
+export default function ActiveDeploymentsBanner({
+  connectionStatus = 'disconnected',
+  isDemoMode = false,
+}: ActiveDeploymentsBannerProps) {
   const { toast } = useToast();
   const [isOpen, setIsOpen] = useState(false);
+  const [isDismissed, setIsDismissed] = useState(false);
   const [isAborting, setIsAborting] = useState<string | null>(null);
   const [isSwitching, setIsSwitching] = useState<string | null>(null);
 
@@ -50,6 +60,11 @@ export default function ActiveDeploymentsBanner() {
       rollbackCommand: 'aws rds delete-blue-green-deployment --blue-green-deployment-identifier bg-prod-rds-graviton-01 --delete-target false',
     },
   ]);
+
+  // Do not show flight control banner if dismissed or if account is not connected/demo
+  if (isDismissed || (connectionStatus !== 'active' && !isDemoMode)) {
+    return null;
+  }
 
   if (deployments.length === 0) {
     return null;
@@ -140,6 +155,15 @@ export default function ActiveDeploymentsBanner() {
           >
             <RotateCcw className="w-3 h-3 text-rose-400" />
             {isAborting ? 'Rolling back...' : '1-Click Abort Shadow'}
+          </button>
+
+          <button
+            onClick={() => setIsDismissed(true)}
+            className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            title="Dismiss banner"
+            aria-label="Dismiss banner"
+          >
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>

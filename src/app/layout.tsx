@@ -2,6 +2,7 @@ import React from 'react';
 import './globals.css';
 import AppShell from '@/components/AppShell';
 import { getOrCreateDefaultTenant } from '@/lib/tenant';
+import { getOptionalSession } from '@/lib/auth';
 
 export const metadata = {
   title: 'FinPilot — FinOps & DevOps Decision Platform',
@@ -21,20 +22,23 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const session = await getOptionalSession();
   let connectionStatus = 'disconnected';
   let isDemoMode = false;
   let supportTier = 'unknown';
 
-  try {
-    const tenant = await getOrCreateDefaultTenant();
-    const conn = tenant?.awsConnections?.find((a: any) => a.isDefault) || tenant?.awsConnections?.[0];
-    if (conn) {
-      connectionStatus = conn.connectionStatus;
-      isDemoMode = conn.isDemoMode;
-      supportTier = conn.supportTier;
+  if (session) {
+    try {
+      const tenant = await getOrCreateDefaultTenant();
+      const conn = tenant?.awsConnections?.find((a: any) => a.isDefault) || tenant?.awsConnections?.[0];
+      if (conn) {
+        connectionStatus = conn.connectionStatus;
+        isDemoMode = conn.isDemoMode;
+        supportTier = conn.supportTier;
+      }
+    } catch (err) {
+      // Unauthenticated visitor or static build pre-rendering: defaults safely to disconnected
     }
-  } catch (err) {
-    // Unauthenticated visitor or static build pre-rendering: defaults safely to disconnected
   }
 
   return (
@@ -44,6 +48,7 @@ export default async function RootLayout({
           connectionStatus={connectionStatus}
           isDemoMode={isDemoMode}
           supportTier={supportTier}
+          isAuthenticated={Boolean(session)}
         >
           {children}
         </AppShell>

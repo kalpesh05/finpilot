@@ -142,7 +142,7 @@ const NAV_SECTIONS: NavSection[] = [
       { href: '/billing', label: 'Customer Billing', icon: CreditCard },
       { href: '/connect', label: 'Cloud Connections', icon: KeyRound },
       { href: '/settings', label: 'Platform Settings', icon: Settings },
-      { href: '/admin', label: 'Platform Operations', icon: ShieldAlert, badge: 'Admin', badgeColor: 'rose' },
+      { href: '/admin', label: 'Platform & Users Admin', icon: ShieldAlert, badge: 'Admin', badgeColor: 'rose' },
     ],
   },
 ];
@@ -177,12 +177,29 @@ export default function Sidebar({
     setSearchTerm,
   } = usePersona();
 
+  const [currentUserRole, setCurrentUserRole] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    fetch('/api/auth')
+      .then((r) => r.json())
+      .then((data) => {
+        if (data.authenticated && data.user) {
+          setCurrentUserRole(data.user.role);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   // Filter sections dynamically based on active persona lens, active packs, and search term
   const visibleSections = React.useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
 
     return NAV_SECTIONS.map((section) => {
       const filteredItems = section.items.filter((item) => {
+        // 0. Hide Admin item for non-admin roles
+        if (item.href === '/admin' && currentUserRole && currentUserRole !== 'admin') {
+          return false;
+        }
         // 1. Pack and Persona Lens filter
         if (!isRouteVisible(item.href)) {
           return false;

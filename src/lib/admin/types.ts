@@ -92,6 +92,46 @@ export interface PlatformAuditItem {
   status: 'SUCCESS' | 'WARNING' | 'FAILED';
 }
 
+export interface UserDirectoryItem {
+  id: string;
+  email: string;
+  name: string;
+  role: 'admin' | 'finops_lead' | 'viewer';
+  tenantId: string;
+  tenantName: string;
+  isActive: boolean;
+  createdAt: string;
+  lastLoginAt: string;
+  lastActiveAt: string;
+  lastIpAddress: string;
+  actionsCount: number;
+  connectedAccountsCount: number;
+}
+
+export interface UserActivityItem {
+  id: string;
+  timestamp: string;
+  actorEmail: string;
+  actorName: string;
+  action: string;
+  actionCategory: 'auth' | 'remediation' | 'governance' | 'ai' | 'account' | 'settings';
+  resource: string;
+  status: 'SUCCESS' | 'WARNING' | 'FAILED';
+  ipAddress: string;
+  details?: string;
+}
+
+export interface UserDirectoryMetrics {
+  totalUsers: number;
+  activeUsers: number;
+  adminCount: number;
+  finopsLeadCount: number;
+  viewerCount: number;
+  totalTenants: number;
+  activeTodayCount: number;
+  actionsLast24hCount: number;
+}
+
 export interface AdminConsoleSummary {
   telemetry: SystemTelemetry;
   database: DatabaseHealth;
@@ -100,4 +140,8 @@ export interface AdminConsoleSummary {
   migrations: PrismaMigrationRecord[];
   envChecks: EnvVariableCheck[];
   recentAuditLogs: PlatformAuditItem[];
+  users: UserDirectoryItem[];
+  userMetrics: UserDirectoryMetrics;
+  userActivities: UserActivityItem[];
 }
+

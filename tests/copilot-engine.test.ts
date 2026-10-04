@@ -5,12 +5,16 @@ import { db } from '../src/lib/db';
 export async function runCopilotTests() {
   console.log('  🧪 Running AI FinOps Copilot Engine Tests...');
 
-  // Query tenant ID from DB
-  const tenant = await db.tenant.findFirst();
-  const tenantId = tenant ? tenant.id : 'demo-tenant';
+  const savedKey = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
 
-  // Test 1: Anomaly Intent
-  const spikeRes = await processCopilotQuery(tenantId, 'Why did our spend spike recently?');
+  try {
+    // Query tenant ID from DB
+    const tenant = await db.tenant.findFirst().catch(() => null);
+    const tenantId = tenant ? tenant.id : 'demo-tenant';
+
+    // Test 1: Anomaly Intent
+    const spikeRes = await processCopilotQuery(tenantId, 'Why did our spend spike recently?');
   assert(spikeRes.reply.includes('Spend Anomaly Analysis'), 'Must identify spend anomaly intent');
   assert(spikeRes.codeSnippet !== undefined, 'Must provide remediation command');
   assert(spikeRes.suggestions.length > 0, 'Must provide follow-up suggestions');
@@ -56,4 +60,7 @@ export async function runCopilotTests() {
   assert(routeRes.reply.includes('Data Transfer Radar'), 'Must identify active route guide');
 
   console.log('  ✅ AI FinOps Copilot Engine Tests Passed!');
+  } finally {
+    if (savedKey) process.env.GEMINI_API_KEY = savedKey;
+  }
 }

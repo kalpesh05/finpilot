@@ -6,11 +6,24 @@ import {
   retryAllDeadLetterMessages,
   purgeDeadLetterQueue,
 } from '@/lib/admin/admin-engine';
+import { getCurrentSession, hasPermission } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request) {
   try {
+    const session = await getCurrentSession();
+    if (!session) {
+      return NextResponse.json({ success: false, error: 'Unauthorized: Session required' }, { status: 401 });
+    }
+
+    if (!hasPermission(session.role, 'manage_users')) {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden: Superadmin privileges required to execute maintenance operations.' },
+        { status: 403 }
+      );
+    }
+
     const tenant = await getOrCreateDefaultTenant();
     const body = await req.json();
     const { operation, messageId } = body;

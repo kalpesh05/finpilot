@@ -464,9 +464,9 @@ export default function LandingPage() {
             {pricingTiers.map((tier, idx) => (
               <div
                 key={idx}
-                className={`rounded-2xl p-8 flex flex-col justify-between transition-all ${
+                className={`rounded-2xl p-8 flex flex-col justify-between transition-all relative ${
                   tier.highlight
-                    ? 'bg-gradient-to-b from-blue-950/60 via-slate-900 to-slate-950 border-2 border-blue-500 shadow-2xl shadow-blue-500/10 relative scale-105'
+                    ? 'bg-gradient-to-b from-blue-950/60 via-slate-900 to-slate-950 border-2 border-blue-500 shadow-2xl shadow-blue-500/10 scale-105'
                     : 'bg-slate-900/60 border border-slate-800 hover:border-slate-700'
                 }`}
               >

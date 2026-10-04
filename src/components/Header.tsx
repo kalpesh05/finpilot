@@ -4,7 +4,6 @@ import React, { useState, useEffect, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { Menu, Search, RefreshCw, CheckCircle2, AlertCircle, Bot, LogOut, User as UserIcon, Building2, ChevronDown, Settings as SettingsIcon } from 'lucide-react';
 import AccountSwitcher from './AccountSwitcher';
-import PersonaLensSwitcher from './PersonaLensSwitcher';
 import ViewModeSwitcher from './ViewModeSwitcher';
 import ExecutionModeSwitcher from './ExecutionModeSwitcher';
 import ActiveDeploymentsBanner from './ActiveDeploymentsBanner';
@@ -187,7 +186,7 @@ export default function Header({
 
   return (
     <>
-      <ActiveDeploymentsBanner />
+      <ActiveDeploymentsBanner connectionStatus={connectionStatus} isDemoMode={isDemoMode} />
       <header className="h-14 shrink-0 sticky top-0 z-40 flex items-center border-b border-slate-800/80 bg-[#090d16]/90 backdrop-blur-md px-3 sm:px-4 gap-2 sm:gap-4">
         {/* ── Mobile menu toggle ───────────────────────────────────────────── */}
         <button
@@ -216,19 +215,18 @@ export default function Header({
           {/* Vertical divider */}
           <div className="hidden sm:block w-px h-5 bg-slate-800 shrink-0" />
 
-          {/* Account Switcher — moved from navbar to here */}
+          {/* Account Switcher */}
           <div className="shrink-0">
             <AccountSwitcher />
           </div>
 
           {/* Vertical divider */}
-          <div className="hidden md:block w-px h-5 bg-slate-800 shrink-0" />
+          <div className="hidden xl:block w-px h-5 bg-slate-800 shrink-0" />
 
-          {/* Persona Perspective Lens & Safety Mode Switchers */}
-          <div className="hidden md:flex items-center gap-2 shrink-0">
+          {/* Execution & View Mode Switchers */}
+          <div className="hidden xl:flex items-center gap-2 shrink-0">
             <ExecutionModeSwitcher />
             <ViewModeSwitcher />
-            <PersonaLensSwitcher />
           </div>
         </div>
 

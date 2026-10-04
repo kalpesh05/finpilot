@@ -135,6 +135,22 @@ export const ROUTE_DATA_REGISTRY: Record<string, RouteRegistryEntry> = {
     source: 'SQLite Database Prune / Vaccum',
     delivery: 'LIVE',
   },
+  '/api/admin/users': {
+    endpoint: '/api/admin/users',
+    name: 'User Directory & Role Management',
+    dataType: 'REAL',
+    environment: 'LOCAL',
+    source: 'Prisma User & Tenant Stores',
+    delivery: 'LIVE',
+  },
+  '/api/admin/activity': {
+    endpoint: '/api/admin/activity',
+    name: 'User Activity & Audit Stream',
+    dataType: 'REAL',
+    environment: 'LOCAL',
+    source: 'PlatformAuditLog & User Activity Engine',
+    delivery: 'LIVE',
+  },
   '/api/alerts/config': {
     endpoint: '/api/alerts/config',
     name: 'Alert Notification Settings',

@@ -20,6 +20,7 @@ interface AppShellProps {
   connectionStatus?: string;
   isDemoMode?: boolean;
   supportTier?: string;
+  isAuthenticated?: boolean;
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -28,6 +29,7 @@ export default function AppShell({
   connectionStatus = 'disconnected',
   isDemoMode = false,
   supportTier = 'unknown',
+  isAuthenticated = false,
 }: AppShellProps) {
   const router = useRouter();
 
@@ -81,6 +83,7 @@ export default function AppShell({
 
   const pathname = usePathname();
   const isPublicAuthPage =
+    (!isAuthenticated && pathname === '/') ||
     pathname === '/login' ||
     pathname === '/register' ||
     pathname === '/landing' ||
@@ -143,6 +146,7 @@ export default function AppShell({
               <Header
                 onMenuClick={() => setIsMobileOpen((prev) => !prev)}
                 connectionStatus={connectionStatus}
+                isDemoMode={isDemoMode}
                 supportTier={supportTier}
               />
 

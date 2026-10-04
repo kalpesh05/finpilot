@@ -8,6 +8,12 @@ import {
   purgeDeadLetterQueue,
   getEnvironmentChecks,
   PRISMA_MIGRATIONS_LEDGER,
+  getUserDirectoryAndMetrics,
+  getUserActivities,
+  toggleAdminUserStatus,
+  updateAdminUserRole,
+  recordAdminUserActivity,
+  getAdminConsoleSummary,
 } from '../src/lib/admin/admin-engine';
 
 function assert(condition: boolean, message: string) {
@@ -91,6 +97,61 @@ export async function runAdminConsoleTests() {
   assert(!!stripeCheck, 'STRIPE_SECRET_KEY must be evaluated');
   assert(stripeCheck.maskedValue.includes('...'), 'STRIPE_SECRET_KEY must be masked');
   console.log('    ✓ Environment variables check and SOC 2 secrets masking verified');
+
+  // 7. Validate User Directory & Metrics
+  const { users, metrics } = await getUserDirectoryAndMetrics();
+  assert(users.length >= 5, 'User directory must have at least 5 registered members');
+  assert(metrics.totalUsers >= 5, 'Total users metric must be >= 5');
+  assert(metrics.activeUsers >= 4, 'Active users metric must be >= 4');
+  assert(metrics.adminCount >= 1, 'Admin count must be >= 1');
+  assert(metrics.totalTenants >= 2, 'Total tenants must reflect multi-tenancy (>= 2)');
+  const adminUser = users.find((u) => u.email === 'admin@finpilot.internal');
+  assert(!!adminUser, 'admin@finpilot.internal must be present in directory');
+  assert(adminUser.role === 'admin', 'Default admin must hold admin role');
+  assert(adminUser.lastActiveAt.length > 0, 'Last active timestamp must be recorded');
+  console.log('    ✓ User directory, tenant affiliations, and KPI metrics verified');
+
+  // 8. Validate User Status and Role Modifications
+  const targetUser = users.find((u) => u.email === 'alex.viewer@partner.internal');
+  assert(!!targetUser, 'alex.viewer must exist');
+  await updateAdminUserRole(targetUser.id, 'finops_lead');
+  assert(targetUser.role === 'finops_lead', 'Role must update to finops_lead');
+
+  await toggleAdminUserStatus(targetUser.id, false);
+  assert(targetUser.isActive === false, 'User status must toggle to suspended (isActive: false)');
+  await toggleAdminUserStatus(targetUser.id, true);
+  assert(targetUser.isActive === true, 'User status must toggle back to active');
+  console.log('    ✓ User role elevation and active/suspension toggles verified');
+
+  // 9. Validate Audit-Grade User Activity Stream
+  const activities = getUserActivities();
+  assert(activities.length >= 10, 'Activity stream must contain at least 10 logged operations');
+  const loginAct = activities.find((a) => a.action === 'USER_LOGIN');
+  assert(!!loginAct, 'Must contain USER_LOGIN activity');
+  assert(loginAct.status === 'SUCCESS', 'Login status must be SUCCESS');
+
+  // Test custom activity recording
+  const recorded = recordAdminUserActivity({
+    actorEmail: 'test-auditor@company.internal',
+    actorName: 'Audit Inspector',
+    action: 'POLICY_OVERRIDE_APPROVED',
+    actionCategory: 'governance',
+    resource: 'Policy: FIN-004',
+    status: 'SUCCESS',
+    ipAddress: '10.0.99.1',
+    details: 'Temporary cost threshold exception granted',
+  });
+  assert(recorded.id.startsWith('act-'), 'Recorded item must receive act- ID');
+  const filtered = getUserActivities({ userEmail: 'test-auditor@company.internal' });
+  assert(filtered.length >= 1, 'Filtered user activities must return newly recorded event');
+  console.log('    ✓ Audit-grade user activity stream, filtering, and event recording verified');
+
+  // 10. Validate Master Aggregator (Summary)
+  const masterSummary = await getAdminConsoleSummary();
+  assert(masterSummary.users.length >= 5, 'Master summary must include users list');
+  assert(masterSummary.userActivities.length >= 10, 'Master summary must include user activities');
+  assert(masterSummary.userMetrics.totalUsers >= 5, 'Master summary must include user metrics');
+  console.log('    ✓ Master AdminConsoleSummary aggregation verified');
 
   console.log('  ✅ FinPilot Internal Admin & Platform Operations tests passed successfully!\n');
 }

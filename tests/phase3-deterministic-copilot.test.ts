@@ -6,9 +6,13 @@ import { db } from '../src/lib/db';
 export async function runPhase3DeterministicCopilotTests() {
   console.log('  🧪 Running Phase 3: Deterministic LLM Copilot & Zero-Hallucination Tests...');
 
-  // Setup tenant
-  const tenant = await db.tenant.findFirst();
-  const tenantId = tenant ? tenant.id : 'demo-tenant';
+  const savedKey = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+
+  try {
+    // Setup tenant
+    const tenant = await db.tenant.findFirst();
+    const tenantId = tenant ? tenant.id : 'demo-tenant';
 
   // ─── Test 1: Deterministic Data Layer Direct Verification ──────────────────
   const rdsContext = await getRdsDeterministicContext(tenantId);
@@ -94,5 +98,8 @@ export async function runPhase3DeterministicCopilotTests() {
   assert(highBillRes.reply.includes('| **1. Storage** |'), 'Must include markdown comparison table');
   assert(highBillRes.verifiedFacts && highBillRes.verifiedFacts.length >= 3, 'Must ground in live account telemetry');
 
-  console.log('  ✅ Phase 3: Deterministic LLM Copilot & Zero-Hallucination Tests Passed!');
+    console.log('  ✅ Phase 3: Deterministic LLM Copilot & Zero-Hallucination Tests Passed!');
+  } finally {
+    if (savedKey) process.env.GEMINI_API_KEY = savedKey;
+  }
 }

@@ -9,6 +9,24 @@ export async function runPhase2SafetyTierTests() {
   const tenant = await db.tenant.findFirst();
   const tenantId = tenant ? tenant.id : 'demo-tenant';
 
+  // Ensure an active AWS connection exists for tenant
+  let conn = await db.awsConnection.findFirst({ where: { tenantId } });
+  if (!conn) {
+    await db.awsConnection.create({
+      data: {
+        tenantId,
+        awsAccountId: '123456789012',
+        accountName: 'Demo Production Account',
+        roleArn: 'arn:aws:iam::123456789012:role/FinPilotReadOnlyRole',
+        externalIdEncrypted: 'test-encrypted-ext-id',
+        externalIdHash: 'test-hash-' + Date.now(),
+        connectionStatus: 'active',
+        isDemoMode: true,
+        primaryRegion: 'us-east-1',
+      },
+    });
+  }
+
   // Ensure an active recommendation exists
   let rec = await db.computeRecommendation.findFirst({
     where: { tenantId, isActive: true },

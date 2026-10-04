@@ -22,6 +22,7 @@ const PUBLIC_PATHS = [
 
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
+  const hostname = req.headers.get('host') || '';
 
   // 1. Allow Next.js static assets and image optimization
   if (
@@ -32,29 +33,44 @@ export function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
+  // 2. Identify if request is arriving through an Admin Subdomain or Vercel URL
+  // Matches: admin.yourdomain.com, finpilot-admin.vercel.app, admin-finpilot.vercel.app, ops.yourdomain.com
+  const isAdminDomain =
+    hostname.startsWith('admin.') ||
+    hostname.startsWith('ops.') ||
+    hostname.includes('-admin.') ||
+    hostname.includes('admin-') ||
+    hostname.startsWith('admin-');
+
   const sessionCookie = req.cookies.get(SESSION_COOKIE_NAME)?.value;
   const isAuthenticated = Boolean(sessionCookie);
 
-  // 2. Check if visiting auth pages (/login, /register) while already logged in
+  // 3. Subdomain-based routing: On admin subdomain, rewrite root '/' directly to '/admin'
+  if (isAdminDomain && pathname === '/') {
+    if (!isAuthenticated && process.env.NODE_ENV === 'production') {
+      const loginUrl = new URL('/login', req.url);
+      loginUrl.searchParams.set('redirect', '/admin');
+      return NextResponse.redirect(loginUrl);
+    }
+    const url = req.nextUrl.clone();
+    url.pathname = '/admin';
+    return NextResponse.rewrite(url);
+  }
+
+  // 4. Check if visiting auth pages (/login, /register) while already logged in
   if (isAuthenticated && (pathname === '/login' || pathname === '/register')) {
-    const destination = req.nextUrl.searchParams.get('redirect') || '/';
+    const destination = req.nextUrl.searchParams.get('redirect') || (isAdminDomain ? '/admin' : '/');
     return NextResponse.redirect(new URL(destination, req.url));
   }
 
-  // 3. Allow public routes
+  // 5. Allow public routes
   const isPublicPath = PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith('/api/auth/'));
-  if (isPublicPath) {
+  if (isPublicPath && !isAdminDomain) {
     return NextResponse.next();
   }
 
-  // 4. In development/test mode, allow seamless local inspection if requested
-  if (process.env.NODE_ENV !== 'production' && !isAuthenticated) {
-    // If not in production and visiting internal routes, let them pass if no explicit login is required
-    // return NextResponse.next();
-  }
-
-  // 5. In production mode (or strict auth mode), redirect unauthenticated users to /login
-  if (!isAuthenticated) {
+  // 6. In production mode (or strict auth mode), redirect unauthenticated users to /login
+  if (!isAuthenticated && process.env.NODE_ENV === 'production') {
     // API routes return 401 Unauthorized
     if (pathname.startsWith('/api/')) {
       return NextResponse.json(
