@@ -271,13 +271,13 @@ export default function DatabaseTunerPage() {
           </div>
           <div className="mt-3">
             <div className="text-2xl font-bold text-white font-mono">
-              ${summary?.currentMonthlySpendUsd.toLocaleString('en-US', { minimumFractionDigits: 2 }) || '7,420.00'}
+              ${(summary?.currentMonthlySpendUsd ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
               <span className="text-xs text-slate-400 font-sans font-normal ml-1">/ mo</span>
             </div>
             <div className="flex items-center gap-2 mt-1 text-xs text-slate-400">
-              <span>{summary?.rdsInstancesCount || 6} RDS instances</span>
+              <span>{summary?.rdsInstancesCount ?? 0} RDS instances</span>
               <span>•</span>
-              <span>{summary?.dynamoTablesCount || 5} DynamoDB tables</span>
+              <span>{summary?.dynamoTablesCount ?? 0} DynamoDB tables</span>
             </div>
           </div>
         </div>
@@ -292,12 +292,12 @@ export default function DatabaseTunerPage() {
           </div>
           <div className="mt-3">
             <div className="text-2xl font-bold text-cyan-300 font-mono">
-              ${summary?.optimizedMonthlySpendUsd.toLocaleString('en-US', { minimumFractionDigits: 2 }) || '4,779.80'}
+              ${(summary?.optimizedMonthlySpendUsd ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
               <span className="text-xs text-slate-400 font-sans font-normal ml-1">/ mo</span>
             </div>
             <div className="flex items-center gap-1.5 mt-1 text-xs text-cyan-400 font-medium">
               <TrendingDown className="w-3.5 h-3.5" />
-              <span>{summary?.savingsPercentage || 35.6}% total cost reduction</span>
+              <span>{(summary?.savingsPercentage ?? 0).toFixed(1)}% total cost reduction</span>
             </div>
           </div>
         </div>
@@ -312,11 +312,11 @@ export default function DatabaseTunerPage() {
           </div>
           <div className="mt-3">
             <div className="text-2xl font-bold text-emerald-300 font-mono">
-              +${summary?.netMonthlySavingsUsd.toLocaleString('en-US', { minimumFractionDigits: 2 }) || '2,640.20'}
+              +${(summary?.netMonthlySavingsUsd ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
               <span className="text-xs text-emerald-400/80 font-sans font-normal ml-1">/ mo</span>
             </div>
             <div className="flex items-center gap-1.5 mt-1 text-xs text-emerald-400 font-mono">
-              <span>${summary?.annualizedSavingsUsd.toLocaleString('en-US', { minimumFractionDigits: 2 }) || '31,682.40'}</span>
+              <span>${(summary?.annualizedSavingsUsd ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}</span>
               <span className="text-emerald-500/80 font-sans">/ yr annualized</span>
             </div>
           </div>
@@ -332,13 +332,13 @@ export default function DatabaseTunerPage() {
           </div>
           <div className="mt-3">
             <div className="text-2xl font-bold text-amber-400 font-mono">
-              ${((summary?.iopsWasteSavingsUsd || 490) + (summary?.devMultiAzWasteSavingsUsd || 204)).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+              ${((summary?.iopsWasteSavingsUsd ?? 0) + (summary?.devMultiAzWasteSavingsUsd ?? 0)).toLocaleString('en-US', { minimumFractionDigits: 2 })}
               <span className="text-xs text-slate-400 font-sans font-normal ml-1">/ mo</span>
             </div>
             <div className="flex items-center gap-2 mt-1 text-xs text-slate-400">
-              <span>io1 IOPS ($490)</span>
+              <span>io1 IOPS (${(summary?.iopsWasteSavingsUsd ?? 0).toFixed(0)})</span>
               <span>•</span>
-              <span>Dev Multi-AZ ($204)</span>
+              <span>Dev Multi-AZ (${(summary?.devMultiAzWasteSavingsUsd ?? 0).toFixed(0)})</span>
             </div>
           </div>
         </div>
@@ -359,13 +359,13 @@ export default function DatabaseTunerPage() {
           <div className="flex items-center gap-4 text-xs">
             <div className="flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-blue-500"></span>
-              <span className="text-slate-300">RDS & Aurora: ${summary?.rdsMonthlySpendUsd || '4,850.00'}</span>
-              <span className="text-emerald-400 font-mono">(-${summary?.rdsSavingsUsd || '1,446.20'})</span>
+              <span className="text-slate-300">RDS & Aurora: ${(summary?.rdsMonthlySpendUsd ?? 0).toFixed(2)}</span>
+              <span className="text-emerald-400 font-mono">(-${(summary?.rdsSavingsUsd ?? 0).toFixed(2)})</span>
             </div>
             <div className="flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-indigo-500"></span>
-              <span className="text-slate-300">DynamoDB: ${summary?.dynamoMonthlySpendUsd || '2,570.00'}</span>
-              <span className="text-emerald-400 font-mono">(-${summary?.dynamoSavingsUsd || '1,194.00'})</span>
+              <span className="text-slate-300">DynamoDB: ${(summary?.dynamoMonthlySpendUsd ?? 0).toFixed(2)}</span>
+              <span className="text-emerald-400 font-mono">(-${(summary?.dynamoSavingsUsd ?? 0).toFixed(2)})</span>
             </div>
           </div>
         </div>
@@ -373,12 +373,12 @@ export default function DatabaseTunerPage() {
         {/* Stacked Bar */}
         <div className="h-4 rounded-full overflow-hidden flex bg-slate-800/80 p-0.5 border border-slate-700/50">
           <div
-            style={{ width: `${((summary?.rdsMonthlySpendUsd || 4850) / (summary?.currentMonthlySpendUsd || 7420)) * 100}%` }}
+            style={{ width: `${(summary?.currentMonthlySpendUsd ?? 0) > 0 ? (((summary?.rdsMonthlySpendUsd ?? 0) / summary!.currentMonthlySpendUsd) * 100) : 50}%` }}
             className="h-full bg-gradient-to-r from-blue-500 to-cyan-500 rounded-l-full transition-all duration-500"
             title="RDS & Aurora Spend"
           />
           <div
-            style={{ width: `${((summary?.dynamoMonthlySpendUsd || 2570) / (summary?.currentMonthlySpendUsd || 7420)) * 100}%` }}
+            style={{ width: `${(summary?.currentMonthlySpendUsd ?? 0) > 0 ? (((summary?.dynamoMonthlySpendUsd ?? 0) / summary!.currentMonthlySpendUsd) * 100) : 50}%` }}
             className="h-full bg-gradient-to-r from-indigo-500 to-purple-500 rounded-r-full transition-all duration-500"
             title="DynamoDB Spend"
           />
@@ -388,27 +388,27 @@ export default function DatabaseTunerPage() {
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mt-4 text-xs">
           <div className="p-2.5 rounded-xl bg-slate-800/40 border border-slate-800 text-slate-300">
             <span className="text-slate-400 block text-[11px]">io1 / io2 IOPS Waste</span>
-            <span className="font-semibold text-white font-mono mt-0.5 block">${summary?.iopsWasteSavingsUsd || 490}/mo</span>
+            <span className="font-semibold text-white font-mono mt-0.5 block">${(summary?.iopsWasteSavingsUsd ?? 0).toFixed(2)}/mo</span>
             <span className="text-[10px] text-emerald-400">Migrate to gp3</span>
           </div>
           <div className="p-2.5 rounded-xl bg-slate-800/40 border border-slate-800 text-slate-300">
             <span className="text-slate-400 block text-[11px]">Dev / Staging Multi-AZ</span>
-            <span className="font-semibold text-white font-mono mt-0.5 block">${summary?.devMultiAzWasteSavingsUsd || 204}/mo</span>
+            <span className="font-semibold text-white font-mono mt-0.5 block">${(summary?.devMultiAzWasteSavingsUsd ?? 0).toFixed(2)}/mo</span>
             <span className="text-[10px] text-emerald-400">Single-AZ + Snapshots</span>
           </div>
           <div className="p-2.5 rounded-xl bg-slate-800/40 border border-slate-800 text-slate-300">
             <span className="text-slate-400 block text-[11px]">Graviton3 Modernization</span>
-            <span className="font-semibold text-white font-mono mt-0.5 block">${summary?.gravitonUpgradeSavingsUsd || 721.20}/mo</span>
+            <span className="font-semibold text-white font-mono mt-0.5 block">${(summary?.gravitonUpgradeSavingsUsd ?? 0).toFixed(2)}/mo</span>
             <span className="text-[10px] text-emerald-400">db.r7g / db.m7g</span>
           </div>
           <div className="p-2.5 rounded-xl bg-slate-800/40 border border-slate-800 text-slate-300">
             <span className="text-slate-400 block text-[11px]">DynamoDB On-Demand</span>
-            <span className="font-semibold text-white font-mono mt-0.5 block">${summary?.dynamoOnDemandSavingsUsd || 664}/mo</span>
+            <span className="font-semibold text-white font-mono mt-0.5 block">${(summary?.dynamoOnDemandSavingsUsd ?? 0).toFixed(2)}/mo</span>
             <span className="text-[10px] text-emerald-400">Cut idle provisioned units</span>
           </div>
           <div className="p-2.5 rounded-xl bg-slate-800/40 border border-slate-800 text-slate-300">
             <span className="text-slate-400 block text-[11px]">Dead GSI Pruning</span>
-            <span className="font-semibold text-white font-mono mt-0.5 block">${summary?.dynamoGsiWasteSavingsUsd || 98}/mo</span>
+            <span className="font-semibold text-white font-mono mt-0.5 block">${(summary?.dynamoGsiWasteSavingsUsd ?? 0).toFixed(2)}/mo</span>
             <span className="text-[10px] text-emerald-400">Zero-read write mirroring</span>
           </div>
         </div>
@@ -431,7 +431,7 @@ export default function DatabaseTunerPage() {
           <div className="text-right">
             <span className="text-xs text-slate-400">Simulated Net Impact:</span>
             <div className="text-lg font-bold text-emerald-300 font-mono">
-              +${summary?.netMonthlySavingsUsd.toFixed(2)}/mo
+              +${(summary?.netMonthlySavingsUsd ?? 0).toFixed(2)}/mo
             </div>
           </div>
         </div>
@@ -445,7 +445,7 @@ export default function DatabaseTunerPage() {
                 Eliminate $0.065/IOPS storage premium with gp3 (3,000 free IOPS)
               </p>
               <span className="inline-block mt-2 text-[10px] font-mono text-emerald-400">
-                +$490.00 / month savings
+                {summary?.iopsWasteSavingsUsd ? `+$${summary.iopsWasteSavingsUsd.toFixed(2)}/mo savings` : '$0.00/mo savings'}
               </span>
             </div>
             <button
@@ -470,7 +470,7 @@ export default function DatabaseTunerPage() {
                 De-provision idle standby replicas on non-prod instances
               </p>
               <span className="inline-block mt-2 text-[10px] font-mono text-emerald-400">
-                +$204.00 / month savings
+                {summary?.devMultiAzWasteSavingsUsd ? `+$${summary.devMultiAzWasteSavingsUsd.toFixed(2)}/mo savings` : '$0.00/mo savings'}
               </span>
             </div>
             <button
@@ -507,7 +507,7 @@ export default function DatabaseTunerPage() {
             />
             <div className="flex justify-between text-[10px] text-slate-500 mt-1">
               <span>0% (x86 only)</span>
-              <span>100% (+$721.20/mo)</span>
+              <span>100% {summary?.gravitonUpgradeSavingsUsd ? `(+$${summary.gravitonUpgradeSavingsUsd.toFixed(2)}/mo)` : '(+$0.00/mo)'}</span>
             </div>
           </div>
 
@@ -519,7 +519,7 @@ export default function DatabaseTunerPage() {
                 Convert bursty/idle tables with &lt;20% utilization
               </p>
               <span className="inline-block mt-2 text-[10px] font-mono text-emerald-400">
-                +$664.00 / month savings
+                {summary?.dynamoOnDemandSavingsUsd ? `+$${summary.dynamoOnDemandSavingsUsd.toFixed(2)}/mo savings` : '$0.00/mo savings'}
               </span>
             </div>
             <button
@@ -544,7 +544,7 @@ export default function DatabaseTunerPage() {
                 Delete unused secondary indexes replicating all writes
               </p>
               <span className="inline-block mt-2 text-[10px] font-mono text-emerald-400">
-                +$98.00 / month savings
+                {summary?.dynamoGsiWasteSavingsUsd ? `+$${summary.dynamoGsiWasteSavingsUsd.toFixed(2)}/mo savings` : '$0.00/mo savings'}
               </span>
             </div>
             <button
@@ -591,7 +591,7 @@ export default function DatabaseTunerPage() {
               }`}
             >
               <Database className="w-3.5 h-3.5" />
-              Amazon RDS & Aurora Fleet ({summary?.rdsInstancesCount || 6})
+              Amazon RDS & Aurora Fleet ({summary?.rdsInstancesCount ?? 0})
             </button>
             <button
               onClick={() => setActiveTab('dynamo')}
@@ -602,7 +602,7 @@ export default function DatabaseTunerPage() {
               }`}
             >
               <Layers className="w-3.5 h-3.5" />
-              Amazon DynamoDB Tables & GSIs ({summary?.dynamoTablesCount || 5})
+              Amazon DynamoDB Tables & GSIs ({summary?.dynamoTablesCount ?? 0})
             </button>
             <button
               onClick={() => {
@@ -632,7 +632,7 @@ export default function DatabaseTunerPage() {
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  All (6)
+                  All ({summary?.rdsInstancesCount ?? 0})
                 </button>
                 <button
                   onClick={() => setRdsFilter('high_savings')}
@@ -675,7 +675,7 @@ export default function DatabaseTunerPage() {
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  All (5)
+                  All ({summary?.dynamoTablesCount ?? 0})
                 </button>
                 <button
                   onClick={() => setDynamoFilter('high_savings')}

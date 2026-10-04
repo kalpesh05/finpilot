@@ -229,18 +229,36 @@ resource "aws_db_instance" "${inst.dbInstanceIdentifier.replace(/[^a-zA-Z0-9_]/g
   };
 }
 
+const DEFAULT_DISCOVERY_REGIONS = [
+  'us-east-1',
+  'us-east-2',
+  'us-west-1',
+  'us-west-2',
+  'eu-west-1',
+  'eu-central-1',
+  'ap-south-1',
+  'ap-southeast-1',
+  'ap-southeast-2',
+  'ap-northeast-1',
+];
+
+function getRegionsToProbe(primaryRegion?: string): string[] {
+  const list = [primaryRegion, ...DEFAULT_DISCOVERY_REGIONS].filter(Boolean) as string[];
+  return Array.from(new Set(list));
+}
+
 /**
- * Discovers real Amazon RDS and Aurora instances from the user's AWS account.
+ * Discovers real Amazon RDS and Aurora instances from the user's AWS account across all active regions.
  */
 export async function fetchLiveRdsInstances(
   creds: AssumedCredentials,
-  region: string = 'ap-southeast-1'
+  region: string = 'us-east-1'
 ): Promise<RdsInstanceInsight[]> {
-  const regionsToTry = [region, 'ap-southeast-1', 'us-east-1', 'us-west-2', 'ap-south-1', 'eu-west-1']
-    .filter((v, i, a) => a.indexOf(v) === i);
+  const regionsToTry = getRegionsToProbe(region);
+  const allInstances: RdsInstanceInsight[] = [];
 
-  for (const reg of regionsToTry) {
-    try {
+  const results = await Promise.allSettled(
+    regionsToTry.map(async (reg) => {
       const client = createRdsClient(creds, reg);
       const command = new DescribeDBInstancesCommand({});
       const response = await client.send(command);
@@ -290,15 +308,26 @@ export async function fetchLiveRdsInstances(
             cpuUtilizationP95: 0,
             currentMonthlySpendUsd,
             ...rec,
-          };
+          } as RdsInstanceInsight;
         });
       }
-    } catch (err: any) {
-      // Continue to next region
+      return [];
+    })
+  );
+
+  for (const res of results) {
+    if (res.status === 'fulfilled' && res.value.length > 0) {
+      allInstances.push(...res.value);
     }
   }
 
-  return [];
+  // Deduplicate by dbInstanceIdentifier
+  const seen = new Set<string>();
+  return allInstances.filter((inst) => {
+    if (seen.has(inst.dbInstanceIdentifier)) return false;
+    seen.add(inst.dbInstanceIdentifier);
+    return true;
+  });
 }
 
 export interface LiveAuroraCluster {
@@ -315,13 +344,13 @@ export interface LiveAuroraCluster {
 
 export async function fetchLiveAuroraClusters(
   creds: AssumedCredentials,
-  region: string = 'ap-southeast-1'
+  region: string = 'us-east-1'
 ): Promise<LiveAuroraCluster[]> {
-  const regionsToTry = [region, 'ap-southeast-1', 'us-east-1', 'us-west-2', 'ap-south-1', 'eu-west-1']
-    .filter((v, i, a) => a.indexOf(v) === i);
+  const regionsToTry = getRegionsToProbe(region);
+  const allClusters: LiveAuroraCluster[] = [];
 
-  for (const reg of regionsToTry) {
-    try {
+  const results = await Promise.allSettled(
+    regionsToTry.map(async (reg) => {
       const client = createRdsClient(creds, reg);
       const command = new DescribeDBClustersCommand({});
       const response = await client.send(command);
@@ -339,107 +368,134 @@ export async function fetchLiveAuroraClusters(
           region: reg,
         }));
       }
-    } catch {}
+      return [];
+    })
+  );
+
+  for (const res of results) {
+    if (res.status === 'fulfilled' && res.value.length > 0) {
+      allClusters.push(...res.value);
+    }
   }
-  return [];
+
+  const seen = new Set<string>();
+  return allClusters.filter((c) => {
+    if (seen.has(c.clusterIdentifier)) return false;
+    seen.add(c.clusterIdentifier);
+    return true;
+  });
 }
 
 /**
- * Discovers real Amazon DynamoDB tables from the user's AWS account.
+ * Discovers real Amazon DynamoDB tables from the user's AWS account across active regions.
  */
 export async function fetchLiveDynamoTables(
   creds: AssumedCredentials,
   region: string = 'us-east-1'
 ): Promise<DynamoDbTableInsight[]> {
-  try {
-    const client = createDynamoClient(creds, region);
-    const listCmd = new ListTablesCommand({ Limit: 25 });
-    const listRes = await client.send(listCmd);
+  const regionsToTry = getRegionsToProbe(region);
+  const allTables: DynamoDbTableInsight[] = [];
 
-    if (!listRes.TableNames || listRes.TableNames.length === 0) {
-      return [];
-    }
+  const results = await Promise.allSettled(
+    regionsToTry.map(async (reg) => {
+      const client = createDynamoClient(creds, reg);
+      const listCmd = new ListTablesCommand({ Limit: 25 });
+      const listRes = await client.send(listCmd);
 
-    const tables: DynamoDbTableInsight[] = [];
-    for (const tableName of listRes.TableNames) {
-      try {
-        const descCmd = new DescribeTableCommand({ TableName: tableName });
-        const descRes = await client.send(descCmd);
-        const t = descRes.Table;
-        if (!t) continue;
+      if (!listRes.TableNames || listRes.TableNames.length === 0) {
+        return [];
+      }
 
-        const billingMode: DynamoDbBillingMode =
-          t.BillingModeSummary?.BillingMode === 'PAY_PER_REQUEST' ? 'PAY_PER_REQUEST' : 'PROVISIONED';
-        const tableClass: DynamoDbTableClass =
-          t.TableClassSummary?.TableClass === 'STANDARD_INFREQUENT_ACCESS'
-            ? 'STANDARD_INFREQUENT_ACCESS'
-            : 'STANDARD';
-        const storageGb = Number(((t.TableSizeBytes || 0) / (1024 * 1024 * 1024)).toFixed(2));
-        const environment = inferEnvironment(tableName);
+      const tables: DynamoDbTableInsight[] = [];
+      for (const tableName of listRes.TableNames) {
+        try {
+          const descCmd = new DescribeTableCommand({ TableName: tableName });
+          const descRes = await client.send(descCmd);
+          const t = descRes.Table;
+          if (!t) continue;
 
-        const provisionedRcu = t.ProvisionedThroughput?.ReadCapacityUnits || 0;
-        const provisionedWcu = t.ProvisionedThroughput?.WriteCapacityUnits || 0;
+          const billingMode: DynamoDbBillingMode =
+            t.BillingModeSummary?.BillingMode === 'PAY_PER_REQUEST' ? 'PAY_PER_REQUEST' : 'PROVISIONED';
+          const tableClass: DynamoDbTableClass =
+            t.TableClassSummary?.TableClass === 'STANDARD_INFREQUENT_ACCESS'
+              ? 'STANDARD_INFREQUENT_ACCESS'
+              : 'STANDARD';
+          const storageGb = Number(((t.TableSizeBytes || 0) / (1024 * 1024 * 1024)).toFixed(2));
+          const environment = inferEnvironment(tableName);
 
-        let currentMonthlyCost = 5.0;
-        if (billingMode === 'PROVISIONED') {
-          currentMonthlyCost = (provisionedRcu * 0.09) + (provisionedWcu * 0.47) + (storageGb * 0.25);
-        } else {
-          currentMonthlyCost = Math.max(2.0, storageGb * 0.25);
-        }
-        currentMonthlyCost = Number(currentMonthlyCost.toFixed(2));
+          const provisionedRcu = t.ProvisionedThroughput?.ReadCapacityUnits || 0;
+          const provisionedWcu = t.ProvisionedThroughput?.WriteCapacityUnits || 0;
 
-        let monthlySavingsUsd = 0;
-        let recommendedBillingMode = billingMode;
-        let recommendedTableClass = tableClass;
-        let action = 'Optimal Configuration';
-        let reason = 'Table capacity matches workload.';
+          let currentMonthlyCost = 5.0;
+          if (billingMode === 'PROVISIONED') {
+            currentMonthlyCost = (provisionedRcu * 0.09) + (provisionedWcu * 0.47) + (storageGb * 0.25);
+          } else {
+            currentMonthlyCost = Math.max(2.0, storageGb * 0.25);
+          }
+          currentMonthlyCost = Number(currentMonthlyCost.toFixed(2));
 
-        if (billingMode === 'PROVISIONED' && provisionedWcu > 5) {
-          recommendedBillingMode = 'PAY_PER_REQUEST';
-          monthlySavingsUsd = Number((currentMonthlyCost * 0.5).toFixed(2));
-          action = 'Switch to On-Demand (PAY_PER_REQUEST)';
-          reason = 'Provisioned capacity with bursty or low usage incurs unnecessary baseline costs.';
-        }
+          let monthlySavingsUsd = 0;
+          let recommendedBillingMode = billingMode;
+          let recommendedTableClass = tableClass;
+          let action = 'Optimal Configuration';
+          let reason = 'Table capacity matches workload.';
 
-        const optimizedCost = Number(Math.max(0, currentMonthlyCost - monthlySavingsUsd).toFixed(2));
+          if (billingMode === 'PROVISIONED' && provisionedWcu > 5) {
+            recommendedBillingMode = 'PAY_PER_REQUEST';
+            monthlySavingsUsd = Number((currentMonthlyCost * 0.5).toFixed(2));
+            action = 'Switch to On-Demand (PAY_PER_REQUEST)';
+            reason = 'Provisioned capacity with bursty or low usage incurs unnecessary baseline costs.';
+          }
 
-        tables.push({
-          tableName,
-          environment,
-          region,
-          billingMode,
-          tableClass,
-          storageGb,
-          provisionedRcu,
-          provisionedWcu,
-          avgRcuUtilizationPct: 15,
-          avgWcuUtilizationPct: 10,
-          globalSecondaryIndexes: [],
-          unusedGsiCount: 0,
-          currentMonthlyCostUsd: currentMonthlyCost,
-          optimizedMonthlyCostUsd: optimizedCost,
-          monthlySavingsUsd,
-          recommendedBillingMode,
-          recommendedTableClass,
-          primaryOptimizationAction: action,
-          remediationReason: reason,
-          terraformSnippet: `# Terraform AWS Provider - DynamoDB Table
+          const optimizedCost = Number(Math.max(0, currentMonthlyCost - monthlySavingsUsd).toFixed(2));
+
+          tables.push({
+            tableName,
+            environment,
+            region: reg,
+            billingMode,
+            tableClass,
+            storageGb,
+            provisionedRcu,
+            provisionedWcu,
+            avgRcuUtilizationPct: 15,
+            avgWcuUtilizationPct: 10,
+            globalSecondaryIndexes: [],
+            unusedGsiCount: 0,
+            currentMonthlyCostUsd: currentMonthlyCost,
+            optimizedMonthlyCostUsd: optimizedCost,
+            monthlySavingsUsd,
+            recommendedBillingMode,
+            recommendedTableClass,
+            primaryOptimizationAction: action,
+            remediationReason: reason,
+            terraformSnippet: `# Terraform AWS Provider - DynamoDB Table
 resource "aws_dynamodb_table" "${tableName.replace(/[^a-zA-Z0-9_]/g, '_')}" {
   name         = "${tableName}"
   billing_mode = "${recommendedBillingMode}"
 }`,
-          cliSnippet: `aws dynamodb update-table --table-name ${tableName} --billing-mode ${recommendedBillingMode}`,
-        });
-      } catch (tableErr) {
-        console.warn(`Failed to describe DynamoDB table ${tableName}:`, tableErr);
+            cliSnippet: `aws dynamodb update-table --table-name ${tableName} --billing-mode ${recommendedBillingMode} --region ${reg}`,
+          });
+        } catch (tableErr) {
+          console.warn(`Failed to describe DynamoDB table ${tableName} in ${reg}:`, tableErr);
+        }
       }
-    }
+      return tables;
+    })
+  );
 
-    return tables;
-  } catch (err: any) {
-    console.error('Error fetching live DynamoDB tables from AWS:', err?.message || err);
-    return [];
+  for (const res of results) {
+    if (res.status === 'fulfilled' && res.value.length > 0) {
+      allTables.push(...res.value);
+    }
   }
+
+  const seen = new Set<string>();
+  return allTables.filter((tbl) => {
+    if (seen.has(tbl.tableName)) return false;
+    seen.add(tbl.tableName);
+    return true;
+  });
 }
 
 /**

@@ -244,24 +244,33 @@ export default function AutopilotActionCenterPage() {
       <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-blue-950/40 via-slate-900 to-indigo-950/30 border border-blue-500/30 p-6 md:p-8 shadow-2xl backdrop-blur-xl">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">
           <div className="space-y-2">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-blue-500/20 text-blue-300 border border-blue-500/30 flex items-center gap-1.5">
                 <Zap className="w-3.5 h-3.5 fill-blue-400 text-blue-400" />
                 Autonomous FinOps Engine Active
               </span>
+              {summary?.awsAccountId && (
+                <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-300 border border-emerald-500/30 flex items-center gap-1.5 font-mono">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                  AWS: {summary.awsAccountId} {summary.awsAccountName ? `(${summary.awsAccountName})` : ''}
+                </span>
+              )}
               <span className="text-xs text-slate-400">
                 Connected IAM Mode: <strong className="text-white">{permissionTier}</strong>
               </span>
             </div>
 
             <h2 className="text-2xl md:text-3xl font-black text-white tracking-tight">
-              ${summary?.totalMonthlySavingsUsd.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+              ${(summary?.totalMonthlySavingsUsd ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
               <span className="text-sm font-semibold text-slate-400 font-sans"> / month total available</span>
             </h2>
 
             <p className="text-xs md:text-sm text-slate-300 max-w-xl leading-relaxed">
-              FinPilot detected <strong className="text-white">{actions.length} optimization opportunities</strong> across
-              your cloud infrastructure. Execute safe wins in 1 click or inspect architecture modernizations below.
+              {actions.length === 0 ? (
+                <>FinPilot detected <strong className="text-emerald-400">0 optimization opportunities</strong> across your cloud infrastructure. All active resources in connected account <span className="font-mono text-white">{summary?.awsAccountId || 'current'}</span> are running cleanly within cost baselines.</>
+              ) : (
+                <>FinPilot detected <strong className="text-white">{actions.length} optimization opportunities</strong> across your cloud infrastructure. Execute safe wins in 1 click or inspect architecture modernizations below.</>
+              )}
             </p>
           </div>
 
@@ -286,6 +295,8 @@ export default function AutopilotActionCenterPage() {
                   ? 'Executing Safe Wins...'
                   : safeWinsRemaining.length > 0
                   ? `1-Click Optimize All ${safeWinsRemaining.length} Safe Wins (+$${safeWinsSavingsAvailable.toFixed(2)}/mo)`
+                  : actions.length === 0
+                  ? '0 Safe Wins Available'
                   : 'All Safe Wins Optimized!'}
               </span>
             </button>
@@ -439,9 +450,21 @@ export default function AutopilotActionCenterPage() {
       {/* Action Cards Queue */}
       <div className="space-y-3">
         {filteredActions.length === 0 ? (
-          <div className="text-center py-12 bg-slate-900/60 border border-slate-800 rounded-2xl text-slate-400 text-xs">
-            No optimization actions match your active filters.
-          </div>
+          actions.length === 0 ? (
+            <div className="text-center py-16 px-4 bg-slate-900/60 border border-slate-800 rounded-2xl space-y-3">
+              <div className="w-12 h-12 rounded-full bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center mx-auto text-emerald-400">
+                <ShieldCheck className="w-6 h-6" />
+              </div>
+              <h4 className="text-base font-bold text-white">No Waste or Inefficiencies Found</h4>
+              <p className="text-xs text-slate-400 max-w-md mx-auto">
+                FinPilot scanned connected AWS account <span className="font-mono text-emerald-300">{summary?.awsAccountId || 'connected'}</span> and found no unattached EBS volumes, idle Elastic IPs, or unoptimized legacy resources.
+              </p>
+            </div>
+          ) : (
+            <div className="text-center py-12 bg-slate-900/60 border border-slate-800 rounded-2xl text-slate-400 text-xs">
+              No optimization actions match your active filter &quot;{activeBucket.replace('_', ' ')}&quot;{selectedService !== 'all' ? ` for ${selectedService.toUpperCase()}` : ''}.
+            </div>
+          )
         ) : (
           filteredActions.map((action) => {
             const isExpanded = expandedActionId === action.id;
@@ -504,8 +527,15 @@ export default function AutopilotActionCenterPage() {
                       {action.description}
                     </p>
 
-                    <div className="text-[11px] text-slate-400 font-mono pt-1">
-                      Resource: <span className="text-slate-200">{action.resourceId}</span>
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-x-4 gap-y-1 text-[11px] font-mono pt-1 text-slate-400">
+                      <div>
+                        Resource: <span className="text-slate-200 font-semibold">{action.resourceId}</span>
+                      </div>
+                      {action.resourceArn && (
+                        <div className="text-[10px] text-slate-500 truncate max-w-md" title={action.resourceArn}>
+                          ARN: {action.resourceArn}
+                        </div>
+                      )}
                     </div>
                   </div>
 

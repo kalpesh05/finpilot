@@ -8,6 +8,8 @@ import {
 import { PermissionTier } from '@/lib/aws/iam-wizard';
 import { withDataSourceMeta } from '@/lib/data-source/server-helper';
 
+import { getOrCreateDefaultTenant } from '@/lib/tenant';
+
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
@@ -15,27 +17,40 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const tier = (searchParams.get('tier') as PermissionTier) || 'SAFE_QUICK_WINS';
 
-    const actions = getAggregatedAutopilotActions();
-    const summary = calculateAutopilotSummary(actions, tier);
+    const tenant = await getOrCreateDefaultTenant();
+    const result = await getAggregatedAutopilotActions(tenant?.id);
+    const actions = result.actions;
+    const summary = calculateAutopilotSummary(actions, tier, {
+      awsAccountId: result.awsAccountId,
+      awsAccountName: result.awsAccountName,
+      isLive: result.isLive,
+    });
 
     const response = NextResponse.json({
       success: true,
       summary,
       actions,
+      awsAccountId: result.awsAccountId,
+      awsAccountName: result.awsAccountName,
+      isLive: result.isLive,
     });
 
     return withDataSourceMeta(response, {
       id: 'api-autopilot-center',
       name: 'Unified Autopilot Action Center',
-      dataType: 'GENERATED',
+      dataType: result.isLive ? 'REAL' : 'GENERATED',
       environment: 'DEVELOPMENT',
-      source: 'FinPilot Autopilot Engine + IAM Sentinel',
+      source: result.isLive
+        ? `FinPilot Live Autopilot Engine (${result.awsAccountId || 'Connected Account'})`
+        : 'FinPilot Autopilot Engine + IAM Sentinel',
       delivery: 'LIVE',
       endpoint: '/api/autopilot-center',
       details: {
         totalActions: actions.length,
         potentialSavingsUsd: summary.totalMonthlySavingsUsd,
         safeWinsSavingsUsd: summary.safeWinsMonthlySavingsUsd,
+        awsAccountId: result.awsAccountId,
+        isLive: result.isLive,
       },
     });
   } catch (error: any) {
@@ -49,7 +64,9 @@ export async function POST(req: Request) {
     const { action, actionId, tier, isManualOverride } = body;
     const activeTier: PermissionTier = tier || 'SAFE_QUICK_WINS';
 
-    const allActions = getAggregatedAutopilotActions();
+    const tenant = await getOrCreateDefaultTenant();
+    const result = await getAggregatedAutopilotActions(tenant?.id);
+    const allActions = result.actions;
 
     if (action === 'optimize_all_safe') {
       const batchResult = executeSafeQuickWinsBatch(allActions, activeTier);

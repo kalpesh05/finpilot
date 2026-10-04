@@ -190,6 +190,7 @@ export default function ServicesHubView({
               </thead>
               <tbody className="divide-y divide-slate-800/60 text-slate-300">
                 {/* EC2 / Auto Scaling */}
+                {(inventory.summary.isDemoMode || inventory.services.some(s => s.serviceKey === 'ec2')) && (
                 <tr className="hover:bg-slate-900/40 transition-colors">
                   <td className="py-3 px-4 font-bold text-white flex items-center space-x-2">
                     <Server className="w-4 h-4 text-blue-400" />
@@ -222,12 +223,14 @@ export default function ServicesHubView({
                   </td>
                   <td className="py-3 px-4 text-right">
                     <Link href="/devops" className="text-xs text-blue-400 hover:text-blue-300 font-bold">
-                      View 3 Playbooks →
+                      View Playbooks →
                     </Link>
                   </td>
                 </tr>
+                )}
 
                 {/* RDS Relational Database */}
+                {(inventory.summary.isDemoMode || inventory.services.some(s => s.serviceKey === 'rds')) && (
                 <tr className="hover:bg-slate-900/40 transition-colors">
                   <td className="py-3 px-4 font-bold text-white flex items-center space-x-2">
                     <Database className="w-4 h-4 text-purple-400" />
@@ -264,8 +267,10 @@ export default function ServicesHubView({
                     </Link>
                   </td>
                 </tr>
+                )}
 
                 {/* S3 Storage */}
+                {(inventory.summary.isDemoMode || inventory.services.some(s => s.serviceKey === 's3')) && (
                 <tr className="hover:bg-slate-900/40 transition-colors">
                   <td className="py-3 px-4 font-bold text-white flex items-center space-x-2">
                     <Database className="w-4 h-4 text-emerald-400" />
@@ -300,8 +305,10 @@ export default function ServicesHubView({
                     </Link>
                   </td>
                 </tr>
+                )}
 
                 {/* VPC & Networking */}
+                {(inventory.summary.isDemoMode || inventory.services.some(s => s.serviceKey === 'vpc')) && (
                 <tr className="hover:bg-slate-900/40 transition-colors">
                   <td className="py-3 px-4 font-bold text-white flex items-center space-x-2">
                     <Network className="w-4 h-4 text-cyan-400" />
@@ -332,12 +339,14 @@ export default function ServicesHubView({
                   </td>
                   <td className="py-3 px-4 text-right">
                     <Link href="/devops" className="text-xs text-blue-400 hover:text-blue-300 font-bold">
-                      Fix NAT Egress ($216/mo) →
+                      Fix NAT Egress →
                     </Link>
                   </td>
                 </tr>
+                )}
 
                 {/* CloudWatch Logs */}
+                {(inventory.summary.isDemoMode || inventory.services.some(s => s.serviceKey === 'cloudwatch')) && (
                 <tr className="hover:bg-slate-900/40 transition-colors">
                   <td className="py-3 px-4 font-bold text-white flex items-center space-x-2">
                     <Sliders className="w-4 h-4 text-rose-400" />
@@ -372,6 +381,15 @@ export default function ServicesHubView({
                     </Link>
                   </td>
                 </tr>
+                )}
+
+                {!inventory.summary.isDemoMode && inventory.resources.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="py-8 px-4 text-center text-slate-500 text-xs">
+                      No active resources found in connected AWS account ({inventory.summary.accountIdentifier}) for posture matrix evaluation.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>

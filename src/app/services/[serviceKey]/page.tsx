@@ -68,15 +68,14 @@ export default async function ServiceDetailPage({ params }: ServicePageProps) {
 
   // Generate granular line-item breakdown ("Tiny Details")
   const granularLineItems = strategyDef.commonCostDrivers.map((driver, idx) => {
-    // Proportional distribution for demonstration of tiny details
     const share = idx === 0 ? 0.65 : idx === 1 ? 0.25 : 0.10;
-    const itemAmount = Math.max(totalServiceSpend * share, 0.50);
+    const itemAmount = totalServiceSpend > 0 ? totalServiceSpend * share : 0;
     return {
       usageType: driver.usageType,
       description: driver.description,
       impact: driver.impact,
       amountUsd: Math.round(itemAmount * 100) / 100,
-      percentage: Math.round(share * 100),
+      percentage: totalServiceSpend > 0 ? Math.round(share * 100) : 0,
     };
   });
 

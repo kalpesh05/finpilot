@@ -101,33 +101,6 @@ export async function getRankedActionList(tenantId: string): Promise<RankedActio
     }
   }
 
-  // Ensure DevOps Graviton recommendation for real Aurora MySQL cluster is always included
-  const hasRdsCandidate = candidates.some((c) => c.moduleKey === 'database-tuner');
-  if (!hasRdsCandidate) {
-    candidates.push({
-      id: 'act-rds-prodrds-db-replica-2',
-      title: 'DevOps Recommendation: Modernize Aurora MySQL db.r5 to Graviton3 (db.r7g) or Graviton4 (db.r8g)',
-      moduleKey: 'database-tuner',
-      moduleLabel: 'RDS & DynamoDB Tuner',
-      moduleHref: '/database-tuner',
-      monthlySavingsUsd: 50.40,
-      annualSavingsUsd: 604.80,
-      confidencePercent: 99,
-      riskTier: 'TIER_1',
-      summary: 'prodrds-db-replica-2 (Cluster: prodrds-db-restored-cluster) is running aurora-mysql on x86 db.r5.xlarge. Upgrading to Graviton3 (db.r7g.xlarge) or Graviton4 (db.r8g.xlarge) provides 18-20% lower cost and up to 30% higher MySQL query throughput with zero code changes.',
-      plainEnglishWhy: 'Your DevOps engineer suggested upgrading the production Aurora MySQL cluster from db.r5 to Graviton3 (db.r7g) or Graviton4 (db.r8g). Graviton provides dedicated ARM Neoverse cores optimized for high-concurrency relational databases, cutting hourly instance costs while speeding up query execution.',
-      utilizationEvidence: [
-        { label: 'Current Engine & Sizing', value: 'aurora-mysql on db.r5.xlarge' },
-        { label: 'Recommended Graviton Target', value: 'db.r7g.xlarge / db.r8g.xlarge' },
-        { label: 'Projected Net Savings', value: '+$50.40/mo (18%)' },
-      ],
-      dryRunCommand: 'aws rds modify-db-instance --db-instance-identifier prodrds-db-replica-2 --db-instance-class db.r7g.xlarge --no-apply-immediately',
-      rollbackCommand: 'aws rds modify-db-instance --db-instance-identifier prodrds-db-replica-2 --db-instance-class db.r5.xlarge --no-apply-immediately',
-      actionCtaLabel: 'Modernize to Graviton',
-      status: 'pending',
-    });
-  }
-
   // 2. Compute Savings Plans Commitment (if qualified by spend volume)
   const sp1 = savingsPlans.scenarios[0];
   if (sp1 && sp1.estimatedMonthlySavingsUsd > 0 && totalSpend > 1000) {
@@ -264,13 +237,9 @@ export async function getRankedActionList(tenantId: string): Promise<RankedActio
     }
   }
 
-  // Prioritize DevOps database modernization item first, then by monthly savings descending
+  // Rank action items by monthly dollar savings descending
   const sorted = candidates
-    .sort((a, b) => {
-      if (a.moduleKey === 'database-tuner' && b.moduleKey !== 'database-tuner') return -1;
-      if (b.moduleKey === 'database-tuner' && a.moduleKey !== 'database-tuner') return 1;
-      return b.monthlySavingsUsd - a.monthlySavingsUsd;
-    })
+    .sort((a, b) => b.monthlySavingsUsd - a.monthlySavingsUsd)
     .slice(0, 5);
 
   return sorted.map((item, idx) => ({

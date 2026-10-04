@@ -1,9 +1,9 @@
 import { db } from '../db';
 import { getTenantAwsAuth } from './tenant-credentials';
 import { DevOpsInsight, generateDevOpsInsights, DevOpsEvaluationInput } from './devops-engine';
-import { EC2Client, DescribeInstancesCommand, DescribeVolumesCommand, DescribeAddressesCommand, DescribeNatGatewaysCommand, DescribeVpcsCommand, DescribeSecurityGroupsCommand } from '@aws-sdk/client-ec2';
-import { RDSClient, DescribeDBInstancesCommand } from '@aws-sdk/client-rds';
-import { DynamoDBClient, ListTablesCommand } from '@aws-sdk/client-dynamodb';
+import { EC2Client, DescribeInstancesCommand, DescribeVolumesCommand, DescribeAddressesCommand } from '@aws-sdk/client-ec2';
+import { fetchLiveRdsInstances, fetchLiveDynamoTables } from './rds-client';
+import { fetchLiveS3Buckets, fetchLiveLambdaFunctions, fetchLiveElastiCacheClusters } from './live-discovery';
 
 export interface DiscoveredAwsResource {
   id: string;
@@ -90,8 +90,6 @@ export async function getAwsServiceOriginInventory(tenantId: string): Promise<Se
     const curr = serviceSpendMap.get(s.serviceName) || 0;
     serviceSpendMap.set(s.serviceName, curr + s.amountUsd);
   }
-  const totalSpend = Array.from(serviceSpendMap.values()).reduce((a, b) => a + b, 0) || 14350.0;
-
   let discoveredResources: DiscoveredAwsResource[] = [];
   let evalInput: DevOpsEvaluationInput = {};
 
@@ -107,13 +105,21 @@ export async function getAwsServiceOriginInventory(tenantId: string): Promise<Se
         },
       });
 
+      const [instancesRes, volsRes, addrsRes, rdsList, dynamoList, s3List, lambdaList, elcList] = await Promise.all([
+        ec2.send(new DescribeInstancesCommand({})).catch(() => ({ Reservations: [] })),
+        ec2.send(new DescribeVolumesCommand({})).catch(() => ({ Volumes: [] })),
+        ec2.send(new DescribeAddressesCommand({})).catch(() => ({ Addresses: [] })),
+        fetchLiveRdsInstances(auth.creds, auth.region).catch(() => []),
+        fetchLiveDynamoTables(auth.creds, auth.region).catch(() => []),
+        fetchLiveS3Buckets(auth.creds, auth.region, accountId).catch(() => []),
+        fetchLiveLambdaFunctions(auth.creds, auth.region).catch(() => []),
+        fetchLiveElastiCacheClusters(auth.creds, auth.region).catch(() => []),
+      ]);
+
       // 1. EC2 Instances
-      const instancesRes = await ec2.send(new DescribeInstancesCommand({}));
       for (const res of instancesRes.Reservations || []) {
         for (const inst of res.Instances || []) {
           const nameTag = inst.Tags?.find(t => t.Key === 'Name')?.Value || inst.InstanceId || 'ec2-instance';
-          const envTag = inst.Tags?.find(t => t.Key?.toLowerCase() === 'environment')?.Value || 'production';
-          const isMultiAz = !!inst.Placement?.AvailabilityZone;
           const isImdsV1 = inst.MetadataOptions?.HttpTokens !== 'required';
           
           discoveredResources.push({
@@ -141,7 +147,6 @@ export async function getAwsServiceOriginInventory(tenantId: string): Promise<Se
       }
 
       // 2. EBS Volumes
-      const volsRes = await ec2.send(new DescribeVolumesCommand({}));
       for (const vol of volsRes.Volumes || []) {
         const isGp2 = vol.VolumeType === 'gp2';
         const isUnattached = (vol.Attachments || []).length === 0;
@@ -168,7 +173,6 @@ export async function getAwsServiceOriginInventory(tenantId: string): Promise<Se
       }
 
       // 3. Elastic IPs
-      const addrsRes = await ec2.send(new DescribeAddressesCommand({}));
       for (const addr of addrsRes.Addresses || []) {
         const isIdle = !addr.AssociationId && !addr.InstanceId;
         discoveredResources.push({
@@ -191,15 +195,137 @@ export async function getAwsServiceOriginInventory(tenantId: string): Promise<Se
           securityStatus: 'ok',
         });
       }
+
+      // 4. Real Discovered RDS & Aurora Databases
+      for (const rds of rdsList) {
+        discoveredResources.push({
+          id: rds.dbInstanceIdentifier,
+          name: rds.dbInstanceIdentifier,
+          service: 'Amazon RDS',
+          serviceKey: 'rds',
+          category: 'database',
+          region: rds.region,
+          status: 'active',
+          monthlyCostUsd: rds.currentMonthlySpendUsd,
+          specs: {
+            instanceClass: rds.instanceClass,
+            engine: rds.engine,
+            storageType: rds.storageType,
+            allocatedStorageGb: rds.allocatedStorageGb,
+            multiAz: rds.multiAz,
+          },
+          tags: { Environment: rds.environment },
+          devopsStatus: rds.monthlySavingsUsd > 0 ? 'action_needed' : 'healthy',
+          haStatus: rds.multiAz ? 'multi_az' : 'single_az',
+          securityStatus: 'hardened',
+        });
+      }
+
+      // 5. Real Discovered DynamoDB Tables
+      for (const tbl of dynamoList) {
+        discoveredResources.push({
+          id: tbl.tableName,
+          name: tbl.tableName,
+          service: 'Amazon DynamoDB',
+          serviceKey: 'dynamodb',
+          category: 'database',
+          region: tbl.region,
+          status: 'active',
+          monthlyCostUsd: tbl.currentMonthlyCostUsd,
+          specs: {
+            billingMode: tbl.billingMode,
+            tableClass: tbl.tableClass,
+            storageGb: tbl.storageGb,
+            provisionedWcu: tbl.provisionedWcu,
+            provisionedRcu: tbl.provisionedRcu,
+          },
+          tags: { Environment: tbl.environment },
+          devopsStatus: tbl.monthlySavingsUsd > 0 ? 'action_needed' : 'healthy',
+          haStatus: 'replicated',
+          securityStatus: 'hardened',
+        });
+      }
+
+      // 6. Real Discovered S3 Buckets
+      for (const b of s3List) {
+        discoveredResources.push({
+          id: b.bucketName,
+          name: b.bucketName,
+          service: 'Amazon S3',
+          serviceKey: 's3',
+          category: 'storage',
+          region: b.region,
+          status: 'active',
+          monthlyCostUsd: b.currentMonthlySpendUsd,
+          specs: {
+            totalStorageTb: b.totalStorageTb,
+            storageClass: b.recommendedTier,
+          },
+          tags: {},
+          devopsStatus: b.hasLifecyclePolicy ? 'healthy' : 'action_needed',
+          haStatus: 'replicated',
+          securityStatus: 'hardened',
+        });
+      }
+
+      // 7. Real Discovered AWS Lambda Functions
+      for (const fn of lambdaList) {
+        discoveredResources.push({
+          id: fn.functionName,
+          name: fn.functionName,
+          service: 'AWS Lambda',
+          serviceKey: 'lambda',
+          category: 'compute',
+          region: fn.region,
+          status: 'active',
+          monthlyCostUsd: fn.monthlyCostUsd,
+          specs: {
+            runtime: fn.runtime,
+            memoryMb: fn.memorySizeMb,
+            architecture: fn.architecture,
+          },
+          tags: {},
+          devopsStatus: fn.architecture === 'x86_64' ? 'action_needed' : 'healthy',
+          haStatus: 'multi_az',
+          securityStatus: 'hardened',
+        });
+      }
+
+      // 8. Real Discovered ElastiCache Clusters
+      for (const c of elcList) {
+        discoveredResources.push({
+          id: c.clusterId,
+          name: c.clusterId,
+          service: 'Amazon ElastiCache',
+          serviceKey: 'elasticache',
+          category: 'database',
+          region: c.preferredAvailabilityZone?.slice(0, -1) || auth.region,
+          status: 'active',
+          monthlyCostUsd: c.monthlySpendUsd,
+          specs: {
+            nodeType: c.nodeType,
+            engine: c.engine,
+            numNodes: c.numCacheNodes,
+          },
+          tags: {},
+          devopsStatus: 'healthy',
+          haStatus: c.numCacheNodes > 1 ? 'multi_az' : 'single_az',
+          securityStatus: 'hardened',
+        });
+      }
     } catch (apiErr) {
       console.warn('Live AWS resource discovery partial warning:', apiErr);
     }
   }
 
-  // If resources are empty (demo mode or limited IAM permissions), synthesize the complete realistic estate
-  if (discoveredResources.length === 0) {
+  // Only synthesize realistic mock architecture if in demo mode and no resources exist
+  if (isDemo && discoveredResources.length === 0) {
     discoveredResources = generateBaselineRealisticInventory(primaryRegion, accountId);
   }
+
+  const snapshotSpend = Array.from(serviceSpendMap.values()).reduce((a, b) => a + b, 0);
+  const resourceSpend = discoveredResources.reduce((a, b) => a + b.monthlyCostUsd, 0);
+  const totalSpend = snapshotSpend > 0 ? snapshotSpend : (isDemo ? 14350.0 : resourceSpend);
 
   // Build the DevOps engine evaluation input from the discovered resources
   const gp2Vols = discoveredResources

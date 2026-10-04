@@ -12,7 +12,7 @@ export type ActionExecutionStatus =
 
 export interface AutopilotAction {
   id: string;
-  serviceKey: 'ec2' | 'ebs' | 's3' | 'rds' | 'elasticache' | 'opensearch' | 'ecs' | 'networking' | 'lambda' | 'apigateway';
+  serviceKey: 'ec2' | 'ebs' | 's3' | 'rds' | 'elasticache' | 'opensearch' | 'ecs' | 'networking' | 'lambda' | 'apigateway' | 'dynamodb';
   serviceName: string;
   title: string;
   description: string;
@@ -47,6 +47,9 @@ export interface AutopilotSummary {
   executedActionsCount: number;
   realizedMonthlySavingsUsd: number;
   activePermissionTier: PermissionTier;
+  awsAccountId?: string;
+  awsAccountName?: string;
+  isLive?: boolean;
 }
 
 export interface BatchExecutionResult {

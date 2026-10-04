@@ -295,8 +295,13 @@ export default function ServiceOriginInventoryView({ inventory }: ServiceOriginI
           {/* Resources Table / List */}
           <div className="border border-slate-800 rounded-2xl bg-slate-950/60 overflow-hidden divide-y divide-slate-800/80">
             {filteredResources.length === 0 ? (
-              <div className="p-8 text-center text-slate-400 text-xs">
-                No AWS resources matched your search and filter criteria.
+              <div className="p-12 text-center text-slate-400 text-xs space-y-2">
+                <div className="font-semibold text-slate-300 text-sm">No Cloud Resources Discovered</div>
+                <p className="max-w-md mx-auto text-slate-500">
+                  {inventory.summary.isDemoMode
+                    ? 'No AWS resources matched your search and filter criteria.'
+                    : `No active resources were discovered in connected AWS account (${inventory.summary.accountIdentifier}). Either this account is newly created, uses regions not probed, or an account sync is needed.`}
+                </p>
               </div>
             ) : (
               filteredResources.map((res) => {
