@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { getCurrentSession } from '@/lib/auth';
 import { analyzeKubernetesCluster } from '@/lib/aws/kubernetes-engine';
+import { getTenantAwsAuth } from '@/lib/aws/tenant-credentials';
+import { fetchLiveEksClusters } from '@/lib/aws/live-discovery';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,15 +15,25 @@ export async function GET() {
     }
 
     // Get active account
-    const activeConnection = await db.awsConnection.findFirst({
-      where: { tenantId: session.tenantId, isDefault: true },
-    }) || await db.awsConnection.findFirst({
-      where: { tenantId: session.tenantId },
-    });
+    const awsAuth = await getTenantAwsAuth(session.tenantId);
 
     let totalEc2Spend = 1450;
+    let customClusterName: string | undefined = undefined;
+    let customVersion: string | undefined = undefined;
+    let isLiveAws = false;
 
-    if (activeConnection) {
+    if (awsAuth) {
+      try {
+        const liveClusters = await fetchLiveEksClusters(awsAuth.creds, awsAuth.region);
+        if (liveClusters.length > 0) {
+          customClusterName = liveClusters[0].clusterName;
+          customVersion = liveClusters[0].version;
+          isLiveAws = true;
+        }
+      } catch (err: any) {
+        console.error('Failed to fetch live EKS clusters:', err?.message || err);
+      }
+
       const ec2Cost = await db.costDailySnapshot.aggregate({
         where: {
           tenantId: session.tenantId,
@@ -35,10 +47,13 @@ export async function GET() {
       }
     }
 
-    const clusterData = analyzeKubernetesCluster(totalEc2Spend);
+    const clusterData = analyzeKubernetesCluster(totalEc2Spend, customClusterName, customVersion);
 
     return NextResponse.json({
       success: true,
+      isLiveAws,
+      awsAccountId: awsAuth?.accountId || null,
+      accountName: awsAuth?.accountName || null,
       cluster: clusterData,
     });
   } catch (error: any) {

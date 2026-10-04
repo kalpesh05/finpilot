@@ -70,6 +70,8 @@ export async function GET(req: Request) {
       tenantId: tenant.id,
       isLiveAws,
       hasAwsConnection: Boolean(awsAuth),
+      awsAccountId: awsAuth?.accountNumber,
+      awsAccountName: awsAuth?.accountName,
       ...summary,
     });
 

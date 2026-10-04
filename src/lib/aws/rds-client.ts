@@ -1,4 +1,4 @@
-import { RDSClient, DescribeDBInstancesCommand } from '@aws-sdk/client-rds';
+import { RDSClient, DescribeDBInstancesCommand, DescribeDBClustersCommand } from '@aws-sdk/client-rds';
 import { DynamoDBClient, ListTablesCommand, DescribeTableCommand } from '@aws-sdk/client-dynamodb';
 import {
   RdsInstanceInsight,
@@ -72,7 +72,7 @@ function createDynamoClient(creds: AssumedCredentials, region: string = 'us-east
 function normalizeEngine(engine?: string): RdsEngineType {
   const e = (engine || '').toLowerCase();
   if (e.includes('aurora-postgresql') || (e.includes('aurora') && e.includes('postgre'))) return 'aurora-postgresql';
-  if (e.includes('aurora-mysql') || (e.includes('aurora') && e.includes('mysql'))) return 'aurora-mysql';
+  if (e === 'aurora' || e.includes('aurora-mysql') || (e.includes('aurora') && e.includes('mysql'))) return 'aurora-mysql';
   if (e.includes('postgre')) return 'postgres';
   if (e.includes('maria')) return 'mariadb';
   return 'mysql';
@@ -134,21 +134,37 @@ function calculateRdsRecommendations(
   const reasons: string[] = [];
   let savings = 0;
 
-  // 1. Graviton check
-  const isX86 = /db\.(t3|m5|r5|c5|m6i|r6i)\./i.test(inst.instanceClass);
-  if (isX86) {
-    if (inst.instanceClass.startsWith('db.t3.')) recommendedInstanceClass = inst.instanceClass.replace('db.t3.', 'db.t4g.');
-    else if (inst.instanceClass.startsWith('db.m5.')) recommendedInstanceClass = inst.instanceClass.replace('db.m5.', 'db.m7g.');
-    else if (inst.instanceClass.startsWith('db.r5.')) recommendedInstanceClass = inst.instanceClass.replace('db.r5.', 'db.r7g.');
-    else if (inst.instanceClass.startsWith('db.c5.')) recommendedInstanceClass = inst.instanceClass.replace('db.c5.', 'db.c7g.');
-    else if (inst.instanceClass.startsWith('db.m6i.')) recommendedInstanceClass = inst.instanceClass.replace('db.m6i.', 'db.m7g.');
-    else if (inst.instanceClass.startsWith('db.r6i.')) recommendedInstanceClass = inst.instanceClass.replace('db.r6i.', 'db.r7g.');
+    // 1. Graviton check
+    const isX86 = /db\.(t3|m5|r5|c5|m6i|r6i)\./i.test(inst.instanceClass);
+    if (isX86) {
+      if (inst.instanceClass.startsWith('db.t3.')) {
+        recommendedInstanceClass = inst.instanceClass.replace('db.t3.', 'db.t4g.');
+        actions.push(`Modernize to Graviton2 (${recommendedInstanceClass})`);
+        reasons.push(`Upgrade x86 db.t3 to AWS Graviton2 db.t4g for ~20% lower cost and better burst performance.`);
+      } else if (inst.instanceClass.startsWith('db.m5.')) {
+        recommendedInstanceClass = inst.instanceClass.replace('db.m5.', 'db.m7g.');
+        actions.push(`Modernize to Graviton3 (${recommendedInstanceClass})`);
+        reasons.push(`Upgrade x86 db.m5 to AWS Graviton3 db.m7g for ~20% lower cost and higher performance.`);
+      } else if (inst.instanceClass.startsWith('db.r5.')) {
+        recommendedInstanceClass = inst.instanceClass.replace('db.r5.', 'db.r7g.');
+        const r8gClass = inst.instanceClass.replace('db.r5.', 'db.r8g.');
+        actions.push(`Modernize to Graviton3 (${recommendedInstanceClass}) / Graviton4 (${r8gClass})`);
+        reasons.push(`Upgrade x86 db.r5 to AWS Graviton3 (${recommendedInstanceClass}) or Graviton4 (${r8gClass}) for 18-20% lower cost and up to 30% higher MySQL query throughput with zero code changes.`);
+      } else if (inst.instanceClass.startsWith('db.c5.')) {
+        recommendedInstanceClass = inst.instanceClass.replace('db.c5.', 'db.c7g.');
+        actions.push(`Modernize to Graviton3 (${recommendedInstanceClass})`);
+        reasons.push(`Upgrade x86 to AWS Graviton3 for ~20% lower cost and higher compute performance.`);
+      } else if (inst.instanceClass.startsWith('db.m6i.')) {
+        recommendedInstanceClass = inst.instanceClass.replace('db.m6i.', 'db.m7g.');
+        actions.push(`Modernize to Graviton3 (${recommendedInstanceClass})`);
+      } else if (inst.instanceClass.startsWith('db.r6i.')) {
+        recommendedInstanceClass = inst.instanceClass.replace('db.r6i.', 'db.r7g.');
+        actions.push(`Modernize to Graviton3 (${recommendedInstanceClass})`);
+      }
 
-    const gravitonSave = inst.currentMonthlySpendUsd * 0.18;
-    savings += gravitonSave;
-    actions.push(`Modernize to Graviton (${recommendedInstanceClass})`);
-    reasons.push(`Upgrade x86 to AWS Graviton for ~18% lower cost and higher performance.`);
-  }
+      const gravitonSave = inst.currentMonthlySpendUsd * 0.18;
+      savings += gravitonSave;
+    }
 
   // 2. Storage check
   if (inst.storageType === 'io1' || inst.storageType === 'io2') {
@@ -218,66 +234,114 @@ resource "aws_db_instance" "${inst.dbInstanceIdentifier.replace(/[^a-zA-Z0-9_]/g
  */
 export async function fetchLiveRdsInstances(
   creds: AssumedCredentials,
-  region: string = 'us-east-1'
+  region: string = 'ap-southeast-1'
 ): Promise<RdsInstanceInsight[]> {
-  try {
-    const client = createRdsClient(creds, region);
-    const command = new DescribeDBInstancesCommand({});
-    const response = await client.send(command);
+  const regionsToTry = [region, 'ap-southeast-1', 'us-east-1', 'us-west-2', 'ap-south-1', 'eu-west-1']
+    .filter((v, i, a) => a.indexOf(v) === i);
 
-    if (!response.DBInstances || response.DBInstances.length === 0) {
-      return [];
+  for (const reg of regionsToTry) {
+    try {
+      const client = createRdsClient(creds, reg);
+      const command = new DescribeDBInstancesCommand({});
+      const response = await client.send(command);
+
+      if (response.DBInstances && response.DBInstances.length > 0) {
+        return response.DBInstances.map((db, idx) => {
+          const identifier = db.DBInstanceIdentifier || `rds-${idx + 1}`;
+          const engine = normalizeEngine(db.Engine);
+          const instanceClass = db.DBInstanceClass || 'db.t3.medium';
+          const allocatedStorageGb = db.AllocatedStorage || 20;
+          const storageType = normalizeStorageType(db.StorageType);
+          const provisionedIops = db.Iops || 0;
+          const multiAz = Boolean(db.MultiAZ);
+          const environment = inferEnvironment(identifier, db.TagList as any);
+          const currentMonthlySpendUsd = estimateInstanceMonthlySpend(
+            instanceClass,
+            multiAz,
+            allocatedStorageGb,
+            storageType,
+            provisionedIops
+          );
+
+          const rec = calculateRdsRecommendations({
+            dbInstanceIdentifier: identifier,
+            engine,
+            instanceClass,
+            storageType,
+            allocatedStorageGb,
+            provisionedIops,
+            multiAz,
+            environment,
+            currentMonthlySpendUsd,
+          });
+
+          return {
+            id: `rds-live-${identifier}`,
+            dbInstanceIdentifier: identifier,
+            dbClusterIdentifier: db.DBClusterIdentifier || undefined,
+            engine,
+            environment,
+            region: reg,
+            instanceClass,
+            allocatedStorageGb,
+            storageType,
+            provisionedIops,
+            multiAz,
+            cpuUtilizationP95: 0,
+            currentMonthlySpendUsd,
+            ...rec,
+          };
+        });
+      }
+    } catch (err: any) {
+      // Continue to next region
     }
-
-    return response.DBInstances.map((db, idx) => {
-      const identifier = db.DBInstanceIdentifier || `rds-${idx + 1}`;
-      const engine = normalizeEngine(db.Engine);
-      const instanceClass = db.DBInstanceClass || 'db.t3.medium';
-      const allocatedStorageGb = db.AllocatedStorage || 20;
-      const storageType = normalizeStorageType(db.StorageType);
-      const provisionedIops = db.Iops || 0;
-      const multiAz = Boolean(db.MultiAZ);
-      const environment = inferEnvironment(identifier, db.TagList as any);
-      const currentMonthlySpendUsd = estimateInstanceMonthlySpend(
-        instanceClass,
-        multiAz,
-        allocatedStorageGb,
-        storageType,
-        provisionedIops
-      );
-
-      const rec = calculateRdsRecommendations({
-        dbInstanceIdentifier: identifier,
-        engine,
-        instanceClass,
-        storageType,
-        allocatedStorageGb,
-        provisionedIops,
-        multiAz,
-        environment,
-        currentMonthlySpendUsd,
-      });
-
-      return {
-        id: `rds-live-${identifier}`,
-        dbInstanceIdentifier: identifier,
-        engine,
-        environment,
-        region,
-        instanceClass,
-        allocatedStorageGb,
-        storageType,
-        provisionedIops,
-        multiAz,
-        cpuUtilizationP95: 0,
-        currentMonthlySpendUsd,
-        ...rec,
-      };
-    });
-  } catch (err: any) {
-    console.error('Error fetching live RDS instances from AWS:', err?.message || err);
-    return [];
   }
+
+  return [];
+}
+
+export interface LiveAuroraCluster {
+  clusterIdentifier: string;
+  engine: string;
+  engineVersion: string;
+  status: string;
+  endpoint: string;
+  readerEndpoint?: string;
+  members: string[];
+  environment: EnvironmentType;
+  region: string;
+}
+
+export async function fetchLiveAuroraClusters(
+  creds: AssumedCredentials,
+  region: string = 'ap-southeast-1'
+): Promise<LiveAuroraCluster[]> {
+  const regionsToTry = [region, 'ap-southeast-1', 'us-east-1', 'us-west-2', 'ap-south-1', 'eu-west-1']
+    .filter((v, i, a) => a.indexOf(v) === i);
+
+  for (const reg of regionsToTry) {
+    try {
+      const client = createRdsClient(creds, reg);
+      const command = new DescribeDBClustersCommand({});
+      const response = await client.send(command);
+
+      if (response.DBClusters && response.DBClusters.length > 0) {
+        return response.DBClusters.map((c) => ({
+          clusterIdentifier: c.DBClusterIdentifier || '',
+          engine: c.Engine || 'aurora-mysql',
+          engineVersion: c.EngineVersion || '',
+          status: c.Status || 'available',
+          endpoint: c.Endpoint || '',
+          readerEndpoint: c.ReaderEndpoint,
+          members: (c.DBClusterMembers || []).map((m) => m.DBInstanceIdentifier || ''),
+          environment: inferEnvironment(c.DBClusterIdentifier || '', c.TagList as any),
+          region: reg,
+        }));
+      }
+    } catch {}
+  }
+  return [];
 }
 
 /**

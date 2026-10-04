@@ -210,6 +210,14 @@ export default function QuotasPage() {
               <p className="text-sm text-slate-400 mt-1">
                 Enforce departmental cloud spend quotas, 80% soft warning / 100% hard breach sirens, and 30-day burn-down trajectories.
               </p>
+              {summary?.awsAccountId && (
+                <div className="flex items-center gap-2 mt-2">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    AWS Account: {summary.awsAccountName || 'Active Account'} ({summary.awsAccountId})
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -541,9 +549,16 @@ export default function QuotasPage() {
                         {team.costCenter}
                       </span>
                     </div>
-                    <p className="text-xs text-slate-400 mt-1">
-                      Lead: <span className="text-slate-300 font-medium">{team.departmentHead}</span>
-                    </p>
+                    <div className="flex items-center flex-wrap gap-2 mt-1">
+                      <p className="text-xs text-slate-400">
+                        Lead: <span className="text-slate-300 font-medium">{team.departmentHead}</span>
+                      </p>
+                      {team.awsAccountIds && team.awsAccountIds.length > 0 && (
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20">
+                          Account: {team.awsAccountIds[0]}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <span

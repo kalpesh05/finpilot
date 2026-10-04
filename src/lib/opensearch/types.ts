@@ -24,6 +24,7 @@ export interface OpenSearchStorageAllocation {
 export interface OpenSearchDomain {
   domainId: string;
   domainName: string;
+  domainArn?: string;
   environment: 'production' | 'staging' | 'development';
   engineVersion: string;
   topology: OpenSearchNodeTopology;

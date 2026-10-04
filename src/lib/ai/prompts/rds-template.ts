@@ -42,8 +42,8 @@ ${optionsSummary}
 Explain what is oversized, the trade-offs, and what to verify before acting:
 1. **Root Cause of Cost Inefficiency**: Contrast the provisioned IOPS/CPU against the actual peak CloudWatch demand.
 2. **Architectural Evaluation of Alternatives**:
-   - Compare Option A (Graviton3 r7g + gp3) vs Option B (m7g) vs Option C (Aurora Serverless v2).
-   - Address memory headroom (active connection pooling) and IOPS baseline sufficiency (gp3 3,000 IOPS included free).
+   - Compare Option A (Graviton3 r7g) vs Option B (Graviton4 r8g) vs Option C (Aurora Serverless v2).
+   - Address MySQL query throughput gains (up to 30%), cache efficiency, and zero application code changes on Graviton.
 3. **Pre-Flight Verification Checklist**: Exactly what metrics or application characteristics to check before applying changes.
 4. **Safety & Rollback Guarantee**: Confirm dry-run capability and rollback commands.`;
 }

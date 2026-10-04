@@ -117,6 +117,27 @@ export default function PlaybookCard({ item, status = 'open', onStatusChange }: 
             <span>Zombie / Idle Resource</span>
           </span>
         );
+      case 'high_availability':
+        return (
+          <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-cyan-500/15 text-cyan-400 border border-cyan-500/30">
+            <ShieldCheck className="w-3 h-3 text-cyan-400" />
+            <span>High Availability (HA/DR)</span>
+          </span>
+        );
+      case 'security':
+        return (
+          <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-500/15 text-rose-400 border border-rose-500/30">
+            <ShieldCheck className="w-3 h-3 text-rose-400" />
+            <span>Security & Guardrails</span>
+          </span>
+        );
+      case 'observability':
+        return (
+          <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-500/15 text-indigo-400 border border-indigo-500/30">
+            <Sliders className="w-3 h-3 text-indigo-400" />
+            <span>Observability & Hygiene</span>
+          </span>
+        );
       case 'architecture':
         return (
           <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-500/15 text-blue-400 border border-blue-500/30">

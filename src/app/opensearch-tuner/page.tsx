@@ -37,6 +37,7 @@ export default function OpenSearchTunerPage() {
   const [summary, setSummary] = useState<OpenSearchFleetSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedDomain, setSelectedDomain] = useState<DomainItem | null>(null);
+  const [awsAccount, setAwsAccount] = useState<{ id?: string; name?: string } | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'cli' | 'terraform' | 'ism'>('cli');
 
@@ -52,6 +53,9 @@ export default function OpenSearchTunerPage() {
       if (json.success) {
         setDomains(json.domains);
         setSummary(json.summary);
+        if (json.awsAccountId) {
+          setAwsAccount({ id: json.awsAccountId, name: json.awsAccountName });
+        }
         if (json.domains.length > 0) {
           setSelectedDomain(json.domains[0]);
         }
@@ -88,6 +92,15 @@ export default function OpenSearchTunerPage() {
         title="Amazon OpenSearch Performance & Cost Tuner"
         description="Autonomous storage tiering and search cluster optimizer. Identifies expensive historical log data stored on hot SSDs, automates Index State Management (ISM) rollover to UltraWarm and Cold Storage (slashing storage fees by up to 90%), and upgrades nodes to Graviton3 (r7g.search)."
       />
+
+      {awsAccount?.id && (
+        <div className="flex items-center gap-2 -mt-4">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+            AWS Account: {awsAccount.name || 'Active Account'} ({awsAccount.id})
+          </span>
+        </div>
+      )}
 
       {/* Hero Stats */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -188,6 +201,11 @@ export default function OpenSearchTunerPage() {
                         <span className="text-slate-400">&bull;</span>
                         <span className="text-slate-300 font-medium">${d.monthlyCostUsd}/mo</span>
                       </div>
+                      {d.domainArn && (
+                        <div className="text-[10px] font-mono text-slate-400 truncate max-w-[260px] mt-1">
+                          {d.domainArn}
+                        </div>
+                      )}
                     </div>
 
                     {hasRecs && (

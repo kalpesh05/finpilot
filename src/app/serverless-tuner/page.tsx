@@ -254,6 +254,9 @@ export default function ServerlessTunerPage() {
                     <h3 className="text-base font-bold text-white font-mono truncate">
                       {fn.functionName}
                     </h3>
+                    <div className="text-[11px] font-mono text-slate-500 truncate max-w-md">
+                      {fn.functionArn}
+                    </div>
 
                     {/* Memory Allocation Meter */}
                     <div className="space-y-1 pt-1 max-w-md">

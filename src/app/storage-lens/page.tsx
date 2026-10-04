@@ -110,6 +110,11 @@ export default function StorageLensPage() {
                 <span className="text-xs px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/25 font-semibold">
                   Storage Lens & MPU Cleaner
                 </span>
+                {(summary as any)?.isLiveAws && (
+                  <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/25 font-semibold">
+                    Live AWS: {(summary as any)?.accountName || (summary as any)?.awsAccountId}
+                  </span>
+                )}
               </div>
               <p className="text-sm text-slate-400 mt-1">
                 Storage class distribution analytics, abandoned multipart upload purging, and automated lifecycle transition modeling.

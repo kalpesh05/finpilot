@@ -59,6 +59,8 @@ export interface StrategySummary {
 export interface SpSimulationResult {
   tenantId: string;
   simulatedAt: string;
+  awsAccountId?: string;
+  awsAccountName?: string;
   baselineHourlyMeanUsd: number;
   baselineHourlyP10Usd: number;
   baselineHourlyP25Usd: number;

@@ -86,4 +86,6 @@ export interface HealthEventsSummary {
   deprecationRadar: DeprecationRadarItem[];
   regionalStatus: RegionalStatusItem[];
   lastEvaluatedAt: string;
+  awsAccountId?: string;
+  awsAccountName?: string;
 }

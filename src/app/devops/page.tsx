@@ -1,29 +1,60 @@
 import React from 'react';
+import Link from 'next/link';
 import { db } from '@/lib/db';
 import { getOrCreateDefaultTenant } from '@/lib/tenant';
-import PlaybookCard from '@/components/PlaybookCard';
 import PlaybookList from '@/components/PlaybookList';
 import {
   Zap,
   TrendingDown,
   ShieldCheck,
+  ShieldAlert,
   CheckCircle2,
   Sliders,
   Sparkles,
-  Info
+  Info,
+  Server,
+  ArrowRight,
+  Database,
+  Network
 } from 'lucide-react';
 import { PageHeader } from '@/components/PageHeader';
 import { MetricCard } from '@/components/MetricCard';
+import { getAwsServiceOriginInventory } from '@/lib/aws/service-inventory';
 
 export const revalidate = 0;
 
 export default async function DevOpsHubPage() {
   const tenant = await getOrCreateDefaultTenant();
 
-  const recommendations = await db.computeRecommendation.findMany({
+  // Load active recommendations and the full service origin inventory
+  let recommendations = await db.computeRecommendation.findMany({
     where: { tenantId: tenant.id, isActive: true },
     orderBy: { estimatedMonthlySavingsUsd: 'desc' },
   });
+
+  // If DB has no recommendations yet, load from comprehensive inventory engine
+  const inventory = await getAwsServiceOriginInventory(tenant.id);
+  if (recommendations.length === 0 && inventory.devopsInsights.length > 0) {
+    recommendations = inventory.devopsInsights.map((ins) => ({
+      id: ins.id,
+      tenantId: tenant.id,
+      awsAccountId: inventory.summary.accountIdentifier,
+      resourceType: ins.resourceType,
+      resourceArn: `arn:aws:ec2:${inventory.summary.regionsUsed[0] || 'us-east-1'}:${inventory.summary.accountIdentifier}:resource/${ins.resourceId}`,
+      resourceId: ins.resourceId,
+      category: ins.category,
+      riskLevel: ins.riskLevel,
+      currentSpec: JSON.stringify({ resourceId: ins.resourceId, type: ins.resourceType, pillar: ins.pillar }),
+      recommendedSpec: JSON.stringify({ action: ins.title, impact: ins.performanceImpact, blastRadius: ins.blastRadius }),
+      estimatedMonthlySavingsUsd: ins.estimatedMonthlySavingsUsd,
+      findingReason: ins.findingReason,
+      cliPlaybook: ins.cliPlaybook,
+      terraformPlaybook: ins.terraformPlaybook,
+      consolePlaybook: ins.consolePlaybook,
+      isActive: true,
+      syncedAt: new Date(),
+    }));
+  }
 
   const totalMonthlySavings = recommendations.reduce(
     (acc, curr) => acc + curr.estimatedMonthlySavingsUsd,
@@ -31,12 +62,9 @@ export default async function DevOpsHubPage() {
   );
   const totalAnnualSavings = totalMonthlySavings * 12;
 
+  const haRecommendations = recommendations.filter((r) => r.category === 'high_availability');
+  const securityRecommendations = recommendations.filter((r) => r.category === 'security');
   const quickWins = recommendations.filter((r) => r.category === 'quick_win');
-  const quickWinSavings = quickWins.reduce(
-    (acc, curr) => acc + curr.estimatedMonthlySavingsUsd,
-    0
-  );
-
   const rightsizing = recommendations.filter((r) => r.category === 'rightsizing');
   const idle = recommendations.filter((r) => r.category === 'idle');
   const architecture = recommendations.filter((r) => r.category === 'architecture');
@@ -48,8 +76,8 @@ export default async function DevOpsHubPage() {
         badge="DevOps Decision Platform & FinOps Copilot"
         badgeIcon={<Zap className="w-3.5 h-3.5 text-emerald-400" />}
         badgeVariant="emerald"
-        title="Cost-Optimization & Architecture Modernization"
-        description="Synthesized recommendations from AWS Compute Optimizer, EBS storage analyzers, and architectural best-practices. Each recommendation includes estimated $ savings, risk assessment, and out-of-the-box CLI, Terraform, and Console execution playbooks."
+        title="Real DevOps Mindset: Optimization, HA & Guardrails"
+        description="Synthesized platform engineering solutions evaluated across your whole AWS service origin. Covers High Availability (Multi-AZ failover), Security Guardrails (IMDSv2, open ports), Graviton ARM64 modernization, and FinOps zero-downtime quick wins."
         rightWidget={
           <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-5 min-w-[220px] text-right space-y-1 shrink-0">
             <span className="text-xs text-slate-400 uppercase tracking-wider font-semibold">Total Recoverable Spend</span>
@@ -64,30 +92,66 @@ export default async function DevOpsHubPage() {
         }
       />
 
-      {/* Highlights / Metric Badges */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      {/* Cross-Link Banner: AWS Service Origin & Catalog */}
+      <div className="bg-gradient-to-r from-blue-950/40 via-slate-900 to-indigo-950/40 border border-blue-500/20 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-start space-x-3.5">
+          <div className="p-2 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-400 shrink-0 mt-0.5">
+            <Server className="w-5 h-5 text-blue-400" />
+          </div>
+          <div className="space-y-1">
+            <h3 className="text-sm font-bold text-white flex items-center space-x-2">
+              <span>Whole AWS Service Origin & Resource Inventory</span>
+              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-500/20 text-blue-300">
+                {inventory.summary.totalResourcesCount} Active Resources
+              </span>
+            </h3>
+            <p className="text-xs text-slate-300">
+              Explore all {inventory.summary.totalServicesCount} AWS services and infrastructure components currently in use across your account, correlated with DevOps health states.
+            </p>
+          </div>
+        </div>
+
+        <Link
+          href="/services"
+          className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shrink-0 flex items-center space-x-1.5 transition-colors self-start sm:self-auto"
+        >
+          <span>Explore All AWS Services</span>
+          <ArrowRight className="w-3.5 h-3.5" />
+        </Link>
+      </div>
+
+      {/* Highlights / Metric Badges across DevOps Pillars */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard
-          label="Quick Wins (gp3 upgrades)"
-          value={`$${quickWinSavings.toFixed(2)} /mo`}
+          label="High Availability & DR"
+          value={`${haRecommendations.length} Hardening Targets`}
+          icon={<ShieldCheck className="w-4 h-4" />}
+          colorVariant="blue"
+          subtext="Multi-AZ standby, ASG wrapping & 14-day PITR"
+        />
+
+        <MetricCard
+          label="Security & Guardrails"
+          value={`${securityRecommendations.length} Security Actions`}
+          icon={<ShieldAlert className="w-4 h-4" />}
+          colorVariant="rose"
+          subtext="IMDSv2 enforcement & 0.0.0.0/0 port revocation"
+        />
+
+        <MetricCard
+          label="Compute & Modernization"
+          value={`${rightsizing.length} Graviton Targets`}
+          icon={<Sliders className="w-4 h-4" />}
+          colorVariant="purple"
+          subtext="Graviton3 ARM64 migration & Lambda rightsizing"
+        />
+
+        <MetricCard
+          label="Storage & Egress Quick Wins"
+          value={`$${(quickWins.reduce((acc, c) => acc + c.estimatedMonthlySavingsUsd, 0) + idle.reduce((acc, c) => acc + c.estimatedMonthlySavingsUsd, 0)).toFixed(0)} /mo`}
           icon={<Zap className="w-4 h-4" />}
           colorVariant="emerald"
-          subtext={`${quickWins.length} Zero-Downtime Volume Modernizations`}
-        />
-
-        <MetricCard
-          label="Compute Targets"
-          value={`${rightsizing.length} Targets`}
-          icon={<Sliders className="w-4 h-4" />}
-          colorVariant="blue"
-          subtext="Overprovisioned EC2, Graviton & Lambda tuning"
-        />
-
-        <MetricCard
-          label="Architecture & Idle Fixes"
-          value={`${idle.length + architecture.length} Targets`}
-          icon={<Sparkles className="w-4 h-4" />}
-          colorVariant="amber"
-          subtext="Orphaned EBS volumes, idle EIPs & VPC endpoints"
+          subtext="gp3 baseline IOPS, VPC S3 endpoints & idle IPs"
         />
       </div>
 
@@ -95,8 +159,8 @@ export default async function DevOpsHubPage() {
       <div className="bg-blue-950/20 border border-blue-900/40 rounded-xl p-4 flex items-start space-x-3 text-xs text-blue-300">
         <Info className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
         <p className="leading-relaxed">
-          <strong className="text-white">Strict Advisory Principle:</strong> We never make automated changes to your AWS infrastructure. 
-          Each card provides ready-to-use Terraform, AWS CLI, or Console instructions that your engineering team can review, test, and safely apply during standard deployment cycles.
+          <strong className="text-white">Strict Advisory Principle:</strong> FinPilot does not execute silent out-of-band changes to your production infrastructure. 
+          Every recommendation provides battle-tested Terraform HCL modules, AWS CLI commands, and Console steps with zero-downtime and safe rollback procedures.
         </p>
       </div>
 
@@ -104,10 +168,10 @@ export default async function DevOpsHubPage() {
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-bold text-white">
-            Optimization & Modernization Playbooks ({recommendations.length})
+            DevOps Optimization & Architecture Playbooks ({recommendations.length})
           </h2>
           <span className="text-xs text-slate-400">
-            Sorted by highest monthly ROI
+            Multi-Pillar Platform Engineering Guidance
           </span>
         </div>
 

@@ -3,6 +3,11 @@ import { db } from '@/lib/db';
 import { getCurrentSession } from '@/lib/auth';
 import { buildArchitectureTopology } from '@/lib/aws/topology-engine';
 
+import { getTenantAwsAuth } from '@/lib/aws/tenant-credentials';
+import { fetchLiveEc2Fleet, fetchLiveS3Buckets, fetchLiveLambdaFunctions } from '@/lib/aws/live-discovery';
+import { fetchLiveRdsInstances, fetchLiveAuroraClusters } from '@/lib/aws/rds-client';
+import { withDataSourceMeta } from '@/lib/data-source/server-helper';
+
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
@@ -10,6 +15,58 @@ export async function GET() {
     const session = await getCurrentSession();
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized: Session required' }, { status: 401 });
+    }
+
+    const awsAuth = await getTenantAwsAuth(session.tenantId);
+    let customContext: any = undefined;
+    let isLiveAws = false;
+
+    if (awsAuth) {
+      try {
+        const [liveEc2, liveRds, liveClusters, liveS3, liveLambda] = await Promise.all([
+          fetchLiveEc2Fleet(awsAuth.creds, awsAuth.region).catch(() => []),
+          fetchLiveRdsInstances(awsAuth.creds, awsAuth.region).catch(() => []),
+          fetchLiveAuroraClusters(awsAuth.creds, awsAuth.region).catch(() => []),
+          fetchLiveS3Buckets(awsAuth.creds, awsAuth.region, awsAuth.accountId).catch(() => []),
+          fetchLiveLambdaFunctions(awsAuth.creds, awsAuth.region).catch(() => []),
+        ]);
+
+        const prodCluster = liveClusters.find(c => c.environment === 'production' || c.clusterIdentifier.toLowerCase().includes('prod')) || liveClusters[0];
+        const prodRds = liveRds.find(i => i.environment === 'production' || i.dbInstanceIdentifier.toLowerCase().includes('prod')) || liveRds[0];
+        const prodEc2 = liveEc2.find(i => i.environment === 'production' || i.name.toLowerCase().includes('prod')) || liveEc2[0];
+
+        customContext = {
+          region: awsAuth.region,
+          ec2FleetCount: liveEc2.length,
+          ec2Instance: prodEc2 ? { id: prodEc2.instanceId, name: prodEc2.name, type: prodEc2.instanceType } : undefined,
+          rdsCluster: prodCluster ? {
+            id: prodCluster.clusterIdentifier,
+            engine: prodCluster.engine,
+            engineVersion: prodCluster.engineVersion,
+            status: prodCluster.status,
+            endpoint: prodCluster.endpoint,
+            members: prodCluster.members,
+          } : undefined,
+          rdsInstance: prodRds ? {
+            id: prodRds.dbInstanceIdentifier,
+            clusterId: prodRds.dbClusterIdentifier,
+            engine: prodRds.engine,
+            instanceClass: prodRds.instanceClass,
+            storageType: prodRds.storageType,
+            allocatedStorageGb: prodRds.allocatedStorageGb,
+            recommendedInstanceClass: prodRds.recommendedInstanceClass,
+            monthlySavingsUsd: prodRds.monthlySavingsUsd,
+            primaryOptimizationAction: prodRds.primaryOptimizationAction,
+            remediationReason: prodRds.remediationReason,
+            cliSnippet: prodRds.cliSnippet,
+          } : undefined,
+          s3Bucket: liveS3[0] ? { name: liveS3[0].bucketName, region: liveS3[0].region } : undefined,
+          lambdaFunction: liveLambda[0] ? { name: liveLambda[0].functionName, runtime: liveLambda[0].runtime } : undefined,
+        };
+        isLiveAws = true;
+      } catch (err: any) {
+        console.error('Topology live AWS context error:', err?.message || err);
+      }
     }
 
     // Query cost snapshots to compute actual service costs
@@ -43,11 +100,28 @@ export async function GET() {
       serviceCostMap[k] = Math.round(serviceCostMap[k] * 100) / 100;
     });
 
-    const topology = buildArchitectureTopology(serviceCostMap);
+    const topology = buildArchitectureTopology(serviceCostMap, customContext);
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       success: true,
+      isLiveAws,
+      awsAccountId: awsAuth?.accountId || null,
+      accountName: awsAuth?.accountName || null,
       topology,
+    });
+
+    return withDataSourceMeta(response, {
+      id: 'api-topology',
+      name: 'Architecture Topology & Flow Map',
+      dataType: isLiveAws ? 'REAL' : 'MOCK',
+      environment: isLiveAws ? 'PRODUCTION' : 'LOCAL',
+      source: isLiveAws ? 'AWS Live Discovery (EC2, RDS, S3, Lambda)' : 'Static Architecture Model',
+      delivery: 'LIVE',
+      endpoint: '/api/topology',
+      details: {
+        nodesCount: topology.nodes.length,
+        awsAccountId: awsAuth?.accountId || 'none',
+      },
     });
   } catch (error: any) {
     console.error('Topology API error:', error);

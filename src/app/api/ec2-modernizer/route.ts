@@ -7,9 +7,33 @@ import {
 } from '@/lib/ec2-modernizer/modernizer-engine';
 import { MigrationStrategyType } from '@/lib/ec2-modernizer/types';
 
+import { getOrCreateDefaultTenant } from '@/lib/tenant';
+import { getTenantAwsAuth } from '@/lib/aws/tenant-credentials';
+import { fetchLiveEc2Fleet } from '@/lib/aws/live-discovery';
+import { withDataSourceMeta } from '@/lib/data-source/server-helper';
+
 export async function GET() {
   try {
-    const fleet = getSampleEc2Fleet();
+    const tenant = await getOrCreateDefaultTenant();
+    const awsAuth = await getTenantAwsAuth(tenant.id);
+
+    let fleet = getSampleEc2Fleet();
+    let isLiveAws = false;
+
+    if (awsAuth) {
+      try {
+        const liveInstances = await fetchLiveEc2Fleet(awsAuth.creds, awsAuth.region);
+        if (liveInstances.length > 0) {
+          fleet = liveInstances;
+          isLiveAws = true;
+        } else if (!awsAuth.isDemoMode) {
+          fleet = [];
+          isLiveAws = true;
+        }
+      } catch (err: any) {
+        console.error('Failed to fetch live EC2 fleet:', err?.message || err);
+      }
+    }
 
     const analyzedFleet = fleet.map((inst) => {
       const options = getModernizationOptions(inst);
@@ -35,8 +59,11 @@ export async function GET() {
 
     const roi = calculateHumanVsAgentRoi(fleet);
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       success: true,
+      isLiveAws,
+      awsAccountId: awsAuth?.accountId || null,
+      accountName: awsAuth?.accountName || null,
       fleet: analyzedFleet,
       summary: {
         totalInstances: fleet.length,
@@ -46,9 +73,23 @@ export async function GET() {
         totalMonthlySpend: Math.round(totalSpend * 100) / 100,
         potentialAmdSavingsMonthly: Math.round(potentialAmdSavings * 100) / 100,
         potentialGravitonSavingsMonthly: Math.round(potentialGravitonSavings * 100) / 100,
-        gravitonSavingsPct: Math.round((potentialGravitonSavings / totalSpend) * 100),
+        gravitonSavingsPct: totalSpend > 0 ? Math.round((potentialGravitonSavings / totalSpend) * 100) : 0,
       },
       roi,
+    });
+
+    return withDataSourceMeta(response, {
+      id: 'api-ec2-modernizer',
+      name: 'EC2 Architecture Modernizer',
+      dataType: isLiveAws ? 'REAL' : 'MOCK',
+      environment: isLiveAws ? 'PRODUCTION' : 'LOCAL',
+      source: isLiveAws ? 'AWS EC2 DescribeInstances' : 'Sample EC2 Fleet Catalog',
+      delivery: 'LIVE',
+      endpoint: '/api/ec2-modernizer',
+      details: {
+        totalInstances: fleet.length,
+        awsAccountId: awsAuth?.accountId || 'none',
+      },
     });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });

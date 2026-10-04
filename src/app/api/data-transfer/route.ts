@@ -6,11 +6,14 @@ import {
 } from '@/lib/data-transfer/transfer-engine';
 import { TransferCategory } from '@/lib/data-transfer/types';
 
+import { getTenantAwsAuth } from '@/lib/aws/tenant-credentials';
+
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
   try {
     const tenant = await getOrCreateDefaultTenant();
+    const auth = await getTenantAwsAuth(tenant.id);
     const url = new URL(req.url);
 
     const category = (url.searchParams.get('category') || 'all') as TransferCategory | 'all';
@@ -18,7 +21,10 @@ export async function GET(req: Request) {
     const minCostStr = url.searchParams.get('minCost');
     const minCost = minCostStr ? parseFloat(minCostStr) : undefined;
 
-    const summary = getDataTransferSummary();
+    const summary = getDataTransferSummary({
+      accountId: auth?.accountNumber,
+      accountName: auth?.accountName,
+    });
 
     let flows = summary.flows;
     if (category !== 'all' || search || minCost !== undefined) {

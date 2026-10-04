@@ -3,7 +3,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import PlaybookCard, { PlaybookStatus } from './PlaybookCard';
 import EmptyState from './EmptyState';
-import { Zap, Sliders, Trash2, Cpu, CheckCircle2, Filter, CheckCheck, Clock, EyeOff } from 'lucide-react';
+import { Zap, Sliders, Trash2, Cpu, CheckCircle2, Filter, CheckCheck, Clock, EyeOff, ShieldCheck, ShieldAlert } from 'lucide-react';
 
 interface PlaybookListProps {
   initialRecommendations: any[];
@@ -68,10 +68,13 @@ export default function PlaybookList({ initialRecommendations }: PlaybookListPro
   const counts = useMemo(() => {
     return {
       all: initialRecommendations.length,
+      high_availability: initialRecommendations.filter((r) => r.category === 'high_availability').length,
+      security: initialRecommendations.filter((r) => r.category === 'security').length,
       quick_win: initialRecommendations.filter((r) => r.category === 'quick_win').length,
       rightsizing: initialRecommendations.filter((r) => r.category === 'rightsizing').length,
-      idle: initialRecommendations.filter((r) => r.category === 'idle').length,
       architecture: initialRecommendations.filter((r) => r.category === 'architecture').length,
+      idle: initialRecommendations.filter((r) => r.category === 'idle').length,
+      observability: initialRecommendations.filter((r) => r.category === 'observability').length,
     };
   }, [initialRecommendations]);
 
@@ -91,11 +94,14 @@ export default function PlaybookList({ initialRecommendations }: PlaybookListPro
 
   const categories = [
     { id: 'all', label: 'All Playbooks', count: counts.all, icon: CheckCircle2 },
-    { id: 'quick_win', label: 'Quick Wins', count: counts.quick_win, icon: Zap },
-    { id: 'rightsizing', label: 'Rightsizing', count: counts.rightsizing, icon: Sliders },
+    { id: 'high_availability', label: 'High Availability & DR', count: counts.high_availability, icon: ShieldCheck },
+    { id: 'security', label: 'Security & Guardrails', count: counts.security, icon: ShieldAlert },
+    { id: 'rightsizing', label: 'Compute & Graviton', count: counts.rightsizing, icon: Sliders },
+    { id: 'architecture', label: 'Network & Egress', count: counts.architecture, icon: Cpu },
+    { id: 'quick_win', label: 'Storage Quick Wins', count: counts.quick_win, icon: Zap },
     { id: 'idle', label: 'Idle Cleanup', count: counts.idle, icon: Trash2 },
-    { id: 'architecture', label: 'Architecture', count: counts.architecture, icon: Cpu },
-  ];
+    { id: 'observability', label: 'Observability', count: counts.observability, icon: Sliders },
+  ].filter(c => c.id === 'all' || c.count > 0);
 
   const statusOptions = [
     { id: 'all', label: 'All Statuses', count: statusCounts.all },

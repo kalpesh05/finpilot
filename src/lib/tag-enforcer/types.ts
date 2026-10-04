@@ -49,6 +49,8 @@ export interface TagEnforcementSummary {
   ghostResourcesCount: number;
   rules: TagRuleDefinition[];
   resources: ResourceTagAudit[];
+  awsAccountId?: string;
+  awsAccountName?: string;
 }
 
 export interface TerraformTagPatch {

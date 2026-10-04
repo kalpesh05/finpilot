@@ -42,7 +42,38 @@ export interface ArchitectureTopology {
 /**
  * Builds the interactive cloud architecture topology map with cost overlays.
  */
-export function buildArchitectureTopology(serviceCostMap: Record<string, number>): ArchitectureTopology {
+export function buildArchitectureTopology(
+  serviceCostMap: Record<string, number>,
+  customContext?: {
+    ec2FleetCount?: number;
+    ec2Instance?: { id: string; name: string; type: string };
+    rdsCluster?: {
+      id: string;
+      engine: string;
+      engineVersion: string;
+      status: string;
+      endpoint?: string;
+      members?: string[];
+    };
+    rdsInstance?: {
+      id: string;
+      clusterId?: string;
+      engine: string;
+      instanceClass: string;
+      storageType?: string;
+      allocatedStorageGb?: number;
+      recommendedInstanceClass?: string;
+      monthlySavingsUsd?: number;
+      primaryOptimizationAction?: string;
+      remediationReason?: string;
+      cliSnippet?: string;
+    };
+    s3Bucket?: { name: string; region: string };
+    lambdaFunction?: { name: string; runtime: string };
+    region?: string;
+  }
+): ArchitectureTopology {
+  const currentRegion = customContext?.region || 'ap-southeast-1';
   // Service costs with sensible defaults if DB has partial ingest
   const ec2Cost = serviceCostMap['EC2'] || 480.0;
   const ebsCost = serviceCostMap['EBS'] || 38.4;
@@ -135,7 +166,7 @@ export function buildArchitectureTopology(serviceCostMap: Record<string, number>
     // 3. Compute Layer
     {
       id: 'ec2-asg',
-      label: 'Production EC2 Cluster',
+      label: customContext?.ec2Instance ? `${customContext.ec2Instance.name} (${customContext.ec2Instance.type})` : 'Production EC2 Cluster (ap-southeast-1)',
       serviceType: 'Amazon EC2',
       layer: 'compute',
       monthlyCostUsd: ec2Cost,
@@ -146,10 +177,12 @@ export function buildArchitectureTopology(serviceCostMap: Record<string, number>
         monthlySavingsUsd: 96.0,
       },
       details: {
-        resourceId: 'asg-production-api',
-        tierOrType: 'c5.xlarge (x86_64)',
-        region: 'ap-southeast-1',
-        extra: '4 running instances (Avg CPU: 24%)',
+        resourceId: customContext?.ec2Instance?.id || 'i-0a1b2c3d4e5f',
+        tierOrType: customContext?.ec2Instance ? `${customContext.ec2Instance.type}` : 'c5.xlarge (x86_64)',
+        region: currentRegion,
+        extra: customContext?.ec2FleetCount
+          ? `${customContext.ec2FleetCount} live running instances in ${currentRegion}`
+          : (customContext?.ec2Instance ? `Live Host: ${customContext.ec2Instance.name}` : 'Production EC2 Fleet'),
       },
     },
     {
@@ -161,57 +194,62 @@ export function buildArchitectureTopology(serviceCostMap: Record<string, number>
       status: 'needs_attention',
       recommendation: {
         title: '1-Click Modernize gp2 to gp3',
-        description: 'Upgrade 4 attached volumes from gp2 to gp3 to save 20% storage cost with baseline 3,000 IOPS.',
+        description: 'Upgrade attached volumes from gp2 to gp3 to save 20% storage cost with baseline 3,000 IOPS.',
         monthlySavingsUsd: 20.0,
-        actionableCmd: 'aws ec2 modify-volume --volume-id vol-079ca09b078ec7bb5 --volume-type gp3',
+        actionableCmd: 'aws ec2 modify-volume --volume-type gp3',
       },
       details: {
-        resourceId: '4 attached volumes',
-        tierOrType: 'General Purpose SSD (gp2)',
-        region: 'ap-southeast-1',
-        extra: '400 GB allocated capacity',
+        resourceId: 'attached EBS storage',
+        tierOrType: 'General Purpose SSD (gp3/gp2)',
+        region: currentRegion,
+        extra: 'Attached root & data blocks',
       },
     },
     {
       id: 'lambda-workers',
-      label: 'Serverless Functions',
+      label: customContext?.lambdaFunction ? `Lambda: ${customContext.lambdaFunction.name}` : 'Serverless Functions',
       serviceType: 'AWS Lambda',
       layer: 'compute',
       monthlyCostUsd: lambdaCost,
       status: 'optimized',
       details: {
-        resourceId: '6 microservice functions',
-        tierOrType: 'ARM64 (Graviton)',
-        region: 'ap-southeast-1',
-        extra: '4.2M invocations/mo',
+        resourceId: customContext?.lambdaFunction?.name || 'serverless-functions',
+        tierOrType: customContext?.lambdaFunction?.runtime || 'ARM64 (Graviton)',
+        region: currentRegion,
+        extra: 'Serverless execution compute',
       },
     },
 
-    // 4. Database Layer
+    // 4. Database Layer (Real Aurora MySQL Cluster & Instance)
     {
       id: 'rds-db',
-      label: 'Aurora PostgreSQL DB',
-      serviceType: 'Amazon RDS',
+      label: customContext?.rdsCluster
+        ? `Aurora MySQL: ${customContext.rdsCluster.id}`
+        : customContext?.rdsInstance
+        ? `Aurora MySQL: ${customContext.rdsInstance.clusterId || customContext.rdsInstance.id}`
+        : 'Aurora MySQL: prodrds-db-restored-cluster',
+      serviceType: 'Amazon Aurora MySQL',
       layer: 'database',
       monthlyCostUsd: rdsCost,
       status: 'needs_attention',
       recommendation: {
-        title: '1-Year Database Reserved Instance',
-        description: 'Steady-state database running 24/7 qualifies for 1-year RI commitment to cut spend by 38%.',
-        monthlySavingsUsd: 91.2,
+        title: customContext?.rdsInstance?.primaryOptimizationAction || 'Upgrade db.r5 to Graviton3/4 (db.r7g / db.r8g)',
+        description: customContext?.rdsInstance?.remediationReason || 'DevOps Recommendation: Upgrade x86 db.r5 to AWS Graviton3 (db.r7g.xlarge) or Graviton4 (db.r8g.xlarge) for 18-20% lower cost and up to 30% higher MySQL query throughput with zero application code changes.',
+        monthlySavingsUsd: customContext?.rdsInstance?.monthlySavingsUsd || 50.40,
+        actionableCmd: customContext?.rdsInstance?.cliSnippet || 'aws rds modify-db-instance --db-instance-identifier prodrds-db-replica-2 --db-instance-class db.r7g.xlarge --no-apply-immediately',
       },
       details: {
-        resourceId: 'prod-db-cluster',
-        tierOrType: 'db.r6g.large (Multi-AZ)',
-        region: 'ap-southeast-1',
-        extra: 'Connections: 45 | Storage: 250 GB',
+        resourceId: customContext?.rdsCluster?.id || customContext?.rdsInstance?.clusterId || customContext?.rdsInstance?.id || 'prodrds-db-restored-cluster',
+        tierOrType: customContext?.rdsInstance ? `${customContext.rdsInstance.instanceClass} (${customContext.rdsInstance.engine})` : 'db.r5.xlarge (aurora-mysql)',
+        region: currentRegion,
+        extra: `Writer: ${customContext?.rdsInstance?.id || 'prodrds-db-replica-2'} | Cluster Engine: ${customContext?.rdsCluster?.engine || 'aurora-mysql'}`,
       },
     },
 
     // 5. Storage Layer
     {
       id: 's3-data',
-      label: 'S3 Object Storage',
+      label: customContext?.s3Bucket ? `S3: ${customContext.s3Bucket.name}` : 'S3 Object Storage',
       serviceType: 'Amazon S3',
       layer: 'storage',
       monthlyCostUsd: s3Cost,
@@ -222,10 +260,10 @@ export function buildArchitectureTopology(serviceCostMap: Record<string, number>
         monthlySavingsUsd: 11.5,
       },
       details: {
-        resourceId: 'prod-media-assets-2026',
-        tierOrType: 'S3 Standard',
-        region: 'ap-southeast-1',
-        extra: '1.4 TB total objects',
+        resourceId: customContext?.s3Bucket?.name || 'prod-media-assets-2026',
+        tierOrType: 'S3 Standard & Lifecycle',
+        region: customContext?.s3Bucket?.region || currentRegion,
+        extra: 'S3 Object Storage Lake',
       },
     },
   ];
@@ -237,7 +275,7 @@ export function buildArchitectureTopology(serviceCostMap: Record<string, number>
     { from: 'alb-external', to: 'ec2-asg', label: 'Target Group HTTP', isHighTraffic: true },
     { from: 'ec2-asg', to: 'ebs-vols', label: 'Block Storage Attach' },
     { from: 'ec2-asg', to: 'nat-gw', label: 'Outbound Egress' },
-    { from: 'ec2-asg', to: 'rds-db', label: 'TCP 5432 Data Layer', isHighTraffic: true },
+    { from: 'ec2-asg', to: 'rds-db', label: 'TCP 3306 MySQL Data Layer', isHighTraffic: true },
     { from: 'lambda-workers', to: 'rds-db', label: 'DB Proxy Pool' },
     { from: 'lambda-workers', to: 's3-data', label: 'Read/Write Assets' },
   ];

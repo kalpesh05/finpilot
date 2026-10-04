@@ -136,6 +136,11 @@ export default function CloudWasteCleanupPage() {
                   <ShieldCheck className="w-3.5 h-3.5" />
                   Strict Read-Only AWS Guarantee
                 </span>
+                {(data as any)?.isLiveAws && (
+                  <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-blue-500/10 border border-blue-500/30 text-blue-400">
+                    Live AWS: {(data as any)?.accountName || (data as any)?.awsAccountId}
+                  </span>
+                )}
               </h1>
               <p className="text-slate-400 text-sm mt-0.5">
                 Automated scanner for zombie EBS volumes, idle Elastic IPs, orphaned snapshots, and stale load balancers.
@@ -388,9 +393,18 @@ export default function CloudWasteCleanupPage() {
           </div>
 
           {/* Waste Items Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {filteredItems.map((item) => {
-              const isSelected = selectedItems.includes(item.id);
+          {filteredItems.length === 0 ? (
+            <div className="py-16 px-6 text-center rounded-2xl bg-slate-900/40 border border-slate-800">
+              <ShieldCheck className="w-12 h-12 text-emerald-400 mx-auto mb-3" />
+              <h3 className="text-base font-bold text-white">AWS Account Verified Clean</h3>
+              <p className="text-xs text-slate-400 mt-1 max-w-md mx-auto">
+                No orphaned EBS volumes, unattached Elastic IPs, or idle waste candidates were found in {((data as any)?.accountName || (data as any)?.awsAccountId) ? `account ${((data as any)?.accountName || (data as any)?.awsAccountId)}` : 'your connected AWS account'}. All provisioned resources are actively attached.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {filteredItems.map((item) => {
+                const isSelected = selectedItems.includes(item.id);
               return (
                 <div
                   key={item.id}
@@ -493,6 +507,7 @@ export default function CloudWasteCleanupPage() {
               );
             })}
           </div>
+          )}
         </div>
       )}
 

@@ -7,6 +7,9 @@ export interface TenantAwsAuth {
   creds: AssumedCredentials;
   region: string;
   accountId?: string;
+  accountNumber?: string;
+  accountName?: string;
+  connectionId?: string;
   isDemoMode: boolean;
 }
 
@@ -14,14 +17,21 @@ export interface TenantAwsAuth {
  * Resolves active AWS credentials for the tenant.
  * Returns null if no active AWS connection is configured.
  */
-export async function getTenantAwsAuth(tenantId: string): Promise<TenantAwsAuth | null> {
-  const connection =
-    (await db.awsConnection.findFirst({
-      where: { tenantId, isDefault: true },
-    })) ||
-    (await db.awsConnection.findFirst({
-      where: { tenantId },
-    }));
+export async function getTenantAwsAuth(tenantId: string, connectionId?: string): Promise<TenantAwsAuth | null> {
+  const connection = connectionId
+    ? await db.awsConnection.findFirst({ where: { id: connectionId, tenantId } })
+    : (await db.awsConnection.findFirst({
+        where: { tenantId, isDefault: true, isDemoMode: false, connectionStatus: 'active' },
+      })) ||
+      (await db.awsConnection.findFirst({
+        where: { tenantId, isDemoMode: false, connectionStatus: 'active' },
+      })) ||
+      (await db.awsConnection.findFirst({
+        where: { tenantId, isDefault: true },
+      })) ||
+      (await db.awsConnection.findFirst({
+        where: { tenantId },
+      }));
 
   if (!connection || connection.isDemoMode || connection.connectionStatus !== 'active') {
     return null;
@@ -46,6 +56,9 @@ export async function getTenantAwsAuth(tenantId: string): Promise<TenantAwsAuth 
         }),
         region: parsedCreds.region || region,
         accountId: connection.awsAccountId || undefined,
+        accountNumber: connection.awsAccountId || undefined,
+        accountName: connection.accountName,
+        connectionId: connection.id,
         isDemoMode: false,
       };
     }
@@ -63,6 +76,9 @@ export async function getTenantAwsAuth(tenantId: string): Promise<TenantAwsAuth 
       creds,
       region,
       accountId: connection.awsAccountId || undefined,
+      accountNumber: connection.awsAccountId || undefined,
+      accountName: connection.accountName,
+      connectionId: connection.id,
       isDemoMode: false,
     };
   } catch (err) {

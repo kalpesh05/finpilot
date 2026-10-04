@@ -360,8 +360,8 @@ export function scanCloudWasteInventory(): CloudWasteItem[] {
 /**
  * Calculates complete summary of cloud waste and recoverable savings
  */
-export function getCleanupScanSummary(tenantId: string): CleanupScanSummary {
-  const items = scanCloudWasteInventory();
+export function getCleanupScanSummary(tenantId: string, customItems?: CloudWasteItem[]): CleanupScanSummary {
+  const items = customItems !== undefined ? customItems : scanCloudWasteInventory();
 
   const wasteCountByType: Record<WasteCategory, number> = {
     ebs_volume: 0,

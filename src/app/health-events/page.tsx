@@ -128,6 +128,14 @@ export default function HealthEventsPage() {
               <p className="text-slate-400 text-sm mt-0.5">
                 Proactive AWS Health API ingestion, upcoming hardware retirement alerts, engine deprecation countdown radar, and zero-downtime remediation playbooks.
               </p>
+              {data?.awsAccountId && (
+                <div className="flex items-center gap-2 mt-2">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    AWS Account: {data.awsAccountName || 'Active Account'} ({data.awsAccountId})
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         </div>

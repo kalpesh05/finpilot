@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { db } from '@/lib/db';
 import { getOrCreateDefaultTenant } from '@/lib/tenant';
+import { getTenantAwsAuth } from '@/lib/aws/tenant-credentials';
 import { SERVICE_STRATEGIES } from '@/lib/aws/service-strategies';
 import CostTrendChart from '@/components/CostTrendChart';
 import PlaybookCard from '@/components/PlaybookCard';
@@ -42,6 +43,7 @@ export default async function ServiceDetailPage({ params }: ServicePageProps) {
   }
 
   const tenant = await getOrCreateDefaultTenant();
+  const auth = await getTenantAwsAuth(tenant.id);
 
   // Find snapshots matching this service
   const allSnapshots = await db.costDailySnapshot.findMany({
@@ -106,6 +108,14 @@ export default async function ServiceDetailPage({ params }: ServicePageProps) {
             <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
               {strategyDef.description}
             </p>
+            {auth && (
+              <div className="flex items-center gap-2 pt-1">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  Connected AWS Account: {auth.accountName || 'Active Account'} ({auth.accountNumber})
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-5 min-w-[200px] text-right space-y-1 shrink-0">

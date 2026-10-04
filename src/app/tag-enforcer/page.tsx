@@ -161,6 +161,14 @@ export default function TagEnforcerPage() {
               <p className="text-slate-400 text-sm mt-0.5">
                 Continuously audits cloud resources for mandatory FinOps tags, computes unallocated dark spend, and delivers automated Terraform & CLI remediation PRs.
               </p>
+              {data?.summary.awsAccountId && (
+                <div className="flex items-center gap-2 mt-2">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-mono font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    AWS Account: {data.summary.awsAccountName || 'Active Account'} ({data.summary.awsAccountId})
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         </div>

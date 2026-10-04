@@ -324,12 +324,17 @@ export default function OrganizationsPage() {
                               <div className="flex items-center gap-3">
                                 <div className="w-2 h-2 rounded-full bg-emerald-400" />
                                 <div>
-                                  <div className="text-xs font-bold text-white flex items-center gap-2">
+                                  <div className="text-xs font-bold text-white flex items-center flex-wrap gap-2">
                                     {acc.name}
                                     {getEnvBadge(acc.environment)}
+                                    {data?.masterAccountId && acc.id === data.masterAccountId && (
+                                      <span className="text-[10px] px-2 py-0.5 rounded font-mono font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 animate-pulse">
+                                        CONNECTED ACCOUNT
+                                      </span>
+                                    )}
                                   </div>
                                   <div className="text-xs font-mono text-slate-400 mt-0.5">
-                                    {acc.id} • {acc.owner}
+                                    Account ID: <span className="text-slate-200 font-semibold">{acc.id}</span> • {acc.owner}
                                   </div>
                                 </div>
                               </div>

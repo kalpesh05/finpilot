@@ -384,9 +384,91 @@ export const SERVICE_QUOTAS_INVENTORY: ServiceQuotaItem[] = [
   },
 ];
 
-// ─── Engine Aggregator ────────────────────────────────────────────────────────
-export function getTrustedAdvisorSummary(tier: 'business_enterprise' | 'basic_developer' = 'business_enterprise'): TrustedAdvisorSummary {
-  const checks = MOCK_TRUSTED_ADVISOR_CHECKS;
+export function getTrustedAdvisorSummary(
+  tier: 'business_enterprise' | 'basic_developer' = 'business_enterprise',
+  liveData?: {
+    liveFleet?: any[];
+    liveWaste?: {
+      detachedVolumes?: any[];
+      unassociatedIps?: any[];
+      stoppedInstances?: any[];
+    };
+    liveS3?: any[];
+    accountId?: string;
+    accountName?: string;
+  }
+): TrustedAdvisorSummary & { awsAccountId?: string; awsAccountName?: string } {
+  const checks: TrustedAdvisorCheck[] = JSON.parse(JSON.stringify(MOCK_TRUSTED_ADVISOR_CHECKS));
+
+  // Overlay live discovered resources if available
+  if (liveData?.liveFleet && liveData.liveFleet.length > 0) {
+    const ec2Check = checks.find((c) => c.id === 'ta-cost-ec2-idle');
+    if (ec2Check) {
+      ec2Check.resourcesSummary.total = liveData.liveFleet.length;
+      ec2Check.flaggedResources = liveData.liveFleet.slice(0, 3).map((inst) => ({
+        id: inst.instanceId,
+        region: inst.region,
+        status: 'Yellow' as const,
+        details: [
+          inst.name ? `Name: ${inst.name}` : 'EC2 Instance',
+          inst.instanceType,
+          inst.architecture === 'arm64' ? 'Graviton (arm64)' : 'x86_64',
+          'Live Discovered Fleet Instance',
+        ],
+      }));
+      ec2Check.resourcesSummary.flagged = ec2Check.flaggedResources.length;
+    }
+  }
+
+  if (liveData?.liveWaste?.detachedVolumes && liveData.liveWaste.detachedVolumes.length > 0) {
+    const ebsCheck = checks.find((c) => c.id === 'ta-cost-ebs-underutilized');
+    if (ebsCheck) {
+      ebsCheck.flaggedResources = liveData.liveWaste.detachedVolumes.map((vol) => ({
+        id: vol.volumeId,
+        region: vol.region,
+        status: 'Yellow' as const,
+        details: [
+          vol.name ? `Name: ${vol.name}` : 'Unattached EBS Volume',
+          `${vol.sizeGb} GB ${vol.volumeType}`,
+          `Unattached Storage ($${vol.monthlyCostUsd}/mo)`,
+        ],
+      }));
+      ebsCheck.resourcesSummary.flagged = ebsCheck.flaggedResources.length;
+    }
+  }
+
+  if (liveData?.liveWaste?.unassociatedIps && liveData.liveWaste.unassociatedIps.length > 0) {
+    const eipCheck = checks.find((c) => c.id === 'ta-cost-eip-unattached');
+    if (eipCheck) {
+      eipCheck.flaggedResources = liveData.liveWaste.unassociatedIps.map((ip) => ({
+        id: ip.allocationId || ip.publicIp,
+        region: ip.region,
+        status: 'Yellow' as const,
+        details: [
+          `Public IP: ${ip.publicIp}`,
+          'Unassociated Elastic IP ($3.65/mo idle fee)',
+        ],
+      }));
+      eipCheck.resourcesSummary.flagged = eipCheck.flaggedResources.length;
+    }
+  }
+
+  if (liveData?.liveS3 && liveData.liveS3.length > 0) {
+    const s3Check = checks.find((c) => c.id === 'ta-sec-s3-public-bucket');
+    if (s3Check) {
+      s3Check.resourcesSummary.total = liveData.liveS3.length;
+      s3Check.flaggedResources = liveData.liveS3.slice(0, 2).map((b) => ({
+        id: b.bucketName,
+        region: b.region,
+        status: 'Green' as const,
+        details: [
+          `S3 Bucket: ${b.bucketName}`,
+          b.lifecycleRulesCount > 0 ? 'Lifecycle Active' : 'No Lifecycle Rule',
+          'Live Audited Bucket',
+        ],
+      }));
+    }
+  }
 
   const checksPassed = checks.filter((c) => c.status === 'ok').length;
   const checksWarning = checks.filter((c) => c.status === 'warning').length;
@@ -463,6 +545,8 @@ export function getTrustedAdvisorSummary(tier: 'business_enterprise' | 'basic_de
     checks,
     serviceQuotas: SERVICE_QUOTAS_INVENTORY,
     lastEvaluatedAt: new Date().toISOString(),
+    awsAccountId: liveData?.accountId,
+    awsAccountName: liveData?.accountName,
   };
 }
 

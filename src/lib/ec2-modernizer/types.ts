@@ -68,6 +68,7 @@ export interface Ec2InstanceInventory {
   keyName?: string;
   ingress: IngressConfig;
   workload: WorkloadProfile;
+  tags?: Record<string, string>;
 }
 
 export interface ModernizationOption {

@@ -1,4 +1,7 @@
 import { NextResponse } from 'next/server';
+import { getOrCreateDefaultTenant } from '@/lib/tenant';
+import { getTenantAwsAuth } from '@/lib/aws/tenant-credentials';
+import { fetchLiveLambdaFunctions } from '@/lib/aws/live-discovery';
 import {
   getSampleServerlessFleet,
   calculateServerlessSummary,
@@ -11,7 +14,27 @@ export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    const { functions, apis } = getSampleServerlessFleet();
+    const tenant = await getOrCreateDefaultTenant();
+    const awsAuth = await getTenantAwsAuth(tenant.id);
+
+    let { functions, apis } = getSampleServerlessFleet();
+    let isLiveAws = false;
+
+    if (awsAuth) {
+      try {
+        const liveFns = await fetchLiveLambdaFunctions(awsAuth.creds, awsAuth.region);
+        if (liveFns.length > 0) {
+          functions = liveFns;
+          isLiveAws = true;
+        } else if (!awsAuth.isDemoMode) {
+          functions = [];
+          isLiveAws = true;
+        }
+      } catch (err: any) {
+        console.error('Failed to fetch live Lambda functions:', err?.message || err);
+      }
+    }
+
     const summary = calculateServerlessSummary(functions, apis);
 
     const lambdaRecs = functions.flatMap((f) => evaluateLambdaOptimizations(f));
@@ -20,6 +43,9 @@ export async function GET() {
 
     const response = NextResponse.json({
       success: true,
+      isLiveAws,
+      awsAccountId: awsAuth?.accountId || null,
+      accountName: awsAuth?.accountName || null,
       summary,
       functions,
       apis,
@@ -29,9 +55,9 @@ export async function GET() {
     return withDataSourceMeta(response, {
       id: 'api-serverless-tuner',
       name: 'AWS Lambda & Serverless Performance/Cost Tuner',
-      dataType: 'GENERATED',
-      environment: 'DEVELOPMENT',
-      source: 'AWS CloudWatch Metrics (Lambda Duration & Memory) + API Gateway v2 Telemetry',
+      dataType: isLiveAws ? 'REAL' : 'MOCK',
+      environment: isLiveAws ? 'PRODUCTION' : 'LOCAL',
+      source: isLiveAws ? 'AWS Lambda (ListFunctions) + Telemetry' : 'AWS CloudWatch Metrics (Lambda Duration & Memory) + API Gateway v2 Telemetry',
       delivery: 'LIVE',
       endpoint: '/api/serverless-tuner',
       details: {

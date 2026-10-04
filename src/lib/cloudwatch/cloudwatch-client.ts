@@ -326,7 +326,8 @@ export function getActiveAlarms(): CloudWatchAlarmItem[] {
 export async function getCloudWatchTelemetryOverview(
   tenantId: string,
   timeRange: TelemetryTimeRange = '24h',
-  serviceFilter = 'all'
+  serviceFilter = 'all',
+  customAlarms?: CloudWatchAlarmItem[]
 ): Promise<CloudWatchTelemetryOverview> {
   // 1. Fetch metrics
   let allMetrics = buildMetricSeries(timeRange);
@@ -336,7 +337,7 @@ export async function getCloudWatchTelemetryOverview(
   }
 
   // 2. Fetch active alarms
-  const allAlarms = getActiveAlarms();
+  const allAlarms = customAlarms !== undefined ? customAlarms : getActiveAlarms();
   const alarms = serviceFilter === 'all'
     ? allAlarms
     : allAlarms.filter((a) => a.service.toLowerCase().includes(serviceFilter));

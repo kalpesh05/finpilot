@@ -16,6 +16,7 @@ export type DynamoDbTableClass = 'STANDARD' | 'STANDARD_INFREQUENT_ACCESS';
 export interface RdsInstanceInsight {
   id: string;
   dbInstanceIdentifier: string;
+  dbClusterIdentifier?: string;
   engine: RdsEngineType;
   environment: EnvironmentType;
   region: string;
@@ -103,6 +104,8 @@ export interface DatabaseTunerSummary {
   config: DatabaseTunerConfig;
   rdsInstances: RdsInstanceInsight[];
   dynamoTables: DynamoDbTableInsight[];
+  awsAccountId?: string;
+  awsAccountName?: string;
 }
 
 export type SafetyRating = 'SAFE' | 'WARNING_ACTION_REQUIRED' | 'CRITICAL_RISK';

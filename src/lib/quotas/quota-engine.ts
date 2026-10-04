@@ -89,8 +89,102 @@ export function generateDailyBurnDownSeries(
   return points;
 }
 
+export function getDefaultQuotasForAccount(accountId: string = '982081090299', accountName: string = 'Production Account'): TeamQuota[] {
+  return [
+    {
+      id: 'team-infra-core',
+      teamName: `${accountName} - Core Infrastructure`,
+      departmentHead: 'Sarah Chen (VP Cloud Infra)',
+      costCenter: 'CC-INFRA-101',
+      awsAccountIds: [accountId],
+      allocatedMonthlyQuotaUsd: 12500.0,
+      softLimitPercent: 80,
+      hardLimitPercent: 100,
+      currentMonthSpendUsd: 10850.0,
+      projectedMonthEndSpendUsd: 11950.0,
+      burnRateDailyUsd: 361.67,
+      utilizationPercent: 86.8,
+      varianceUsd: 1650.0,
+      status: 'warning',
+      slackChannel: '#finops-infra-alerts',
+      notificationEmail: 'infra-alerts@finpilot.io',
+      recentAlertEvent: {
+        teamId: 'team-infra-core',
+        teamName: `${accountName} - Core Infrastructure`,
+        thresholdType: 'soft_warning',
+        thresholdPercent: 80,
+        spendUsd: 10850.0,
+        quotaUsd: 12500.0,
+        dispatchedAt: new Date().toISOString(),
+        channel: '#finops-infra-alerts',
+        payloadSnippet: `Soft limit 80% exceeded on AWS Account ${accountId}`,
+      },
+    },
+    {
+      id: 'team-apps-backend',
+      teamName: `${accountName} - Microservices & APIs`,
+      departmentHead: 'Marcus Vance (Principal Architect)',
+      costCenter: 'CC-ENG-204',
+      awsAccountIds: [accountId],
+      allocatedMonthlyQuotaUsd: 9000.0,
+      softLimitPercent: 85,
+      hardLimitPercent: 100,
+      currentMonthSpendUsd: 9450.0,
+      projectedMonthEndSpendUsd: 10200.0,
+      burnRateDailyUsd: 315.0,
+      utilizationPercent: 105.0,
+      varianceUsd: -450.0,
+      status: 'breached',
+      slackChannel: '#backend-service-costs',
+      notificationEmail: 'backend-leads@finpilot.io',
+      recentAlertEvent: {
+        teamId: 'team-apps-backend',
+        teamName: `${accountName} - Microservices & APIs`,
+        thresholdType: 'hard_breach',
+        thresholdPercent: 100,
+        spendUsd: 9450.0,
+        quotaUsd: 9000.0,
+        dispatchedAt: new Date().toISOString(),
+        channel: '#backend-service-costs',
+        payloadSnippet: `Hard quota 100% breached on AWS Account ${accountId} (+$450 overage)`,
+      },
+    },
+    {
+      id: 'team-data-ml',
+      teamName: `${accountName} - Data Platform & ML`,
+      departmentHead: 'Elena Rostova (Head of AI)',
+      costCenter: 'CC-DATA-302',
+      awsAccountIds: [accountId],
+      allocatedMonthlyQuotaUsd: 8500.0,
+      softLimitPercent: 80,
+      hardLimitPercent: 100,
+      currentMonthSpendUsd: 6150.0,
+      projectedMonthEndSpendUsd: 6800.0,
+      burnRateDailyUsd: 205.0,
+      utilizationPercent: 72.4,
+      varianceUsd: 2350.0,
+      status: 'healthy',
+      slackChannel: '#data-ml-finops',
+      notificationEmail: 'data-ml@finpilot.io',
+    },
+  ];
+}
+
 // ─── Quota Summary Getter ─────────────────────────────────────────────────────
-export function getQuotaSummary(): QuotaSummary {
+export function getQuotaSummary(accountContext?: { accountId?: string; accountName?: string }): QuotaSummary {
+  if (currentQuotas.length === 0) {
+    currentQuotas = getDefaultQuotasForAccount(
+      accountContext?.accountId || '982081090299',
+      accountContext?.accountName || 'Production Account'
+    );
+  } else if (accountContext?.accountId) {
+    // Ensure active account ID is reflected in team quotas
+    currentQuotas = currentQuotas.map((t) => ({
+      ...t,
+      awsAccountIds: t.awsAccountIds.length > 0 ? t.awsAccountIds : [accountContext.accountId!],
+    }));
+  }
+
   const teams = currentQuotas.map((t) => evaluateTeamMetrics(t));
 
   const totalOrgQuotaUsd = Number(
@@ -124,6 +218,8 @@ export function getQuotaSummary(): QuotaSummary {
     burnDownSeries,
     terraformBudgetsSnippet,
     cliBudgetCommand,
+    awsAccountId: accountContext?.accountId,
+    awsAccountName: accountContext?.accountName,
   };
 }
 

@@ -569,7 +569,7 @@ ORDER BY gigabytes_transferred DESC;`,
 ];
 
 // ─── Engine Aggregator Function ──────────────────────────────────────────────
-export function getDataTransferSummary(): DataTransferSummary {
+export function getDataTransferSummary(accountContext?: { accountId?: string; accountName?: string }): DataTransferSummary {
   const flows = MOCK_TRANSFER_FLOWS;
   const topTalkers = MOCK_TOP_TALKERS;
 
@@ -709,6 +709,8 @@ export function getDataTransferSummary(): DataTransferSummary {
     flows,
     topTalkers,
     diagnosticQueries: FLOW_LOG_DIAGNOSTIC_QUERIES,
+    awsAccountId: accountContext?.accountId,
+    awsAccountName: accountContext?.accountName,
   };
 }
 

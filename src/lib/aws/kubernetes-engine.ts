@@ -46,7 +46,11 @@ export interface KubernetesClusterSummary {
 /**
  * Ingests and calculates Kubernetes pod-level and namespace-level cost allocation.
  */
-export function analyzeKubernetesCluster(totalEc2Spend: number): KubernetesClusterSummary {
+export function analyzeKubernetesCluster(
+  totalEc2Spend: number,
+  customClusterName?: string,
+  customVersion?: string
+): KubernetesClusterSummary {
   // Proportion of EC2 spend attributed to container clusters (typically 60-80% for modern cloud environments)
   const clusterTotalSpend = Math.max(Math.round(totalEc2Spend * 0.70 * 100) / 100, 1850);
   const idleWaste = Math.round(clusterTotalSpend * 0.28 * 100) / 100;
@@ -229,8 +233,8 @@ spec:
   };
 
   return {
-    clusterName: 'production-eks-cluster',
-    kubernetesVersion: '1.30.2',
+    clusterName: customClusterName || 'production-eks-cluster',
+    kubernetesVersion: customVersion || '1.30.2',
     nodeGroupType: 'Amazon EKS Managed NodeGroup (m6i.xlarge)',
     nodeCount: 6,
     totalMonthlySpendUsd: clusterTotalSpend,

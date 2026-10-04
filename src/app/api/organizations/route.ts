@@ -5,11 +5,14 @@ import {
   getAccountById,
 } from '@/lib/organizations/organizations-engine';
 
+import { getTenantAwsAuth } from '@/lib/aws/tenant-credentials';
+
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
   try {
     const tenant = await getOrCreateDefaultTenant();
+    const auth = await getTenantAwsAuth(tenant.id);
     const url = new URL(req.url);
 
     const accountId = url.searchParams.get('accountId');
@@ -21,7 +24,14 @@ export async function GET(req: Request) {
       return NextResponse.json({ success: true, tenantId: tenant.id, account });
     }
 
-    const summary = getOrganizationsSummary();
+    const summary = getOrganizationsSummary(
+      auth?.accountNumber
+        ? {
+            accountNumber: auth.accountNumber,
+            accountName: auth.accountName || 'Connected AWS Account',
+          }
+        : undefined
+    );
 
     return NextResponse.json({
       success: true,

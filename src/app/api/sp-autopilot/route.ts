@@ -3,11 +3,14 @@ import { getOrCreateDefaultTenant } from '@/lib/tenant';
 import { simulateSavingsPlans } from '@/lib/sp-autopilot/commitment-engine';
 import { CommitmentStrategyType, CommitmentTerm } from '@/lib/sp-autopilot/types';
 
+import { getTenantAwsAuth } from '@/lib/aws/tenant-credentials';
+
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
   try {
     const tenant = await getOrCreateDefaultTenant();
+    const auth = await getTenantAwsAuth(tenant.id);
     const url = new URL(req.url);
     const strategy = (url.searchParams.get('strategy') || 'balanced') as CommitmentStrategyType;
     const term = (url.searchParams.get('term') || '1yr_partial_upfront') as CommitmentTerm;
@@ -17,6 +20,8 @@ export async function GET(req: Request) {
 
     return NextResponse.json({
       success: true,
+      awsAccountId: auth?.accountNumber,
+      awsAccountName: auth?.accountName,
       ...result,
     });
   } catch (error: any) {

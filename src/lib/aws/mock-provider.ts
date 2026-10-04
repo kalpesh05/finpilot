@@ -74,7 +74,7 @@ export async function seedDemoDataset(tenantId: string) {
     },
   });
 
-  // 3. Generate DevOps Quick Wins & Heuristics
+  // 3. Generate Multi-Pillar DevOps Insights across full AWS Service Origin
   const devopsInsights = generateDevOpsInsights({
     gp2Volumes: [
       { volumeId: 'vol-0a7c4f91b82e1d03c', sizeGb: 500, iops: 1500, region: 'us-east-1' },
@@ -89,19 +89,109 @@ export async function seedDemoDataset(tenantId: string) {
       { allocationId: 'eipalloc-03c89b7a42f10e', publicIp: '54.210.88.19', region: 'us-east-1' },
       { allocationId: 'eipalloc-07a12d89b33e44', publicIp: '3.92.144.201', region: 'us-east-1' },
     ],
+    rdsInstances: [
+      {
+        dbInstanceIdentifier: 'prod-postgres-main',
+        instanceClass: 'db.r6g.xlarge',
+        engine: 'aurora-postgresql',
+        storageType: 'gp3',
+        allocatedStorageGb: 500,
+        multiAz: false, // Flagged for High Availability hardening
+        backupRetentionDays: 1, // Flagged for PITR backup window
+        region: 'us-east-1',
+        environment: 'production',
+      },
+    ],
+    natGateways: [
+      {
+        natGatewayId: 'nat-04a89c2e11f019b8',
+        vpcId: 'vpc-0a8b9c1d2e3f',
+        region: 'us-east-1',
+        monthlyDataTransferGb: 6100,
+        s3EgressGb: 4800,
+      },
+    ],
+    idleLoadBalancers: [
+      {
+        loadBalancerArn: 'arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/staging-pr-402-preview-alb/50dc6c495c0c9188',
+        name: 'staging-pr-402-preview-alb',
+        type: 'application',
+        region: 'us-east-1',
+        targetCount: 0,
+      },
+    ],
+    ec2Instances: [
+      {
+        instanceId: 'i-0c841b9e28f3a9d10',
+        instanceName: 'prod-api-worker-01',
+        instanceType: 'c5.2xlarge',
+        region: 'us-east-1',
+        cpuAvgPct: 12.0,
+        memAvgPct: 32.0,
+        isMultiAz: true,
+        asgName: 'prod-api-asg',
+        imdsV1Enabled: false,
+        environment: 'production',
+      },
+      {
+        instanceId: 'i-077d8a9b44c1209e1',
+        instanceName: 'prod-bastion-host',
+        instanceType: 't3.medium',
+        region: 'us-east-1',
+        cpuAvgPct: 3.5,
+        memAvgPct: 18.0,
+        isMultiAz: false,
+        imdsV1Enabled: true, // Flagged for IMDSv2 enforcement
+        environment: 'production',
+      },
+    ],
+    securityGroupsWithOpenPorts: [
+      {
+        groupId: 'sg-01a2b3c4d5e6f7g8',
+        groupName: 'allow-admin-ssh-legacy',
+        openPort: 22,
+        protocol: 'tcp',
+        vpcId: 'vpc-0a8b9c1d2e3f',
+      },
+    ],
+    cloudWatchLogGroupsNeverExpire: [
+      {
+        logGroupName: '/aws/containerinsights/prod-cluster/application',
+        storedBytesGb: 160.0,
+        region: 'us-east-1',
+      },
+    ],
+    s3BucketsWithoutLifecycle: [
+      {
+        bucketName: 'saas-prod-customer-uploads',
+        sizeGb: 2950,
+        region: 'us-east-1',
+        incompleteMultipartGb: 420,
+      },
+    ],
+    lambdaFunctions: [
+      {
+        functionName: 'invoice-pdf-generator',
+        memoryMb: 1024,
+        maxMemoryUsedMb: 182,
+        architecture: 'x86_64',
+        region: 'us-east-1',
+      },
+    ],
   });
 
   for (const ins of devopsInsights) {
+    const resourcePrefix = ins.resourceType === 'EBS' ? 'volume' : ins.resourceType === 'EC2' ? 'instance' : ins.resourceType === 'RDS' ? 'db' : 'resource';
     await db.computeRecommendation.create({
       data: {
         tenantId,
         resourceType: ins.resourceType,
-        resourceArn: `arn:aws:ec2:us-east-1:123456789012:volume/${ins.resourceId}`,
+        resourceArn: `arn:aws:${ins.service.toLowerCase().includes('rds') ? 'rds' : 'ec2'}:us-east-1:123456789012:${resourcePrefix}/${ins.resourceId}`,
         resourceId: ins.resourceId,
         category: ins.category,
         riskLevel: ins.riskLevel,
-        currentSpec: JSON.stringify({ resourceId: ins.resourceId, type: ins.resourceType }),
-        recommendedSpec: JSON.stringify({ action: ins.title, impact: ins.performanceImpact }),
+        currentSpec: JSON.stringify({ resourceId: ins.resourceId, type: ins.resourceType, pillar: ins.pillar }),
+        recommendedSpec: JSON.stringify({ action: ins.title, impact: ins.performanceImpact, blastRadius: ins.blastRadius }),
         estimatedMonthlySavingsUsd: ins.estimatedMonthlySavingsUsd,
         findingReason: ins.findingReason,
         cliPlaybook: ins.cliPlaybook,

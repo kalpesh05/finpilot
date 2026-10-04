@@ -437,9 +437,31 @@ export const REGIONAL_STATUS_GRID: RegionalStatusItem[] = [
   },
 ];
 
-// ─── Engine Aggregator ────────────────────────────────────────────────────────
-export function getHealthEventsSummary(tier: SupportTier = 'business_enterprise'): HealthEventsSummary {
-  const events = MOCK_HEALTH_EVENTS;
+export function getHealthEventsSummary(
+  tier: SupportTier = 'business_enterprise',
+  liveFleet?: any[],
+  accountContext?: { accountId?: string; accountName?: string }
+): HealthEventsSummary {
+  const events: AwsHealthEvent[] = JSON.parse(JSON.stringify(MOCK_HEALTH_EVENTS));
+
+  // If live fleet instances discovered, link the retirement event directly to a real EC2 instance
+  if (liveFleet && liveFleet.length > 0) {
+    const targetInst = liveFleet[0];
+    events[0].affectedEntities = [
+      {
+        entityValue: targetInst.instanceId,
+        entityType: 'instance',
+        status: 'IMPAIRED',
+        tags: {
+          Name: targetInst.name || 'Discovered Instance',
+          InstanceType: targetInst.instanceType,
+          Environment: 'production',
+          AWSAccount: accountContext?.accountId || 'Connected Account',
+        },
+      },
+    ];
+    events[0].description = `AWS has detected hardware degradation on the physical host underlying instance ${targetInst.instanceId} (${targetInst.name || 'production-workload'}) in ${targetInst.region || 'us-east-1'}. Stop and restart the instance during off-peak hours to migrate to healthy hardware.`;
+  }
 
   const totalOpenEvents = events.filter((e) => e.statusCode !== 'closed').length;
   const criticalUrgentCount = events.filter((e) => e.urgency === 'critical').length;
@@ -485,6 +507,8 @@ export function getHealthEventsSummary(tier: SupportTier = 'business_enterprise'
     deprecationRadar: DEPRECATION_RADAR,
     regionalStatus: REGIONAL_STATUS_GRID,
     lastEvaluatedAt: new Date().toISOString(),
+    awsAccountId: accountContext?.accountId,
+    awsAccountName: accountContext?.accountName,
   };
 }
 

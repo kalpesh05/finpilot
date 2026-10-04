@@ -28,8 +28,79 @@ export interface TagAuditResult {
 /**
  * Synthesizes tag-based cost allocation and governance audit from monthly spend.
  */
-export function analyzeTagAllocations(totalMonthlySpend: number): TagAuditResult {
+export function analyzeTagAllocations(
+  totalMonthlySpend: number,
+  customResources?: Array<{ resourceId: string; resourceName: string; serviceName: string; tags: Record<string, string> }>
+): TagAuditResult {
   const safeSpend = Math.max(totalMonthlySpend, 500);
+
+  if (customResources && customResources.length > 0) {
+    const totalResources = customResources.length;
+    const tagKeyCounts: Record<string, Record<string, number>> = {};
+    const untaggedList: Array<{ serviceName: string; resourceType: string; estimatedMonthlySpend: number; recommendation: string }> = [];
+
+    for (const r of customResources) {
+      const keys = Object.keys(r.tags || {});
+      if (keys.length === 0) {
+        untaggedList.push({
+          serviceName: r.serviceName,
+          resourceType: `${r.resourceName} (${r.resourceId})`,
+          estimatedMonthlySpend: 25.0,
+          recommendation: `Resource ${r.resourceId} has zero tags. Apply Environment and Owner tags.`,
+        });
+      } else {
+        for (const [k, v] of Object.entries(r.tags)) {
+          if (!tagKeyCounts[k]) tagKeyCounts[k] = {};
+          tagKeyCounts[k][v] = (tagKeyCounts[k][v] || 0) + 1;
+        }
+      }
+    }
+
+    const standardKeys = ['Environment', 'Project', 'Team'];
+    const dimensions: TagDimensionBreakdown[] = standardKeys.map((key) => {
+      const valCounts = tagKeyCounts[key] || {};
+      const taggedCount = Object.values(valCounts).reduce((a, b) => a + b, 0);
+      const untaggedCount = Math.max(0, totalResources - taggedCount);
+      const coveragePercent = Math.round((taggedCount / totalResources) * 100);
+      const taggedSpend = Math.round((safeSpend * (coveragePercent / 100)) * 100) / 100;
+      const untaggedSpend = Math.round((safeSpend - taggedSpend) * 100) / 100;
+
+      const values = Object.entries(valCounts).map(([val, count]) => ({
+        tagValue: val,
+        spendUsd: Math.round((taggedSpend * (count / (taggedCount || 1))) * 100) / 100,
+        percentage: Math.round((count / totalResources) * 100),
+        resourceCount: count,
+      }));
+
+      if (untaggedCount > 0) {
+        values.push({
+          tagValue: '(untagged)',
+          spendUsd: untaggedSpend,
+          percentage: Math.round((untaggedCount / totalResources) * 100),
+          resourceCount: untaggedCount,
+        });
+      }
+
+      return {
+        tagKey: key,
+        totalSpendUsd: safeSpend,
+        taggedSpendUsd: taggedSpend,
+        untaggedSpendUsd: untaggedSpend,
+        coveragePercent,
+        values,
+      };
+    });
+
+    const avgCoverage = Math.round(dimensions.reduce((a, b) => a + b.coveragePercent, 0) / dimensions.length);
+
+    return {
+      governanceScorePercent: avgCoverage,
+      totalAnalyzedSpendUsd: safeSpend,
+      untaggedSpendUsd: dimensions[0]?.untaggedSpendUsd || 0,
+      dimensions,
+      untaggedWarnings: untaggedList.slice(0, 5),
+    };
+  }
 
   // Environment breakdown
   const envSpend = safeSpend;

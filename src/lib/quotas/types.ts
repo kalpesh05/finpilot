@@ -53,6 +53,8 @@ export interface QuotaSummary {
   burnDownSeries: DailyBurnDownPoint[];
   terraformBudgetsSnippet: string;
   cliBudgetCommand: string;
+  awsAccountId?: string;
+  awsAccountName?: string;
 }
 
 export interface UpdateQuotaPayload {

@@ -77,4 +77,6 @@ export interface TrustedAdvisorSummary {
   checks: TrustedAdvisorCheck[];
   serviceQuotas: ServiceQuotaItem[];
   lastEvaluatedAt: string;
+  awsAccountId?: string;
+  awsAccountName?: string;
 }

@@ -7,11 +7,15 @@ import {
 } from '@/lib/health-events/health-engine';
 import { SupportTier } from '@/lib/health-events/types';
 
+import { getTenantAwsAuth } from '@/lib/aws/tenant-credentials';
+import { fetchLiveEc2Fleet } from '@/lib/aws/live-discovery';
+
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
   try {
     const tenant = await getOrCreateDefaultTenant();
+    const auth = await getTenantAwsAuth(tenant.id);
     const url = new URL(req.url);
 
     const arn = url.searchParams.get('arn');
@@ -28,7 +32,19 @@ export async function GET(req: Request) {
     const category = url.searchParams.get('category') || undefined;
     const service = url.searchParams.get('service') || undefined;
 
-    const summary = getHealthEventsSummary(tierParam);
+    let liveFleet: any[] = [];
+    if (auth?.creds) {
+      try {
+        liveFleet = await fetchLiveEc2Fleet(auth.creds, auth.region);
+      } catch (fleetErr) {
+        console.warn('Health events live fleet fetch error:', fleetErr);
+      }
+    }
+
+    const summary = getHealthEventsSummary(tierParam, liveFleet, {
+      accountId: auth?.accountId,
+      accountName: auth?.accountName,
+    });
 
     let events = summary.events;
     if (urgency || category || service) {

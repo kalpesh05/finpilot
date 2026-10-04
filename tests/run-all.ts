@@ -50,6 +50,7 @@ import { runServerlessTunerTests } from './serverless-tuner.test';
 import { runMySQLMigrationTests } from './mysql-migration.test';
 import { runAuthWallTenantIsolationTests } from './auth-wall-tenant-isolation.test';
 import { runProviderArbitrageTests } from './provider-arbitrage.test';
+import { runDevOpsEngineTests } from './devops-engine-inventory.test';
 
 async function main() {
   const startTime = Date.now();
@@ -108,6 +109,7 @@ async function main() {
     await runServerlessTunerTests();
     await runAuthWallTenantIsolationTests();
     await runProviderArbitrageTests();
+    await runDevOpsEngineTests();
 
     const elapsed = Date.now() - startTime;
     console.log('\n=============================================================');

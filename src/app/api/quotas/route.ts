@@ -2,12 +2,18 @@ import { NextResponse } from 'next/server';
 import { getOrCreateDefaultTenant } from '@/lib/tenant';
 import { getQuotaSummary, updateTeamQuota } from '@/lib/quotas/quota-engine';
 
+import { getTenantAwsAuth } from '@/lib/aws/tenant-credentials';
+
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
     const tenant = await getOrCreateDefaultTenant();
-    const summary = getQuotaSummary();
+    const auth = await getTenantAwsAuth(tenant.id);
+    const summary = getQuotaSummary({
+      accountId: auth?.accountNumber,
+      accountName: auth?.accountName,
+    });
 
     return NextResponse.json({
       success: true,

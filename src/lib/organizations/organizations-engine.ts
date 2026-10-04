@@ -440,8 +440,17 @@ resource "aws_organizations_policy_attachment" "prod_regions" {
 `;
 }
 
-// ─── Engine Aggregator ────────────────────────────────────────────────────────
-export function getOrganizationsSummary(): OrganizationsSummary {
+export function getOrganizationsSummary(connectedAccount?: { accountNumber: string; accountName: string }): OrganizationsSummary {
+  if (connectedAccount?.accountNumber) {
+    PROD_OU_ACCOUNTS[0].id = connectedAccount.accountNumber;
+    PROD_OU_ACCOUNTS[0].name = `${connectedAccount.accountName || 'Primary Production Workloads'} (Connected Active Account)`;
+    PROD_OU_ACCOUNTS[0].tags = {
+      ...PROD_OU_ACCOUNTS[0].tags,
+      ConnectedStatus: 'Active Live IAM Connection',
+      AwsAccountId: connectedAccount.accountNumber,
+    };
+  }
+
   const coreSpend = CORE_OU_ACCOUNTS.reduce((sum, a) => sum + a.monthlySpendUsd, 0);
   const prodSpend = PROD_OU_ACCOUNTS.reduce((sum, a) => sum + a.monthlySpendUsd, 0);
   const preprodSpend = PREPROD_OU_ACCOUNTS.reduce((sum, a) => sum + a.monthlySpendUsd, 0);
@@ -526,11 +535,12 @@ aws organizations list-organizational-units-for-parent --parent-id r-root-001
 # 3. List Service Control Policies (SCPs) attached to production OU
 aws organizations list-policies-for-target --target-id ou-workloads-prod --filter SERVICE_CONTROL_POLICY`;
 
+  const orgAcctId = connectedAccount?.accountNumber || '111122223333';
   return {
-    organizationId: 'o-finpilot-org-root',
-    organizationArn: 'arn:aws:organizations::111122223333:organization/o-finpilot-org-root',
-    masterAccountId: '111122223333',
-    masterAccountName: 'FinPilot Management / Payer',
+    organizationId: `o-${orgAcctId.slice(0, 10)}`,
+    organizationArn: `arn:aws:organizations::${orgAcctId}:organization/o-${orgAcctId.slice(0, 10)}`,
+    masterAccountId: orgAcctId,
+    masterAccountName: connectedAccount?.accountName ? `${connectedAccount.accountName} (Payer Account)` : 'FinPilot Management / Payer',
     masterAccountEmail: 'billing-master@finpilot.io',
     featureSet: 'ALL',
     totalAccounts,

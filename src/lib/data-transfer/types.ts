@@ -72,4 +72,6 @@ export interface DataTransferSummary {
   flows: TransferFlow[];
   topTalkers: TopTalkerResource[];
   diagnosticQueries: FlowLogQueryTemplate[];
+  awsAccountId?: string;
+  awsAccountName?: string;
 }
