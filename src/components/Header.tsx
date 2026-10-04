@@ -6,6 +6,8 @@ import { Menu, Search, RefreshCw, CheckCircle2, AlertCircle, Bot, LogOut, User a
 import AccountSwitcher from './AccountSwitcher';
 import PersonaLensSwitcher from './PersonaLensSwitcher';
 import ViewModeSwitcher from './ViewModeSwitcher';
+import ExecutionModeSwitcher from './ExecutionModeSwitcher';
+import ActiveDeploymentsBanner from './ActiveDeploymentsBanner';
 import { useToast } from '@/lib/toast-context';
 
 // ─── Breadcrumb map ───────────────────────────────────────────────────────────
@@ -184,48 +186,51 @@ export default function Header({
   };
 
   return (
-    <header className="h-14 shrink-0 sticky top-0 z-40 flex items-center border-b border-slate-800/80 bg-[#090d16]/90 backdrop-blur-md px-3 sm:px-4 gap-2 sm:gap-4">
-      {/* ── Mobile menu toggle ───────────────────────────────────────────── */}
-      <button
-        onClick={handleMenuClick}
-        aria-label="Open navigation menu"
-        className="md:hidden flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors shrink-0"
-      >
-        <Menu className="w-5 h-5" />
-      </button>
+    <>
+      <ActiveDeploymentsBanner />
+      <header className="h-14 shrink-0 sticky top-0 z-40 flex items-center border-b border-slate-800/80 bg-[#090d16]/90 backdrop-blur-md px-3 sm:px-4 gap-2 sm:gap-4">
+        {/* ── Mobile menu toggle ───────────────────────────────────────────── */}
+        <button
+          onClick={handleMenuClick}
+          aria-label="Open navigation menu"
+          className="md:hidden flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors shrink-0"
+        >
+          <Menu className="w-5 h-5" />
+        </button>
 
-      {/* ── Breadcrumb + Account Switcher ────────────────────────────────── */}
-      <div className="flex items-center gap-2.5 sm:gap-3 shrink-0 min-w-0">
-        {/* Breadcrumb */}
-        <nav aria-label="Breadcrumb" className="hidden sm:flex items-center text-xs shrink-0">
-          <span className="text-slate-500 hidden xl:inline">{crumb.section}</span>
-          <span className="text-slate-700 mx-1.5 hidden xl:inline">/</span>
-          <span className="text-slate-200 font-medium truncate max-w-[130px] sm:max-w-[180px]">{crumb.page}</span>
-          {crumb.subPage && (
-            <>
-              <span className="text-slate-700 mx-1.5">/</span>
-              <span className="text-slate-300 truncate max-w-[110px]">{crumb.subPage}</span>
-            </>
-          )}
-        </nav>
+        {/* ── Breadcrumb + Account Switcher ────────────────────────────────── */}
+        <div className="flex items-center gap-2.5 sm:gap-3 shrink-0 min-w-0">
+          {/* Breadcrumb */}
+          <nav aria-label="Breadcrumb" className="hidden sm:flex items-center text-xs shrink-0">
+            <span className="text-slate-500 hidden xl:inline">{crumb.section}</span>
+            <span className="text-slate-700 mx-1.5 hidden xl:inline">/</span>
+            <span className="text-slate-200 font-medium truncate max-w-[130px] sm:max-w-[180px]">{crumb.page}</span>
+            {crumb.subPage && (
+              <>
+                <span className="text-slate-700 mx-1.5">/</span>
+                <span className="text-slate-300 truncate max-w-[110px]">{crumb.subPage}</span>
+              </>
+            )}
+          </nav>
 
-        {/* Vertical divider */}
-        <div className="hidden sm:block w-px h-5 bg-slate-800 shrink-0" />
+          {/* Vertical divider */}
+          <div className="hidden sm:block w-px h-5 bg-slate-800 shrink-0" />
 
-        {/* Account Switcher — moved from navbar to here */}
-        <div className="shrink-0">
-          <AccountSwitcher />
+          {/* Account Switcher — moved from navbar to here */}
+          <div className="shrink-0">
+            <AccountSwitcher />
+          </div>
+
+          {/* Vertical divider */}
+          <div className="hidden md:block w-px h-5 bg-slate-800 shrink-0" />
+
+          {/* Persona Perspective Lens & Safety Mode Switchers */}
+          <div className="hidden md:flex items-center gap-2 shrink-0">
+            <ExecutionModeSwitcher />
+            <ViewModeSwitcher />
+            <PersonaLensSwitcher />
+          </div>
         </div>
-
-        {/* Vertical divider */}
-        <div className="hidden md:block w-px h-5 bg-slate-800 shrink-0" />
-
-        {/* Persona Perspective Lens Switcher */}
-        <div className="hidden md:flex items-center gap-2 shrink-0">
-          <ViewModeSwitcher />
-          <PersonaLensSwitcher />
-        </div>
-      </div>
 
       {/* ── Global Search (center, flexible) ─────────────────────────────── */}
       <div className="flex-1 max-w-md hidden md:block min-w-0 mx-1">
@@ -415,5 +420,6 @@ export default function Header({
         </div>
       </div>
     </header>
+    </>
   );
 }

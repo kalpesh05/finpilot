@@ -29,6 +29,8 @@ export async function runCloudWasteTests() {
   assert(categories.has('load_balancer'), 'Must include zombie load balancers');
   assert(categories.has('security_group'), 'Must include unused security groups');
   assert(categories.has('log_group'), 'Must include stale log groups');
+  assert(categories.has('rds_proxy'), 'Must include idle RDS proxies');
+  assert(categories.has('nat_gateway'), 'Must include idle NAT gateways');
 
   for (const item of items) {
     assert(!!item.cliDeleteCommand, `Delete CLI command missing for ${item.id}`);
@@ -41,7 +43,7 @@ export async function runCloudWasteTests() {
       );
     }
   }
-  console.log('    ✓ 6 waste categories and pre-deletion backup commands validated');
+  console.log('    ✓ 8 waste categories (including RDS Proxy & NAT Gateways) and pre-deletion backup commands validated');
 
   // 2. Validate Waste Summary & Financial Mathematics
   const tenant = await getOrCreateDefaultTenant();

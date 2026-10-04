@@ -4,7 +4,9 @@ export type WasteCategory =
   | 'ebs_snapshot'
   | 'load_balancer'
   | 'security_group'
-  | 'log_group';
+  | 'log_group'
+  | 'rds_proxy'
+  | 'nat_gateway';
 
 export type WasteRiskLevel = 'safe' | 'low' | 'medium';
 

@@ -38,6 +38,7 @@ import {
   CostMetricCorrelation,
   FinOpsAlarmTemplate,
   TelemetryTimeRange,
+  LogGroupCostAttribution,
 } from '@/lib/cloudwatch/types';
 import {
   AreaChart,
@@ -54,13 +55,15 @@ export default function CloudWatchPage() {
   const [loading, setLoading] = useState(true);
   const [timeRange, setTimeRange] = useState<TelemetryTimeRange>('24h');
   const [serviceFilter, setServiceFilter] = useState<string>('all');
-  const [activeTab, setActiveTab] = useState<'telemetry' | 'correlations' | 'alarms' | 'templates'>('telemetry');
+  const [activeTab, setActiveTab] = useState<'telemetry' | 'correlations' | 'alarms' | 'templates' | 'log-attribution'>('telemetry');
   const [alarmStatusFilter, setAlarmStatusFilter] = useState<string>('all');
   const [selectedTemplate, setSelectedTemplate] = useState<FinOpsAlarmTemplate | null>(null);
   const [iacFormat, setIacFormat] = useState<'terraform' | 'cli' | 'cloudformation'>('terraform');
   const [copiedText, setCopiedText] = useState<string | null>(null);
   const [testTriggerResult, setTestTriggerResult] = useState<string | null>(null);
   const [simulatingAlarmId, setSimulatingAlarmId] = useState<string | null>(null);
+  const [simulatingLogGroup, setSimulatingLogGroup] = useState<string | null>(null);
+  const [retentionSimResult, setRetentionSimResult] = useState<string | null>(null);
 
   useEffect(() => {
     loadTelemetry(timeRange, serviceFilter);
@@ -299,6 +302,18 @@ export default function CloudWatchPage() {
         >
           <Code className="w-4 h-4" />
           FinOps Alarm IaC Generator ({data?.templates.length ?? 6})
+        </button>
+
+        <button
+          onClick={() => setActiveTab('log-attribution')}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all ${
+            activeTab === 'log-attribution'
+              ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+              : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
+          }`}
+        >
+          <Flame className="w-4 h-4 text-rose-400" />
+          Log Cost Attribution ({data?.logAttributions?.length ?? 4})
         </button>
       </div>
 
@@ -680,6 +695,208 @@ export default function CloudWatchPage() {
                 </button>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 5: LOG GROUP COST ATTRIBUTION & RETENTION */}
+      {activeTab === 'log-attribution' && (
+        <div className="space-y-6">
+          {/* Header Banner */}
+          <div className="p-6 rounded-2xl bg-gradient-to-r from-rose-950/40 via-slate-900 to-amber-950/20 border border-rose-500/20">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div>
+                <span className="text-xs font-mono uppercase text-rose-400 font-semibold tracking-wider flex items-center gap-1.5">
+                  <Flame className="w-4 h-4 text-rose-400" />
+                  DevOps Telemetry Intelligence: Log Group Cost Attribution
+                </span>
+                <h2 className="text-xl font-bold text-white mt-1">
+                  CloudWatch Ingestion Spikes & Unrotated Retention Audit
+                </h2>
+                <p className="text-xs text-slate-300 max-w-2xl mt-1 leading-relaxed">
+                  Pinpoints which services are dumping uncompressed debug logs incurring AWS ingestion fees ($0.50/GB) and storage costs ($0.03/GB-mo) with default &quot;Never Expire&quot; settings.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <div className="p-3 bg-slate-950/80 border border-slate-800 rounded-xl text-center">
+                  <div className="text-xs text-slate-400">Ingest Rate</div>
+                  <div className="text-sm font-bold text-rose-400">$0.50 / GB</div>
+                </div>
+                <div className="p-3 bg-slate-950/80 border border-slate-800 rounded-xl text-center">
+                  <div className="text-xs text-slate-400">Storage Rate</div>
+                  <div className="text-sm font-bold text-amber-400">$0.03 / GB</div>
+                </div>
+              </div>
+            </div>
+
+            {retentionSimResult && (
+              <div className="mt-4 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs flex items-center justify-between animate-in fade-in">
+                <span className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                  {retentionSimResult}
+                </span>
+                <button
+                  onClick={() => setRetentionSimResult(null)}
+                  className="text-emerald-400 hover:text-white font-bold"
+                >
+                  &times;
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Log Group Cards Grid */}
+          <div className="grid grid-cols-1 gap-4">
+            {(data?.logAttributions || []).map((group) => {
+              const isSimulating = simulatingLogGroup === group.logGroupName;
+
+              return (
+                <div
+                  key={group.logGroupName}
+                  className="p-5 rounded-2xl bg-slate-900/70 border border-slate-800 hover:border-slate-700 transition-all space-y-4"
+                >
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 border-b border-slate-800/80 pb-3">
+                    <div className="flex items-center gap-2.5">
+                      <span className="px-2.5 py-1 rounded-lg text-xs font-bold uppercase bg-slate-800 text-slate-200 border border-slate-700">
+                        {group.serviceOrigin}
+                      </span>
+                      <h3 className="text-sm font-mono font-bold text-white break-all">
+                        {group.logGroupName}
+                      </h3>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
+                          group.culpritPattern === 'DEBUG_FLOOD'
+                            ? 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
+                            : group.culpritPattern === 'UNROTATED_LEGACY'
+                            ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                            : group.culpritPattern === 'HIGH_VOLUME_VENDED'
+                            ? 'bg-orange-500/15 text-orange-300 border border-orange-500/30'
+                            : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                        }`}
+                      >
+                        {group.culpritPattern.replace('_', ' ')}
+                      </span>
+                      <span className="text-xs font-mono text-slate-400">
+                        {group.shareOfTotalLogSpendPct}% of log bill
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Financial & Volume Metrics */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800">
+                      <div className="text-[11px] text-slate-400">Monthly Ingestion</div>
+                      <div className="text-sm font-bold text-rose-400 mt-0.5">
+                        ${group.monthlyIngestionCostUsd.toFixed(2)}/mo
+                      </div>
+                      <div className="text-[10px] text-slate-400">{group.monthlyIngestionGb} GB @ $0.50/GB</div>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800">
+                      <div className="text-[11px] text-slate-400">Stored Retention</div>
+                      <div className="text-sm font-bold text-amber-400 mt-0.5">
+                        ${group.monthlyStorageCostUsd.toFixed(2)}/mo
+                      </div>
+                      <div className="text-[10px] text-slate-400">{group.storedBytesGb} GB ({String(group.retentionDays)} {typeof group.retentionDays === 'number' ? 'days' : ''})</div>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800">
+                      <div className="text-[11px] text-slate-400">Total Monthly Cost</div>
+                      <div className="text-sm font-bold text-white mt-0.5">
+                        ${group.totalMonthlyCostUsd.toFixed(2)}/mo
+                      </div>
+                      <div className="text-[10px] text-slate-400">Ingestion + Storage</div>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-emerald-950/20 border border-emerald-500/30">
+                      <div className="text-[11px] text-emerald-300 font-medium">Recoverable Savings</div>
+                      <div className="text-sm font-bold text-emerald-400 mt-0.5">
+                        ${group.potentialMonthlySavingsUsd.toFixed(2)}/mo
+                      </div>
+                      <div className="text-[10px] text-emerald-300/70">With 14-day policy</div>
+                    </div>
+                  </div>
+
+                  {/* Root Cause & Remediation Advice */}
+                  <p className="text-xs text-slate-300 leading-relaxed bg-slate-950/40 p-3 rounded-xl border border-slate-800/60">
+                    💡 <strong className="text-white">DevOps Recommendation:</strong> {group.remediationAdvice}
+                  </p>
+
+                  {/* Action Buttons */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => copyToClipboard(group.cliRemediationCommand, `cli-${group.logGroupName}`)}
+                        className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium transition-all inline-flex items-center gap-1.5"
+                      >
+                        {copiedText === `cli-${group.logGroupName}` ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                            Copied CLI!
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5 text-slate-400" />
+                            Copy AWS CLI
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        onClick={() => copyToClipboard(group.terraformSnippet, `tf-${group.logGroupName}`)}
+                        className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium transition-all inline-flex items-center gap-1.5"
+                      >
+                        {copiedText === `tf-${group.logGroupName}` ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                            Copied Terraform!
+                          </>
+                        ) : (
+                          <>
+                            <Code className="w-3.5 h-3.5 text-slate-400" />
+                            Copy Terraform
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    <button
+                      onClick={async () => {
+                        setSimulatingLogGroup(group.logGroupName);
+                        try {
+                          const res = await fetch('/api/cloudwatch', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                              action: 'apply_retention',
+                              logGroupName: group.logGroupName,
+                              retentionDays: group.recommendedRetentionDays,
+                            }),
+                          });
+                          const resJson = await res.json();
+                          if (resJson.success) {
+                            setRetentionSimResult(resJson.message);
+                          }
+                        } catch (err) {
+                          console.error(err);
+                        } finally {
+                          setSimulatingLogGroup(null);
+                        }
+                      }}
+                      disabled={isSimulating}
+                      className="px-4 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-semibold transition-all inline-flex items-center gap-2"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-rose-400" />
+                      {isSimulating ? 'Simulating Policy...' : `Simulate ${group.recommendedRetentionDays}-Day Retention (Save $${group.potentialMonthlySavingsUsd}/mo)`}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

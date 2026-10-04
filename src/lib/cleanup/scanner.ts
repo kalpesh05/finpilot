@@ -314,6 +314,46 @@ export function scanCloudWasteInventory(): CloudWasteItem[] {
       rollbackCommand: 'aws logs create-log-group --log-group-name /aws/ecs/legacy-crawler',
       tags: { Service: 'Crawler', LogRetention: 'NeverExpire' },
     },
+
+    // 7. Idle / Suspended RDS Proxies
+    {
+      id: 'waste-proxy-1',
+      resourceId: 'prx-09b1f48a27c0e',
+      resourceType: 'rds_proxy',
+      resourceName: 'staging-aurora-proxy (0 Queries)',
+      region: 'us-east-1',
+      status: 'available (0 queries / idle)',
+      ageDays: 45,
+      monthlyWasteCostUsd: 43.8,
+      annualWasteCostUsd: 525.6,
+      detectionReason: 'RDS Proxy has routed 0 client connections or SQL queries for 45 consecutive days while continuing to accrue $0.015/vCPU-hour AWS charges.',
+      riskLevel: 'safe',
+      preDeletionBackupCommand: 'aws rds describe-db-proxies --db-proxy-name staging-aurora-proxy > rds-proxy-backup.json',
+      cliDeleteCommand: 'aws rds delete-db-proxy --db-proxy-name staging-aurora-proxy',
+      terraformSnippet: 'terraform state rm aws_db_proxy.staging_aurora_proxy',
+      rollbackCommand: '# Restore RDS Proxy: aws rds create-db-proxy --db-proxy-name staging-aurora-proxy --engine-family MYSQL --role-arn <ROLE_ARN> --auth <AUTH_SPEC> --vpc-subnet-ids <SUBNET_IDS>',
+      tags: { Environment: 'staging', Service: 'Database', GhostResource: 'true' },
+    },
+
+    // 8. Idle NAT Gateways with Zero Egress
+    {
+      id: 'waste-nat-1',
+      resourceId: 'nat-07d2f9a14c3e80b',
+      resourceType: 'nat_gateway',
+      resourceName: 'legacy-vpc-nat-az2 (0 MB Egress)',
+      region: 'us-east-1',
+      status: 'available (0 MB throughput)',
+      ageDays: 32,
+      monthlyWasteCostUsd: 32.85,
+      annualWasteCostUsd: 394.2,
+      detectionReason: 'NAT Gateway has processed 0 MB of egress traffic for 32 consecutive days, incurring $0.045/hr baseline AWS charge ($32.85/mo) without active route traffic.',
+      riskLevel: 'low',
+      preDeletionBackupCommand: 'aws ec2 describe-nat-gateways --nat-gateway-ids nat-07d2f9a14c3e80b > nat-backup-spec.json',
+      cliDeleteCommand: 'aws ec2 delete-nat-gateway --nat-gateway-id nat-07d2f9a14c3e80b',
+      terraformSnippet: 'terraform state rm aws_nat_gateway.legacy_az2',
+      rollbackCommand: 'aws ec2 create-nat-gateway --subnet-id <SUBNET_ID> --allocation-id <EIP_ALLOC_ID>',
+      tags: { Environment: 'production', Network: 'VPC', IdleCandidate: 'true' },
+    },
   ];
 }
 
@@ -330,6 +370,8 @@ export function getCleanupScanSummary(tenantId: string): CleanupScanSummary {
     load_balancer: 0,
     security_group: 0,
     log_group: 0,
+    rds_proxy: 0,
+    nat_gateway: 0,
   };
 
   const wasteCostByType: Record<WasteCategory, number> = {
@@ -339,6 +381,8 @@ export function getCleanupScanSummary(tenantId: string): CleanupScanSummary {
     load_balancer: 0,
     security_group: 0,
     log_group: 0,
+    rds_proxy: 0,
+    nat_gateway: 0,
   };
 
   let totalMonthlyWasteUsd = 0;

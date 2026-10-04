@@ -86,6 +86,7 @@ export const DEFAULT_ACTIVE_PACKS: FeaturePackId[] = [
 ];
 
 export type ViewMode = 'simple' | 'expert';
+export type ExecutionMode = 'auditor' | 'autopilot';
 
 interface PersonaContextType {
   activeLens: PersonaLens;
@@ -102,6 +103,11 @@ interface PersonaContextType {
   viewMode: ViewMode;
   setViewMode: (mode: ViewMode) => void;
   toggleViewMode: () => void;
+
+  // Operational Safety: Auditor (100% Read-Only) vs Autopilot (Active Guided)
+  executionMode: ExecutionMode;
+  setExecutionMode: (mode: ExecutionMode) => void;
+  toggleExecutionMode: () => void;
 
   // Commercial Packaging & Module Hub extensions
   activePacks: FeaturePackId[];
@@ -121,6 +127,7 @@ const LOCAL_STORAGE_DATA_TAGS_KEY = 'finpilot_show_data_tags';
 const LOCAL_STORAGE_PACKS_KEY = 'finpilot_active_packs';
 const LOCAL_STORAGE_TIER_KEY = 'finpilot_commercial_tier';
 const LOCAL_STORAGE_VIEW_MODE_KEY = 'finpilot_view_mode';
+const LOCAL_STORAGE_EXECUTION_MODE_KEY = 'finpilot_execution_mode';
 
 export function PersonaProvider({ children }: { children: React.ReactNode }) {
   const [activeLens, setActiveLensState] = useState<PersonaLens>('all');
@@ -130,6 +137,7 @@ export function PersonaProvider({ children }: { children: React.ReactNode }) {
   const [activePacks, setActivePacks] = useState<FeaturePackId[]>(DEFAULT_ACTIVE_PACKS);
   const [commercialTier, setCommercialTierState] = useState<CommercialTier>('growth');
   const [viewMode, setViewModeState] = useState<ViewMode>('simple');
+  const [executionMode, setExecutionModeState] = useState<ExecutionMode>('auditor');
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [isHydrated, setIsHydrated] = useState<boolean>(false);
 
@@ -142,6 +150,7 @@ export function PersonaProvider({ children }: { children: React.ReactNode }) {
       const storedPacks = localStorage.getItem(LOCAL_STORAGE_PACKS_KEY);
       const storedTier = localStorage.getItem(LOCAL_STORAGE_TIER_KEY) as CommercialTier | null;
       const storedViewMode = localStorage.getItem(LOCAL_STORAGE_VIEW_MODE_KEY) as ViewMode | null;
+      const storedExecutionMode = localStorage.getItem(LOCAL_STORAGE_EXECUTION_MODE_KEY) as ExecutionMode | null;
 
       if (storedLens && ['executive', 'devops', 'finops', 'all', 'developer'].includes(storedLens)) {
         setActiveLensState(storedLens === 'developer' ? 'devops' : storedLens);
@@ -163,6 +172,9 @@ export function PersonaProvider({ children }: { children: React.ReactNode }) {
       }
       if (storedViewMode === 'expert' || storedViewMode === 'simple') {
         setViewModeState(storedViewMode);
+      }
+      if (storedExecutionMode === 'auditor' || storedExecutionMode === 'autopilot') {
+        setExecutionModeState(storedExecutionMode);
       }
     } catch {
       // localStorage unavailable
@@ -251,6 +263,23 @@ export function PersonaProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const setExecutionMode = useCallback((mode: ExecutionMode) => {
+    setExecutionModeState(mode);
+    try {
+      localStorage.setItem(LOCAL_STORAGE_EXECUTION_MODE_KEY, mode);
+    } catch {}
+  }, []);
+
+  const toggleExecutionMode = useCallback(() => {
+    setExecutionModeState((prev) => {
+      const next = prev === 'auditor' ? 'autopilot' : 'auditor';
+      try {
+        localStorage.setItem(LOCAL_STORAGE_EXECUTION_MODE_KEY, next);
+      } catch {}
+      return next;
+    });
+  }, []);
+
   const isRouteVisible = useCallback(
     (route: string): boolean => {
       const targetLens = showAllRoutes ? 'all' : (activeLens === 'developer' ? 'devops' : activeLens);
@@ -280,6 +309,9 @@ export function PersonaProvider({ children }: { children: React.ReactNode }) {
         viewMode,
         setViewMode,
         toggleViewMode,
+        executionMode,
+        setExecutionMode,
+        toggleExecutionMode,
         activePacks,
         togglePack,
         commercialTier,

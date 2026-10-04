@@ -80,6 +80,24 @@ export interface FinOpsAlarmTemplate {
   cloudformationSnippet: string;
 }
 
+export interface LogGroupCostAttribution {
+  logGroupName: string;
+  serviceOrigin: string;
+  retentionDays: number | 'Never Expire';
+  storedBytesGb: number;
+  monthlyIngestionGb: number;
+  monthlyIngestionCostUsd: number;
+  monthlyStorageCostUsd: number;
+  totalMonthlyCostUsd: number;
+  shareOfTotalLogSpendPct: number;
+  culpritPattern: 'DEBUG_FLOOD' | 'UNROTATED_LEGACY' | 'HIGH_VOLUME_VENDED' | 'NORMAL';
+  remediationAdvice: string;
+  recommendedRetentionDays: number;
+  potentialMonthlySavingsUsd: number;
+  cliRemediationCommand: string;
+  terraformSnippet: string;
+}
+
 export interface CloudWatchTelemetryOverview {
   tenantId: string;
   timeRange: TelemetryTimeRange;
@@ -88,6 +106,7 @@ export interface CloudWatchTelemetryOverview {
   alarms: CloudWatchAlarmItem[];
   correlations: CostMetricCorrelation[];
   templates: FinOpsAlarmTemplate[];
+  logAttributions?: LogGroupCostAttribution[];
   summary: {
     totalAlarms: number;
     activeAlarms: number;
