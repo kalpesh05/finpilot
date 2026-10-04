@@ -32,7 +32,7 @@ export default function ConnectPage() {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [externalId, setExternalId] = useState<string>('');
   const [platformAccountId, setPlatformAccountId] = useState<string>('123456789012');
-  const [accountName, setAccountName] = useState<string>('Primary AWS Account');
+  const [accountName, setAccountName] = useState<string>('');
   const [region, setRegion] = useState<string>('us-east-1');
   const [roleArn, setRoleArn] = useState<string>('');
   const [roleLoading, setRoleLoading] = useState<boolean>(true);
@@ -100,10 +100,12 @@ export default function ConnectPage() {
         roleName: roleArn.split('/').pop(),
       });
       setConnectedSuccess(true);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('finpilot-accounts-updated'));
+      }
       setTimeout(() => {
-        router.push('/');
-        router.refresh();
-      }, 2500);
+        window.location.href = '/';
+      }, 2000);
     } catch (err: any) {
       setRoleError(err.message || 'Verification error occurred.');
       setRoleVerifying(false);
@@ -146,10 +148,12 @@ export default function ConnectPage() {
         roleName: 'Direct IAM User Credentials',
       });
       setConnectedSuccess(true);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('finpilot-accounts-updated'));
+      }
       setTimeout(() => {
-        router.push('/');
-        router.refresh();
-      }, 2500);
+        window.location.href = '/';
+      }, 2000);
     } catch (err: any) {
       setDirectError(err.message || 'Connection error occurred.');
       setDirectLoading(false);
@@ -240,8 +244,7 @@ export default function ConnectPage() {
         <div className="pt-2">
           <button
             onClick={() => {
-              router.push('/');
-              router.refresh();
+              window.location.href = '/';
             }}
             className="inline-flex items-center space-x-2 px-8 py-3.5 rounded-xl text-sm font-extrabold bg-blue-600 hover:bg-blue-500 text-white shadow-xl shadow-blue-500/25 hover:scale-[1.02] active:scale-[0.98] transition-all"
           >

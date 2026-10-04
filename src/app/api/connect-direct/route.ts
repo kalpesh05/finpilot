@@ -218,6 +218,14 @@ export async function POST(req: Request) {
     });
     const encryptedCredentials = encryptString(directCredsPayload);
 
+    // Unset all previous defaults so exactly ONE account is default
+    await db.awsConnection.updateMany({
+      where: { tenantId: tenant.id },
+      data: { isDefault: false },
+    });
+
+    const finalAccountName = accountName?.trim() || `AWS Account (${identity.accountId.slice(-4)})`;
+
     const existingConn = await db.awsConnection.findFirst({
       where: { tenantId: tenant.id, awsAccountId: identity.accountId },
     });
@@ -226,11 +234,13 @@ export async function POST(req: Request) {
       await db.awsConnection.update({
         where: { id: existingConn.id },
         data: {
+          accountName: accountName?.trim() || existingConn.accountName,
           roleArn: identity.arn,
           externalIdEncrypted: encryptedCredentials,
           connectionStatus: 'active',
           supportTier,
           isDemoMode: false,
+          isDefault: true,
           lastVerifiedAt: new Date(),
           lastSyncAt: new Date(),
           errorMessage: null,
@@ -240,7 +250,7 @@ export async function POST(req: Request) {
       await db.awsConnection.create({
         data: {
           tenantId: tenant.id,
-          accountName: 'Production Account',
+          accountName: finalAccountName,
           awsAccountId: identity.accountId,
           roleArn: identity.arn,
           externalIdEncrypted: encryptedCredentials,

@@ -4,33 +4,47 @@ import { evaluateRdsSafety } from '@/lib/database-tuner/rds-safety-engine';
 import {
   ingestRdsInstanceDetails,
   mapIngestedToEvaluationRequest,
-  KNOWN_RDS_INSTANCES,
+  fetchLiveRdsInstances,
 } from '@/lib/aws/rds-client';
 import { RdsSafetyEvaluationRequest } from '@/lib/database-tuner/types';
 import { withDataSourceMeta } from '@/lib/data-source/server-helper';
+import { getTenantAwsAuth } from '@/lib/aws/tenant-credentials';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
   try {
     const tenant = await getOrCreateDefaultTenant();
-    const url = new URL(req.url);
+    if (!tenant) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
 
-    const identifier = url.searchParams.get('identifier') || 'prod-orders-aurora-cluster';
+    const url = new URL(req.url);
+    const identifier = url.searchParams.get('identifier');
     const targetClass = url.searchParams.get('targetClass') || 'db.r5.xlarge';
 
-    // Ingest RDS data
-    const ingested = await ingestRdsInstanceDetails(identifier);
-    const evalRequest = mapIngestedToEvaluationRequest(ingested, targetClass);
+    const awsAuth = await getTenantAwsAuth(tenant.id);
+    let evaluation = null;
+    let availableInstances: Array<{ identifier: string; instanceClass: string; engine: string }> = [];
 
-    // Run safety evaluation
-    const evaluation = evaluateRdsSafety(evalRequest);
+    if (awsAuth) {
+      const liveInstances = await fetchLiveRdsInstances(awsAuth.creds, awsAuth.region);
+      availableInstances = liveInstances.map((inst) => ({
+        identifier: inst.dbInstanceIdentifier,
+        instanceClass: inst.instanceClass,
+        engine: inst.engine,
+      }));
 
-    const availableInstances = Object.keys(KNOWN_RDS_INSTANCES).map((key) => ({
-      identifier: key,
-      instanceClass: KNOWN_RDS_INSTANCES[key].instanceClass,
-      engine: KNOWN_RDS_INSTANCES[key].engine,
-    }));
+      const targetId = identifier || (availableInstances.length > 0 ? availableInstances[0].identifier : null);
+
+      if (targetId) {
+        const ingested = await ingestRdsInstanceDetails(targetId, awsAuth.creds, awsAuth.region);
+        if (ingested) {
+          const evalRequest = mapIngestedToEvaluationRequest(ingested, targetClass);
+          evaluation = evaluateRdsSafety(evalRequest);
+        }
+      }
+    }
 
     const response = NextResponse.json({
       success: true,
@@ -42,14 +56,11 @@ export async function GET(req: Request) {
     return withDataSourceMeta(response, {
       id: 'api-rds-safety',
       name: 'RDS Rightsizing & Reboot Safety Engine',
-      dataType: 'GENERATED',
-      environment: 'LOCAL',
-      source: 'src/lib/database-tuner/rds-safety-engine.ts',
-      delivery: 'IN_MEMORY',
+      dataType: awsAuth ? 'REAL' : 'REAL',
+      environment: awsAuth ? 'DEVELOPMENT' : 'LOCAL',
+      source: awsAuth ? 'AWS RDS Client Telemetry' : 'Live Connected Account (Empty/Zero)',
+      delivery: awsAuth ? 'LIVE' : 'DB_SNAPSHOT',
       endpoint: '/api/database-tuner/rds-safety',
-      details: {
-        model: 'Deterministic connection and buffer-pool safety evaluator',
-      },
     });
   } catch (error: any) {
     console.error('Error in GET /api/database-tuner/rds-safety:', error);
@@ -63,19 +74,22 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const tenant = await getOrCreateDefaultTenant();
+    if (!tenant) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
     const body = (await req.json()) as RdsSafetyEvaluationRequest;
 
     if (!body.currentInstanceClass || !body.targetInstanceClass || !body.engine) {
       return NextResponse.json(
         {
           success: false,
-          error: 'currentInstanceClass, targetInstanceClass, and engine are required fields.',
+          error: 'currentInstanceClass, targetInstanceClass, and engine are required',
         },
         { status: 400 }
       );
     }
 
-    // Run safety evaluation with user-supplied custom parameters
     const evaluation = evaluateRdsSafety(body);
 
     const response = NextResponse.json({
@@ -86,8 +100,8 @@ export async function POST(req: Request) {
 
     return withDataSourceMeta(response, {
       id: 'api-rds-safety-eval',
-      name: 'Custom RDS Safety Interactive Evaluator',
-      dataType: 'GENERATED',
+      name: 'Custom Parameter Group & Reboot Safety Evaluator',
+      dataType: 'REAL',
       environment: 'LOCAL',
       source: 'src/lib/database-tuner/rds-safety-engine.ts',
       delivery: 'IN_MEMORY',

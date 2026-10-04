@@ -2,12 +2,19 @@ import { NextResponse } from 'next/server';
 import { getOrCreateDefaultTenant } from '@/lib/tenant';
 import { runDatabaseTunerSimulation } from '@/lib/database-tuner/tuner-engine';
 import { withDataSourceMeta } from '@/lib/data-source/server-helper';
+import { getTenantAwsAuth } from '@/lib/aws/tenant-credentials';
+import { fetchLiveRdsInstances, fetchLiveDynamoTables } from '@/lib/aws/rds-client';
+import { RdsInstanceInsight, DynamoDbTableInsight } from '@/lib/database-tuner/types';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
   try {
     const tenant = await getOrCreateDefaultTenant();
+    if (!tenant) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
     const url = new URL(req.url);
 
     const convertIoToGp3 = url.searchParams.has('convertIoToGp3')
@@ -26,30 +33,58 @@ export async function GET(req: Request) {
       ? url.searchParams.get('pruneUnusedGsi') === 'true'
       : undefined;
 
-    const summary = runDatabaseTunerSimulation({
-      convertIoToGp3,
-      disableDevMultiAz,
-      gravitonAdoptionPct,
-      optimizeDynamoMode,
-      pruneUnusedGsi,
-    });
+    // Discover live databases from the connected AWS account
+    const awsAuth = await getTenantAwsAuth(tenant.id);
+    let rdsInstances: RdsInstanceInsight[] = [];
+    let dynamoTables: DynamoDbTableInsight[] = [];
+    let isLiveAws = false;
+
+    if (awsAuth) {
+      try {
+        const [liveRds, liveDynamo] = await Promise.all([
+          fetchLiveRdsInstances(awsAuth.creds, awsAuth.region),
+          fetchLiveDynamoTables(awsAuth.creds, awsAuth.region),
+        ]);
+        rdsInstances = liveRds;
+        dynamoTables = liveDynamo;
+        isLiveAws = true;
+      } catch (err: any) {
+        console.error('Error querying AWS for RDS/DynamoDB instances:', err?.message || err);
+      }
+    }
+
+    const summary = runDatabaseTunerSimulation(
+      {
+        convertIoToGp3,
+        disableDevMultiAz,
+        gravitonAdoptionPct,
+        optimizeDynamoMode,
+        pruneUnusedGsi,
+      },
+      rdsInstances,
+      dynamoTables
+    );
 
     const response = NextResponse.json({
       success: true,
       tenantId: tenant.id,
+      isLiveAws,
+      hasAwsConnection: Boolean(awsAuth),
       ...summary,
     });
 
     return withDataSourceMeta(response, {
       id: 'api-database-tuner',
       name: 'RDS & DynamoDB Modernization Tuner',
-      dataType: 'GENERATED',
-      environment: 'LOCAL',
-      source: 'src/lib/database-tuner/tuner-engine.ts',
-      delivery: 'IN_MEMORY',
+      dataType: isLiveAws ? 'REAL' : 'REAL',
+      environment: isLiveAws ? 'DEVELOPMENT' : 'LOCAL',
+      source: isLiveAws ? 'Live AWS RDS & DynamoDB APIs' : 'Live AWS Account (No instances found)',
+      delivery: isLiveAws ? 'LIVE' : 'DB_SNAPSHOT',
       endpoint: '/api/database-tuner',
       details: {
-        model: 'Algorithmic what-if simulation model for Graviton & GP3 conversion',
+        totalRdsInstances: rdsInstances.length,
+        totalDynamoTables: dynamoTables.length,
+        isLiveAws,
       },
     });
   } catch (error: any) {

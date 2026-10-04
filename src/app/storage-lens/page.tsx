@@ -442,7 +442,16 @@ export default function StorageLensPage() {
 
         {/* Buckets Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {filteredBuckets.map((b) => (
+          {filteredBuckets.length === 0 ? (
+            <div className="col-span-full py-12 px-4 text-center rounded-xl bg-slate-900/30 border border-slate-800">
+              <Database className="w-8 h-8 text-slate-600 mx-auto mb-3" />
+              <div className="text-sm font-medium text-slate-300">No S3 storage buckets discovered</div>
+              <div className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+                No active S3 buckets were found in your connected AWS account. Ensure your IAM role includes `s3:ListAllMyBuckets` and `s3:GetLifecycleConfiguration` permissions.
+              </div>
+            </div>
+          ) : (
+            filteredBuckets.map((b) => (
             <div
               key={b.bucketName}
               className="p-5 rounded-xl bg-[#0c1220] border border-slate-800/80 hover:border-slate-700 transition-all flex flex-col justify-between shadow-lg"
@@ -553,7 +562,7 @@ export default function StorageLensPage() {
                 </button>
               </div>
             </div>
-          ))}
+          )))}
         </div>
       </div>
 

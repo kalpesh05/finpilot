@@ -509,7 +509,16 @@ export default function QuotasPage() {
 
         {/* Teams Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {filteredTeams.map((team) => {
+          {filteredTeams.length === 0 ? (
+            <div className="col-span-full py-12 px-4 text-center rounded-xl bg-slate-900/30 border border-slate-800">
+              <Users className="w-8 h-8 text-slate-600 mx-auto mb-3" />
+              <div className="text-sm font-medium text-slate-300">No departmental team quotas configured</div>
+              <div className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+                No active quota showback allocations found. Configure your business units and budgets based on AWS Cost Allocation Tags.
+              </div>
+            </div>
+          ) : (
+            filteredTeams.map((team) => {
             const isBreached = team.status === 'breached';
             const isWarning = team.status === 'warning';
 
@@ -649,7 +658,7 @@ export default function QuotasPage() {
                 </div>
               </div>
             );
-          })}
+          }))}
         </div>
       </div>
 

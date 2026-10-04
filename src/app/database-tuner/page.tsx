@@ -722,7 +722,18 @@ export default function DatabaseTunerPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/60">
-                  {filteredRds.map((r) => (
+                  {filteredRds.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-12 px-4 text-center">
+                        <Database className="w-8 h-8 text-slate-600 mx-auto mb-3" />
+                        <div className="text-sm font-medium text-slate-300">No RDS instances discovered</div>
+                        <div className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+                          No active RDS or Aurora database instances were found in your connected AWS account. Ensure your IAM role includes `rds:DescribeDBInstances` permissions, or trigger an account sync.
+                        </div>
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredRds.map((r) => (
                     <tr key={r.id} className="hover:bg-slate-800/30 transition-colors">
                       <td className="py-3.5 px-4">
                         <div className="font-semibold text-white font-mono">{r.dbInstanceIdentifier}</div>
@@ -826,7 +837,7 @@ export default function DatabaseTunerPage() {
                         </div>
                       </td>
                     </tr>
-                  ))}
+                  )))}
                 </tbody>
               </table>
             </div>
@@ -852,7 +863,18 @@ export default function DatabaseTunerPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/60">
-                  {filteredDynamo.map((d) => (
+                  {filteredDynamo.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="py-12 px-4 text-center">
+                        <Layers className="w-8 h-8 text-slate-600 mx-auto mb-3" />
+                        <div className="text-sm font-medium text-slate-300">No DynamoDB tables discovered</div>
+                        <div className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+                          No active DynamoDB tables were found in your connected AWS account. Ensure your IAM role includes `dynamodb:ListTables` and `dynamodb:DescribeTable` permissions.
+                        </div>
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredDynamo.map((d) => (
                     <tr key={d.tableName} className="hover:bg-slate-800/30 transition-colors">
                       <td className="py-3.5 px-4">
                         <div className="font-semibold text-white font-mono">{d.tableName}</div>
@@ -942,7 +964,7 @@ export default function DatabaseTunerPage() {
                         </button>
                       </td>
                     </tr>
-                  ))}
+                  )))}
                 </tbody>
               </table>
             </div>

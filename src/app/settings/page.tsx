@@ -86,6 +86,8 @@ export default function SettingsPage() {
   const [accounts, setAccounts] = useState<AccountItem[]>([]);
   const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
+  const [accountToDelete, setAccountToDelete] = useState<AccountItem | null>(null);
+  const [deletingAccount, setDeletingAccount] = useState(false);
 
   // Slack Webhook state
   const [webhooks, setWebhooks] = useState<WebhookItem[]>([]);
@@ -346,6 +348,38 @@ export default function SettingsPage() {
     }
   };
 
+  const handleDeleteAccount = async (accountId: string) => {
+    setDeletingAccount(true);
+    try {
+      const res = await fetch('/api/accounts', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accountId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || 'Failed to delete account.', 'Delete Failed');
+      } else {
+        toast.success(data.message || 'Account removed successfully.', 'Account Deleted');
+        setAccountToDelete(null);
+        // Refresh accounts from API
+        const accRes = await fetch('/api/accounts');
+        const accJson = await accRes.json();
+        if (accJson.accounts) {
+          setAccounts(accJson.accounts);
+        }
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('finpilot-accounts-updated'));
+        }
+        router.refresh();
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Error deleting account.', 'Delete Failed');
+    } finally {
+      setDeletingAccount(false);
+    }
+  };
+
   const handleDisconnect = async () => {
     setDisconnecting(true);
     try {
@@ -576,10 +610,91 @@ export default function SettingsPage() {
                       Switch to This Account
                     </button>
                   )}
+                  <button
+                    onClick={() => setAccountToDelete(acc)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 border border-slate-800 hover:border-rose-500/30 transition-colors"
+                    title="Disconnect and remove from FinPilot (does not affect AWS)"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
                 </div>
               </div>
             ))}
           </div>
+
+          {/* Delete Account Confirmation Modal */}
+          {accountToDelete && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150">
+              <div className="w-full max-w-lg bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-4">
+                <div className="flex items-center space-x-3 text-rose-400">
+                  <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/20">
+                    <Trash2 className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-white">Disconnect &amp; Remove from FinPilot?</h3>
+                    <p className="text-xs text-slate-400">Safe disconnection — your AWS cloud infrastructure is 100% untouched.</p>
+                  </div>
+                </div>
+
+                <div className="bg-slate-950 border border-slate-800/80 rounded-xl p-3.5 text-xs space-y-2">
+                  <div className="flex justify-between items-center border-b border-slate-800/60 pb-2">
+                    <span className="text-slate-400">Account:</span>
+                    <span className="text-white font-semibold">{accountToDelete.accountName}</span>
+                  </div>
+                  <div className="flex justify-between items-center border-b border-slate-800/60 pb-2">
+                    <span className="text-slate-400">AWS Account ID:</span>
+                    <span className="text-slate-300 font-mono">{accountToDelete.awsAccountId || 'Demo Environment'}</span>
+                  </div>
+                  
+                  {/* Safety Guarantee Highlight Box */}
+                  <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 space-y-1">
+                    <div className="font-semibold flex items-center gap-1.5">
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>Zero-Risk Safety Guarantee</span>
+                    </div>
+                    <p className="text-[11px] text-emerald-400/90 leading-relaxed">
+                      This <strong>only deletes the connection record inside FinPilot</strong>. None of your AWS resources (EC2, S3, RDS, IAM roles, or data) inside your Amazon Web Services console are ever deleted or modified.
+                    </p>
+                  </div>
+
+                  {accountToDelete.isDefault && (
+                    <p className="text-amber-400 text-[11px] pt-1 font-medium">
+                      ⚠️ This is currently your active account. FinPilot will automatically switch to another connected account.
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-end space-x-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setAccountToDelete(null)}
+                    disabled={deletingAccount}
+                    className="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteAccount(accountToDelete.id)}
+                    disabled={deletingAccount}
+                    className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition-colors"
+                  >
+                    {deletingAccount ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Removing...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Remove Connection</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Guided AWS IAM Onboarding & Pre-Flight Permission Sentinel */}
           <IamOnboardingWizard />

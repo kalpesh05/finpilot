@@ -187,17 +187,25 @@ export async function POST(req: Request) {
       console.warn('Non-blocking Budgets fetch issue:', bErr);
     }
 
-    // 6. Update Connection Status to Active
+    // 6. Update Connection Status to Active and mark as single default
+    await db.awsConnection.updateMany({
+      where: { tenantId: tenant.id },
+      data: { isDefault: false },
+    });
+
+    const finalAccountName = accountName?.trim() || connection.accountName || (targetAccountId ? `AWS Account (${targetAccountId.slice(-4)})` : 'Primary AWS Account');
+
     await db.awsConnection.update({
       where: { id: connection.id },
       data: {
-        accountName: accountName ? accountName.trim() : connection.accountName || 'Primary AWS Account',
+        accountName: finalAccountName,
         roleArn,
         primaryRegion: region || connection.primaryRegion || 'us-east-1',
         awsAccountId: targetAccountId,
         connectionStatus: 'active',
         supportTier,
         isDemoMode: false,
+        isDefault: true,
         lastVerifiedAt: new Date(),
         lastSyncAt: new Date(),
         errorMessage: null,
