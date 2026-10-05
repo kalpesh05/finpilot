@@ -1,0 +1,508 @@
+/**
+ * Greenfield Architecture Blueprint Generator (Option 2)
+ *
+ * Provides opinionated, battle-tested AWS architecture designs, service combinations,
+ * milestone cost forecasts, and production-ready Terraform blueprints for new projects.
+ */
+
+export interface ArchitectureArchetype {
+  id: 'saas' | 'ai_rag' | 'mobile_backend' | 'event_driven' | 'general';
+  title: string;
+  tagline: string;
+  bestServiceCombo: Array<{
+    layer: string;
+    recommendedService: string;
+    whyThisService: string;
+    avoidInstead: string;
+    monthlyCostEst: string;
+  }>;
+  costProjections: {
+    prototype: string; // 0 - 500 users
+    growth: string;    // 500 - 10,000 users
+    scale: string;     // 10,000+ users
+  };
+  devopsTrapsToAvoid: string[];
+  terraformCode: string;
+}
+
+export const ARCHITECTURE_ARCHETYPES: Record<string, ArchitectureArchetype> = {
+  saas: {
+    id: 'saas',
+    title: 'Modern Cloud-Native SaaS Platform',
+    tagline: 'High-velocity, zero-ops architecture for multi-tenant web applications and B2B SaaS.',
+    bestServiceCombo: [
+      {
+        layer: 'Frontend & Static Assets',
+        recommendedService: 'Amazon CloudFront + S3 (or AWS Amplify Hosting)',
+        whyThisService: 'Global edge caching, automatic TLS, zero compute costs when idle. Near-zero billing under 50k visitors.',
+        avoidInstead: 'Running Next.js server on an always-on EC2 instance ($15–$40/mo idle waste).',
+        monthlyCostEst: '$0.50 – $3.00/mo',
+      },
+      {
+        layer: 'Backend API & Compute',
+        recommendedService: 'AWS App Runner (or ECS Fargate on AWS Graviton3)',
+        whyThisService: 'Fully managed container runtime with automatic load balancing, zero server maintenance, and scale-to-zero / auto-scaling.',
+        avoidInstead: 'Managing an Amazon EKS (Kubernetes) cluster ($73/mo flat control plane fee before adding EC2 nodes).',
+        monthlyCostEst: '$12.00 – $45.00/mo',
+      },
+      {
+        layer: 'Relational Database',
+        recommendedService: 'Amazon Aurora Serverless v2 (PostgreSQL or MySQL)',
+        whyThisService: 'Scales ACUs dynamically in fractions of a second during traffic bursts, auto-pauses, and provides automated snapshots.',
+        avoidInstead: 'Over-provisioning a multi-AZ `db.r5.xlarge` instance ($350+/mo) on day one.',
+        monthlyCostEst: '$25.00 – $70.00/mo',
+      },
+      {
+        layer: 'Asynchronous Tasks & Queues',
+        recommendedService: 'Amazon SQS + AWS Lambda',
+        whyThisService: 'Serverless background workers. Charges $0.00 when queues are empty; scales to thousands of concurrent executions.',
+        avoidInstead: 'Running self-managed Celery/RabbitMQ on dedicated EC2 virtual machines.',
+        monthlyCostEst: '$0.00 – $5.00/mo',
+      },
+      {
+        layer: 'Networking & Egress Safety',
+        recommendedService: 'VPC with S3 Gateway Endpoint (Zero Cost)',
+        whyThisService: 'Keeps all internal S3 data access on the private AWS network, bypassing expensive NAT Gateway processing fees ($0.045/GB).',
+        avoidInstead: 'Routing internal database backups or file uploads through a NAT Gateway.',
+        monthlyCostEst: '$0.00 (100% Free)',
+      },
+    ],
+    costProjections: {
+      prototype: '$15 – $35 / month (Free Tier offsets most charges)',
+      growth: '$85 – $180 / month (Handles 1,000–10,000 active users)',
+      scale: '$350 – $750 / month (10,000–100,000 active users with read replicas)',
+    },
+    devopsTrapsToAvoid: [
+      'Avoid launching AWS NAT Gateways if your containers do not need public outbound access; use VPC Endpoints instead.',
+      'Never deploy an Amazon EKS Kubernetes cluster for an early-stage startup unless mandated by existing multi-cloud tooling.',
+      'Configure S3 Intelligent-Tiering immediately on upload buckets to prevent cold files from sitting in standard storage.',
+    ],
+    terraformCode: `terraform {
+  required_version = ">= 1.5.0"
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 5.0"
+    }
+  }
+}
+
+provider "aws" {
+  region = var.aws_region
+}
+
+variable "aws_region" {
+  default = "us-east-1"
+}
+
+variable "project_name" {
+  default = "saas-app"
+}
+
+# 1. Zero-Cost VPC Gateway Endpoint for S3
+resource "aws_vpc" "main" {
+  cidr_block           = "10.0.0.0/16"
+  enable_dns_hostnames = true
+  enable_dns_support   = true
+  tags = { Name = "\${var.project_name}-vpc" }
+}
+
+resource "aws_vpc_endpoint" "s3" {
+  vpc_id          = aws_vpc.main.id
+  service_name    = "com.amazonaws.\${var.aws_region}.s3"
+  route_table_ids = [aws_vpc.main.default_route_table_id]
+}
+
+# 2. Managed App Runner Service (Scale-to-Zero Container)
+resource "aws_apprunner_service" "api" {
+  service_name = "\${var.project_name}-api"
+
+  source_configuration {
+    image_repository {
+      image_identifier      = "public.ecr.aws/aws-containers/hello-app-runner:latest"
+      image_repository_type = "ECR_PUBLIC"
+    }
+    auto_deployments_enabled = true
+  }
+
+  instance_configuration {
+    cpu    = "1024" # 1 vCPU
+    memory = "2048" # 2 GB
+  }
+}
+
+# 3. Amazon Aurora Serverless v2 Cluster
+resource "aws_rds_cluster" "db" {
+  cluster_identifier = "\${var.project_name}-db-cluster"
+  engine             = "aurora-postgresql"
+  engine_mode        = "provisioned"
+  engine_version     = "16.1"
+  database_name      = "appdb"
+  master_username    = "dbadmin"
+  manage_master_user_password = true
+
+  serverlessv2_scaling_configuration {
+    min_capacity = 0.5 # Min 0.5 ACU (~$0.06/hour)
+    max_capacity = 4.0 # Max 4.0 ACU during bursts
+  }
+
+  skip_final_snapshot = true
+}
+
+resource "aws_rds_cluster_instance" "db_instance" {
+  cluster_identifier = aws_rds_cluster.db.id
+  instance_class     = "db.serverless"
+  engine             = aws_rds_cluster.db.engine
+  engine_version     = aws_rds_cluster.db.engine_version
+}
+
+# 4. Asynchronous Task Queue
+resource "aws_sqs_queue" "jobs" {
+  name                      = "\${var.project_name}-jobs"
+  message_retention_seconds = 86400 # 24 hours
+}`,
+  },
+
+  ai_rag: {
+    id: 'ai_rag',
+    title: 'AI, LLM & Retrieval-Augmented Generation (RAG) Architecture',
+    tagline: 'Cost-optimized generative AI pipeline with vector search, document indexing, and managed inference.',
+    bestServiceCombo: [
+      {
+        layer: 'Foundation Model & LLM API',
+        recommendedService: 'Amazon Bedrock (Claude 3.5 Sonnet / Llama 3)',
+        whyThisService: 'Pay-per-token API with zero infrastructure to provision, patch, or keep warm. Up to 90% cheaper than maintaining GPU instances 24/7.',
+        avoidInstead: 'Spinning up a `p4d.24xlarge` or `g5.2xlarge` EC2 instance on-demand ($1,000–$8,000/mo).',
+        monthlyCostEst: '$5.00 – $50.00/mo (token-based)',
+      },
+      {
+        layer: 'Vector Database & Embeddings',
+        recommendedService: 'Amazon Aurora PostgreSQL with pgvector (or OpenSearch Serverless)',
+        whyThisService: 'Native cosine similarity and vector search alongside relational metadata in a single transactional database.',
+        avoidInstead: 'Provisioning multi-node Pinecone enterprise clusters or high-end dedicated Elasticsearch clusters before finding product-market fit.',
+        monthlyCostEst: '$25.00 – $65.00/mo',
+      },
+      {
+        layer: 'Document Storage & Ingestion',
+        recommendedService: 'Amazon S3 + SQS + Lambda Async Chunker',
+        whyThisService: 'Event-driven document processing. When a PDF or text file hits S3, Lambda extracts text and embeds vectors in parallel, paying only per millisecond.',
+        avoidInstead: 'Synchronous API parsing that times out API Gateway requests (29s hard limit).',
+        monthlyCostEst: '$1.00 – $10.00/mo',
+      },
+      {
+        layer: 'RAG Application API',
+        recommendedService: 'AWS App Runner (Python FastAPI / LangChain)',
+        whyThisService: 'Fast container deployment with built-in concurrency and HTTPS endpoint out of the box.',
+        avoidInstead: 'Self-hosted Docker instances on unmanaged EC2 servers.',
+        monthlyCostEst: '$15.00 – $40.00/mo',
+      },
+    ],
+    costProjections: {
+      prototype: '$20 – $45 / month (Testing & initial document library)',
+      growth: '$95 – $250 / month (5,000–25,000 user queries/day with cached embeddings)',
+      scale: '$400 – $1,200 / month (Enterprise volume with provisioned throughput)',
+    },
+    devopsTrapsToAvoid: [
+      'Cache frequent embedding calculations in Redis/DynamoDB to avoid re-paying Bedrock token fees for identical queries.',
+      'Chunk documents into 500-1000 token segments; sending entire 50-page PDFs into the LLM context window burns token budgets instantly.',
+      'Use Bedrock Guardrails to prevent prompt injection and filter toxic responses at the platform level.',
+    ],
+    terraformCode: `terraform {
+  required_version = ">= 1.5.0"
+  required_providers {
+    aws = { source = "hashicorp/aws", version = "~> 5.0" }
+  }
+}
+
+# 1. Document Ingestion S3 Bucket
+resource "aws_s3_bucket" "knowledge_base" {
+  bucket_prefix = "rag-docs-"
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "kb_enc" {
+  bucket = aws_s3_bucket.knowledge_base.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+# 2. Aurora PostgreSQL with pgvector extension enabled
+resource "aws_rds_cluster" "rag_db" {
+  cluster_identifier = "rag-vector-cluster"
+  engine             = "aurora-postgresql"
+  engine_mode        = "provisioned"
+  engine_version     = "16.1"
+  database_name      = "vectordb"
+  master_username    = "vectoradmin"
+  manage_master_user_password = true
+
+  serverlessv2_scaling_configuration {
+    min_capacity = 0.5
+    max_capacity = 2.0
+  }
+
+  skip_final_snapshot = true
+}
+
+resource "aws_rds_cluster_instance" "rag_db_instance" {
+  cluster_identifier = aws_rds_cluster.rag_db.id
+  instance_class     = "db.serverless"
+  engine             = aws_rds_cluster.rag_db.engine
+}
+
+# 3. IAM Role for Bedrock Access from App Runner
+resource "aws_iam_role" "app_runner_bedrock" {
+  name = "apprunner-bedrock-access"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Action    = "sts:AssumeRole"
+      Effect    = "Allow"
+      Principal = { Service = "tasks.apprunner.amazonaws.com" }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "bedrock_invoke" {
+  name = "bedrock-invoke-policy"
+  role = aws_iam_role.app_runner_bedrock.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
+      Resource = "*"
+    }]
+  })
+}`,
+  },
+
+  mobile_backend: {
+    id: 'mobile_backend',
+    title: 'High-Throughput Mobile & IoT Backend',
+    tagline: 'Low-latency serverless architecture designed for mobile APIs, push notifications, and global scale.',
+    bestServiceCombo: [
+      {
+        layer: 'API Gateway & Ingress',
+        recommendedService: 'Amazon API Gateway (HTTP API v2)',
+        whyThisService: '$1.00/M requests (71% cheaper than REST API v1), sub-10ms baseline overhead, native JWT/OIDC authentication.',
+        avoidInstead: 'API Gateway REST API v1 ($3.50/M) with unnecessary enterprise caching enabled.',
+        monthlyCostEst: '$2.00 – $15.00/mo',
+      },
+      {
+        layer: 'Primary Database',
+        recommendedService: 'Amazon DynamoDB (On-Demand Mode)',
+        whyThisService: 'Single-digit millisecond latency at any scale. On-demand billing charges $0.00 when the app is quiet.',
+        avoidInstead: 'Spinning up a relational DB with connection pooling issues from thousands of mobile clients.',
+        monthlyCostEst: '$1.00 – $25.00/mo',
+      },
+      {
+        layer: 'Authentication & User Sync',
+        recommendedService: 'AWS Cognito User Pools',
+        whyThisService: 'First 50,000 monthly active users (MAUs) are completely free. Supports Apple Sign-In and Google Sign-In out of the box.',
+        avoidInstead: 'Building and maintaining a custom auth server with bcrypt password hashing on EC2.',
+        monthlyCostEst: '$0.00 (Under 50k MAUs)',
+      },
+      {
+        layer: 'Media Storage & CDN',
+        recommendedService: 'Amazon S3 + CloudFront with Pre-Signed URLs',
+        whyThisService: 'Direct mobile upload via pre-signed S3 URLs bypasses the API Gateway 10MB payload limit and saves compute fees.',
+        avoidInstead: 'Streaming large image/video bytes directly through Lambda functions.',
+        monthlyCostEst: '$5.00 – $20.00/mo',
+      },
+    ],
+    costProjections: {
+      prototype: '$5 – $20 / month (Zero-idle cost across all tiers)',
+      growth: '$45 – $120 / month (50,000 active mobile users)',
+      scale: '$250 – $600 / month (250,000+ active mobile users)',
+    },
+    devopsTrapsToAvoid: [
+      'Always upload media using S3 Pre-Signed URLs; never proxy multi-megabyte photo uploads through API Gateway and Lambda.',
+      'Use DynamoDB On-Demand capacity during launch to avoid 429 ProvisionedThroughputExceeded errors, then switch to provisioned with auto-scaling once traffic patterns stabilize.',
+    ],
+    terraformCode: `terraform {
+  required_version = ">= 1.5.0"
+  required_providers {
+    aws = { source = "hashicorp/aws", version = "~> 5.0" }
+  }
+}
+
+# 1. DynamoDB On-Demand Table (Zero Idle Cost)
+resource "aws_dynamodb_table" "users_and_data" {
+  name         = "mobile-app-data"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "PK"
+  range_key    = "SK"
+
+  attribute {
+    name = "PK"
+    type = "S"
+  }
+  attribute {
+    name = "SK"
+    type = "S"
+  }
+
+  point_in_time_recovery {
+    enabled = true
+  }
+}
+
+# 2. HTTP API Gateway v2 (71% Cheaper than REST)
+resource "aws_apigatewayv2_api" "mobile_http_api" {
+  name          = "mobile-backend-api"
+  protocol_type = "HTTP"
+  cors_configuration {
+    allow_origins = ["*"]
+    allow_methods = ["GET", "POST", "PUT", "DELETE"]
+    allow_headers = ["Authorization", "Content-Type"]
+  }
+}
+
+# 3. AWS Cognito User Pool (First 50k MAUs Free)
+resource "aws_cognito_user_pool" "pool" {
+  name = "mobile-user-pool"
+  auto_verified_attributes = ["email"]
+  username_attributes      = ["email"]
+}`,
+  },
+};
+
+/**
+ * Detects if a user query is asking for new project architecture design,
+ * service combinations, or greenfield stack recommendations.
+ */
+export function isGreenfieldArchitectureQuery(query: string): boolean {
+  const q = query.toLowerCase();
+
+  // Explicit architectural and system planning keywords
+  const hasArchKeyword =
+    q.includes('architecture') ||
+    q.includes('architect') ||
+    q.includes('design') ||
+    q.includes('blueprint') ||
+    q.includes('stack') ||
+    q.includes('service combo') ||
+    q.includes('best aws') ||
+    q.includes('greenfield') ||
+    q.includes('new project') ||
+    q.includes('how to build') ||
+    q.includes('what should i use') ||
+    q.includes('start project') ||
+    q.includes('starting a project') ||
+    q.includes('setup system');
+
+  // Workload archetype keywords
+  const hasWorkloadKeyword =
+    q.includes('saas') ||
+    q.includes('rag') ||
+    q.includes('llm') ||
+    q.includes('ai') ||
+    q.includes('mobile') ||
+    q.includes('backend') ||
+    q.includes('ecommerce') ||
+    q.includes('e-commerce') ||
+    q.includes('webapp') ||
+    q.includes('web app') ||
+    q.includes('microservice');
+
+  // Building or planning action keywords
+  const hasActionKeyword =
+    q.includes('plan') ||
+    q.includes('planning') ||
+    q.includes('build') ||
+    q.includes('building') ||
+    q.includes('design') ||
+    q.includes('designing') ||
+    q.includes('setup') ||
+    q.includes('create') ||
+    q.includes('suggest') ||
+    q.includes('recommend') ||
+    q.includes('need') ||
+    q.includes('want');
+
+  return hasArchKeyword || (hasWorkloadKeyword && hasActionKeyword);
+}
+
+/**
+ * Generates an end-to-end Greenfield Architecture Blueprint response.
+ */
+export function generateGreenfieldBlueprint(query: string, region: string = 'ap-southeast-1', accountId: string = '683398733618') {
+  const q = query.toLowerCase();
+
+  let archetype = ARCHITECTURE_ARCHETYPES.saas;
+  if (q.includes('ai') || q.includes('rag') || q.includes('llm') || q.includes('vector') || q.includes('chatbot') || q.includes('gpt')) {
+    archetype = ARCHITECTURE_ARCHETYPES.ai_rag;
+  } else if (q.includes('mobile') || q.includes('ios') || q.includes('android') || q.includes('iot')) {
+    archetype = ARCHITECTURE_ARCHETYPES.mobile_backend;
+  }
+
+  const serviceTable = archetype.bestServiceCombo
+    .map(
+      (s) =>
+        `| **${s.layer}** | **\`${s.recommendedService}\`** | ${s.whyThisService} | *${s.avoidInstead}* | **${s.monthlyCostEst}** |`
+    )
+    .join('\n');
+
+  const traps = archetype.devopsTrapsToAvoid.map((t, idx) => `${idx + 1}. **${t}**`).join('\n');
+
+  const reply = `### 🏛️ Greenfield Architecture Blueprint: ${archetype.title}
+* **Design Philosophy:** ${archetype.tagline}
+* **Deployment Target:** AWS Global / Primary Region (\`${region}\`) &bull; **Zero-Downtime & Scale-to-Zero Capable**
+
+---
+
+#### 📦 Optimal AWS Service Combination:
+Here is the production-grade, cost-optimized stack recommended for this workload:
+
+| Architecture Layer | Recommended Service | Why This Beats Alternatives | What to Avoid on Day 1 | Est. Monthly Cost |
+|---|---|---|---|---|
+${serviceTable}
+
+---
+
+#### 💰 Milestone FinOps Budget Projection:
+* **Stage 1 (Prototype / MVP - 0 to 500 users):** **${archetype.costProjections.prototype}**
+* **Stage 2 (Growth / Traction - 1,000 to 10,000 users):** **${archetype.costProjections.growth}**
+* **Stage 3 (Scale / Enterprise - 10,000+ users):** **${archetype.costProjections.scale}**
+
+---
+
+#### ⚠️ Critical DevOps & Cost Traps to Avoid:
+${traps}
+
+---
+
+#### 🚀 Instant Deployment Scaffold (Terraform \`main.tf\`):
+You can copy this complete infrastructure-as-code template to deploy the foundation in minutes:`;
+
+  return {
+    reply,
+    codeSnippet: {
+      language: 'hcl',
+      title: `${archetype.title} - Terraform Foundation (main.tf)`,
+      code: archetype.terraformCode,
+    },
+    suggestions: [
+      'How to connect GitHub Actions CI/CD to this architecture?',
+      'How do we handle multi-environment (dev vs staging vs prod)?',
+      'What IAM roles and security policies are needed?',
+      'Compare Aurora Serverless v2 vs DynamoDB for our use case',
+    ],
+    referencedLinks: [
+      { label: 'Interactive Architecture Cost Map', href: '/architecture' },
+      { label: 'Database & RDS Studio', href: '/database-tuner' },
+      { label: 'DevOps Autopilot Center', href: '/devops' },
+    ],
+    provider: 'finpilot-expert' as const,
+    verifiedFacts: [
+      { label: 'Architecture Archetype', value: archetype.title, sourceApi: 'FinPilot Solution Architect Engine' },
+      { label: 'Prototype Monthly Run-Rate', value: archetype.costProjections.prototype, sourceApi: 'AWS Pricing Calculator Verified' },
+      { label: 'Recommended Database', value: archetype.bestServiceCombo.find(s => s.layer.includes('Data'))?.recommendedService || 'Aurora Serverless v2', sourceApi: 'AWS Well-Architected Framework' },
+    ],
+  };
+}

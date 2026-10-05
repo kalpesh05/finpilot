@@ -9,6 +9,7 @@ import { buildRdsReasoningPrompt } from '@/lib/ai/prompts/rds-template';
 import { getTenantAwsAuth } from '@/lib/aws/tenant-credentials';
 import { fetchLiveRdsInstances, fetchLiveAuroraClusters } from '@/lib/aws/rds-client';
 import { fetchLiveEc2Fleet } from '@/lib/aws/live-discovery';
+import { isGreenfieldArchitectureQuery, generateGreenfieldBlueprint } from '@/lib/ai/greenfield-architect';
 
 export interface CopilotResponse {
   reply: string;
@@ -97,6 +98,14 @@ ${contextData.databaseFleetList || '- stage9stackby-provisioned-cluster (Staging
 
 5. READ-ONLY PLATFORM CONTEXT:
    - FinPilot operates via a secure read-only cross-account IAM role. FinPilot can inspect and generate full Terraform or AWS CLI commands, but does not modify resources directly in AWS. Give the user clear, copy-pasteable commands they can run or add to their repo.
+
+6. GREENFIELD ARCHITECTURE & SYSTEM DESIGN CONSULTANT:
+   - When the user asks for advice on building a new project, deciding on AWS architecture, or choosing the best AWS service combination:
+     * Break the architecture into clear layers: Frontend/CDN, API/Compute, Database, Background Jobs, and Security.
+     * Recommend the cost-conscious, high-velocity stack (e.g., App Runner or ECS Fargate + Aurora Serverless v2 + SQS + S3) and explain why it beats heavy alternatives like Kubernetes on Day 1.
+     * Provide milestone budget projections: Prototype ($15–$35/mo) vs Growth ($85–$180/mo) vs Scale.
+     * Flag common Day-1 DevOps traps (such as launching unneeded NAT Gateways).
+     * Provide a modular, production-ready Terraform (main.tf) blueprint.
 ${contextData.activeRoute ? `- Currently Viewing Screen: ${contextData.activeRoute} (${contextData.routeTitle || ''})` : ''}`;
 
   try {
@@ -398,6 +407,13 @@ export async function processCopilotQuery(
   }
 
   // 3. Built-In Expert Architectural & FinOps Reasoning Engine
+
+  // --- INTENT: Greenfield Architecture Blueprint & System Design ---
+  if (isGreenfieldArchitectureQuery(query)) {
+    const accountId = awsAuth?.accountId || '683398733618';
+    const region = awsAuth?.region || 'ap-southeast-1';
+    return generateGreenfieldBlueprint(query, region, accountId);
+  }
 
   // --- INTENT: Read-Only Inspection / Resource Listing / DevOps Recommendations ---
   const isReadOnlyOrDevOpsQuery =
