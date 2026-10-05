@@ -70,3 +70,14 @@ export interface OrganizationsSummary {
   cliSnippet: string;
   lastSyncedAt: string;
 }
+
+export interface ActiveOrgSelection {
+  mode: 'consolidated_payer' | 'member_account';
+  accountId: string;
+  accountName: string;
+  environment?: AccountEnvironment;
+  monthlySpendUsd: number;
+  ouName?: string;
+  ouId?: string;
+  lastSwitchedAt: string;
+}

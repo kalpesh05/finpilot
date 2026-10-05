@@ -14,6 +14,7 @@ import {
   Settings as SettingsIcon,
   Shield,
   Sparkles,
+  FolderTree,
 } from 'lucide-react';
 import Link from 'next/link';
 
@@ -368,6 +369,14 @@ export default function AccountSwitcher() {
               >
                 <Plus className="w-4 h-4 text-blue-400" />
                 <span>Connect Another AWS Account</span>
+              </Link>
+              <Link
+                href="/organizations"
+                onClick={() => setIsOpen(false)}
+                className="flex items-center space-x-2 px-2.5 py-1.5 rounded-lg text-indigo-400 hover:text-indigo-300 hover:bg-indigo-500/10 text-[11px] transition-colors"
+              >
+                <FolderTree className="w-3.5 h-3.5 text-indigo-400" />
+                <span>AWS Organization &amp; Member Accounts Tree</span>
               </Link>
               <Link
                 href="/settings"

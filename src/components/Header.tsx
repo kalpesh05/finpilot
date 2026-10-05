@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { Menu, Search, RefreshCw, CheckCircle2, AlertCircle, Bot, LogOut, User as UserIcon, Building2, ChevronDown, Settings as SettingsIcon } from 'lucide-react';
 import AccountSwitcher from './AccountSwitcher';
+import OrgAccountSwitcher from './organizations/OrgAccountSwitcher';
 import ViewModeSwitcher from './ViewModeSwitcher';
 import ExecutionModeSwitcher from './ExecutionModeSwitcher';
 import ActiveDeploymentsBanner from './ActiveDeploymentsBanner';
@@ -215,9 +216,12 @@ export default function Header({
           {/* Vertical divider */}
           <div className="hidden sm:block w-px h-5 bg-slate-800 shrink-0" />
 
-          {/* Account Switcher */}
-          <div className="shrink-0">
-            <AccountSwitcher />
+          {/* AWS Organization Consolidated Payer Switcher */}
+          <div className="shrink-0 flex items-center gap-2">
+            <OrgAccountSwitcher />
+            <div className="hidden 2xl:block">
+              <AccountSwitcher />
+            </div>
           </div>
 
           {/* Vertical divider */}

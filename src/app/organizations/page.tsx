@@ -62,6 +62,23 @@ export default function OrganizationsPage() {
     }
   }
 
+  useEffect(() => {
+    const handleOrgSwitch = (e: any) => {
+      const detail = e.detail;
+      if (detail && data) {
+        for (const ou of data.root.childOus) {
+          const found = ou.accounts.find((a) => a.id === detail.accountId);
+          if (found) {
+            setSelectedAccount(found);
+            break;
+          }
+        }
+      }
+    };
+    window.addEventListener('finpilot-org-account-switched', handleOrgSwitch);
+    return () => window.removeEventListener('finpilot-org-account-switched', handleOrgSwitch);
+  }, [data]);
+
   const toggleOuCollapse = (ouId: string) => {
     setCollapsedOus((prev) => ({ ...prev, [ouId]: !prev[ouId] }));
   };

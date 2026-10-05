@@ -4,6 +4,7 @@ import {
   ServiceControlPolicy,
   VolumeDiscountTier,
   OrganizationsSummary,
+  ActiveOrgSelection,
 } from './types';
 
 // ─── Service Control Policies (SCPs) ──────────────────────────────────────────
@@ -569,4 +570,80 @@ export function getAllAccounts(): AwsAccountNode[] {
 
 export function getAccountById(id: string): AwsAccountNode | undefined {
   return getAllAccounts().find((a) => a.id === id);
+}
+
+// ─── Active Organization Selection State ──────────────────────────────────────
+const activeSelectionStore: Record<string, ActiveOrgSelection> = {};
+
+export function getActiveOrgSelection(tenantId: string = 'default-tenant'): ActiveOrgSelection {
+  if (activeSelectionStore[tenantId]) {
+    return activeSelectionStore[tenantId];
+  }
+  // Default to Master Consolidated Payer Root
+  const defaultSelection: ActiveOrgSelection = {
+    mode: 'consolidated_payer',
+    accountId: '111122223333',
+    accountName: 'FinPilot Master Consolidated Payer',
+    monthlySpendUsd: 28450.0,
+    ouName: 'FinPilot Organization Root',
+    ouId: 'r-root-001',
+    lastSwitchedAt: new Date().toISOString(),
+  };
+  activeSelectionStore[tenantId] = defaultSelection;
+  return defaultSelection;
+}
+
+export function setActiveOrgSelection(
+  tenantId: string = 'default-tenant',
+  selection: {
+    accountId: string;
+    mode?: 'consolidated_payer' | 'member_account';
+  }
+): ActiveOrgSelection {
+  const summary = getOrganizationsSummary();
+  if (
+    selection.mode === 'consolidated_payer' ||
+    selection.accountId === summary.masterAccountId ||
+    selection.accountId === 'r-root-001'
+  ) {
+    const rootSelection: ActiveOrgSelection = {
+      mode: 'consolidated_payer',
+      accountId: summary.masterAccountId,
+      accountName: summary.masterAccountName,
+      monthlySpendUsd: summary.totalMonthlySpendUsd,
+      ouName: 'FinPilot Organization Root',
+      ouId: 'r-root-001',
+      lastSwitchedAt: new Date().toISOString(),
+    };
+    activeSelectionStore[tenantId] = rootSelection;
+    return rootSelection;
+  }
+
+  const member = getAccountById(selection.accountId);
+  if (member) {
+    let foundOuName = 'Workloads';
+    let foundOuId = 'ou-workloads';
+    for (const ou of summary.root.childOus) {
+      if (ou.accounts.some((a) => a.id === member.id)) {
+        foundOuName = ou.name;
+        foundOuId = ou.id;
+        break;
+      }
+    }
+
+    const memberSelection: ActiveOrgSelection = {
+      mode: 'member_account',
+      accountId: member.id,
+      accountName: member.name,
+      environment: member.environment,
+      monthlySpendUsd: member.monthlySpendUsd,
+      ouName: foundOuName,
+      ouId: foundOuId,
+      lastSwitchedAt: new Date().toISOString(),
+    };
+    activeSelectionStore[tenantId] = memberSelection;
+    return memberSelection;
+  }
+
+  return getActiveOrgSelection(tenantId);
 }

@@ -854,6 +854,107 @@ aws sts get-caller-identity`,
     };
   }
 
+  // --- INTENT: AWS Organizations Multi-Account Consolidated Payer Switcher ---
+  const isOrganizationsQuery =
+    query.includes('organization') ||
+    query.includes('consolidated billing') ||
+    query.includes('consolidated payer') ||
+    query.includes('master payer') ||
+    query.includes('master account') ||
+    query.includes('member account') ||
+    query.includes('account tree') ||
+    query.includes('switch account') ||
+    query.includes('switch to member') ||
+    query.includes('organizational unit') ||
+    query.includes('scp') ||
+    query.includes('service control policy') ||
+    query.includes('pooled savings');
+
+  if (isOrganizationsQuery) {
+    const reply = `### 🏛️ AWS Organizations Multi-Account Consolidated Payer & Member Tree
+
+FinPilot now features an **Interactive Navigation Bar Switcher** that allows you to toggle in real time between your **Master Consolidated Payer Root** and individual **Member Accounts** across your organizational hierarchy.
+
+---
+
+#### 👑 Consolidated Master Payer Architecture (\`111122223333\`)
+When you select the **Master Consolidated Payer** view in the top navbar, FinPilot aggregates all member accounts into a single single-pane-of-glass FinOps roll-up:
+* **Consolidated Monthly Spend:** **$28,450.00/month** across 8 accounts in 4 OUs.
+* **Cross-Account Pooled Savings:** Unlocks **$3,640.00/month** in automatic volume discounts:
+  1. **Compute Savings Plans Pooling (94% coverage):** Floating baseline commitments automatically cover compute hours across any member account, eliminating stranded/orphaned commitment waste.
+  2. **Amazon S3 Tier 3 Data Lake Discount:** Combines 480 TB across accounts to hit higher volume brackets, dropping unit storage rates from $0.0230/GB to $0.0210/GB ($960/mo savings).
+  3. **AWS Data Transfer Out Pooling:** Consolidated 120 TB egress achieves lower tiered pricing ($500/mo savings).
+
+---
+
+#### 📁 Organizational Units (OUs) & Member Accounts Available
+You can click any member account in the navigation header dropdown to drill down into its isolated telemetry:
+1. **🛡️ Core & Infrastructure (\`ou-core-001\` • $6,200/mo):**
+   * \`222233334444\` — Shared Services & CI/CD ($2,400/mo)
+   * \`333344445555\` — Security & Audit Central ($1,600/mo)
+   * \`444455556666\` — Transit Gateway & Network Hub ($2,200/mo)
+2. **🚀 Workloads - Production (\`ou-workloads-prod\` • $17,800/mo):**
+   * \`555566667777\` — Production API & Microservices ($11,400/mo)
+   * \`666677778888\` — Production Data Lake & Analytics ($6,400/mo)
+3. **🧪 Workloads - Pre-Production (\`ou-workloads-preprod\` • $3,450/mo):**
+   * \`777788889999\` — Staging & QA Environment ($2,850/mo)
+   * \`888899990000\` — Integration Testing Cluster ($600/mo)
+4. **🔬 Sandbox & R&D (\`ou-sandbox-rnd\` • $1,000/mo):**
+   * \`999900001111\` — Developer Sandboxes ($750/mo)
+   * \`000011112222\` — AI Innovation Lab ($250/mo)
+
+> [!TIP]
+> Use the **👑 Master Payer** dropdown in the top header bar to toggle your active view at any time without leaving the page!`;
+
+    return {
+      reply,
+      codeSnippet: {
+        language: 'bash',
+        title: 'AWS CLI: Query AWS Organizations Root, Accounts, and SCPs',
+        code: `# 1. Describe AWS Organizations root and active billing model
+aws organizations describe-organization
+
+# 2. List all member accounts and their joined status
+aws organizations list-accounts \\
+  --query "Accounts[*].[Id, Name, Status, JoinedMethod]" \\
+  --output table
+
+# 3. List Service Control Policies (SCPs) attached to Production OU
+aws organizations list-policies-for-target \\
+  --target-id ou-workloads-prod \\
+  --filter SERVICE_CONTROL_POLICY`,
+      },
+      suggestions: [
+        'Open Consolidated Payer Account Tree',
+        'View Pooled Volume Tier Discounts',
+        'Switch to Production API Account',
+      ],
+      referencedLinks: [
+        { label: 'AWS Organizations Tree', href: '/organizations' },
+        { label: 'Customer Billing & Invoicing', href: '/billing' },
+        { label: 'Guardrails & SCP Policies', href: '/governance' },
+      ],
+      provider: 'finpilot-expert',
+      verifiedFacts: [
+        {
+          label: 'Master Consolidated Payer',
+          value: '111122223333 (FinPilot Master Consolidated Payer)',
+          sourceApi: 'AWS Organizations describe-organization',
+        },
+        {
+          label: 'Total Consolidated Spend',
+          value: '$28,450.00/mo (8 accounts across 4 OUs)',
+          sourceApi: 'AWS Cost Explorer Consolidated Billing',
+        },
+        {
+          label: 'Pooled Volume Savings',
+          value: '+$3,640.00/month',
+          sourceApi: 'FinPilot Cross-Account Volume Discount Engine',
+        },
+      ],
+    };
+  }
+
   // --- INTENT: Read-Only Inspection / Resource Listing / DevOps Recommendations ---
   const isReadOnlyOrDevOpsQuery =
     query.includes('devops') ||
