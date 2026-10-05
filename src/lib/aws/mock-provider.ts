@@ -30,6 +30,7 @@ export async function seedDemoDataset(tenantId: string) {
     { name: 'Amazon Route 53', baseDaily: 2.5 },
     { name: 'AWS Backup', baseDaily: 4.8 },
     { name: 'AWS Key Management Service', baseDaily: 1.8 },
+    { name: 'Amazon EventBridge', baseDaily: 3.4 },
   ];
 
   const now = new Date();

@@ -14,6 +14,7 @@ import {
   Sliders,
   Layers,
   Sparkles,
+  Workflow,
   X
 } from 'lucide-react';
 import EmptyState from './EmptyState';
@@ -71,6 +72,8 @@ export default function ServicesList({
         return <Zap className="w-5 h-5 text-orange-400" />;
       case 'cloudwatch':
         return <Sliders className="w-5 h-5 text-rose-400" />;
+      case 'eventbridge':
+        return <Workflow className="w-5 h-5 text-purple-400" />;
       default:
         return <Layers className="w-5 h-5 text-slate-400" />;
     }

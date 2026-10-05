@@ -60,7 +60,8 @@ export default async function ServiceDetailPage({ params }: ServicePageProps) {
       (serviceKey === 'vpc' && (lower.includes('virtual private') || lower.includes('nat'))) ||
       (serviceKey === 'cloudfront' && lower.includes('cloudfront')) ||
       (serviceKey === 'route53' && (lower.includes('route 53') || lower.includes('route53'))) ||
-      (serviceKey === 'ebs' && lower.includes('elastic block'))
+      (serviceKey === 'ebs' && lower.includes('elastic block')) ||
+      (serviceKey === 'eventbridge' && (lower.includes('eventbridge') || lower.includes('events')))
     );
   });
 

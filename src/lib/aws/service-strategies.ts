@@ -519,6 +519,52 @@ export const SERVICE_STRATEGIES: Record<string, ServiceStrategyDefinition> = {
       },
     ],
   },
+
+  eventbridge: {
+    serviceKey: 'eventbridge',
+    serviceName: 'Amazon EventBridge',
+    category: 'Application Integration & Event-Driven',
+    iconName: 'Workflow',
+    description: 'Serverless event bus that connects applications using real-time data from SaaS apps, AWS services, and custom microservices.',
+    commonCostDrivers: [
+      { usageType: 'Custom-Events-Ingested', description: 'Events published to custom or partner event buses ($1.00 per 1M).', impact: 'high' },
+      { usageType: 'Cross-Region-Events', description: 'Cross-region and cross-account event routing and data egress.', impact: 'medium' },
+      { usageType: 'EventBridge-Pipes-Requests', description: 'Point-to-point event filtering, transformation, and enrichment ($0.40 per 1M).', impact: 'low' },
+      { usageType: 'Event-Archives & Replays', description: 'Stored event payload archive storage ($0.10/GB/mo) and replay requests.', impact: 'low' },
+    ],
+    strategies: [
+      {
+        tier: 'immediate',
+        title: 'Add Content-Based Filtering on Rules to Prevent Downstream Waste',
+        description: 'Unfiltered event rules invoke downstream targets (such as Lambda functions or Step Functions) on every single event, multiplying compute costs. EventBridge provides native JSON pattern filtering at $0.00 cost. Adding pattern filters at the bus level prevents 70%+ of unnecessary downstream Lambda executions.',
+        savingsPotential: '50% - 80% on Downstream Lambda & Step Functions spend',
+        risk: 'Zero Downtime',
+        cliCommand: `aws events put-rule \\\n  --name "filter-order-events" \\\n  --event-bus-name "custom-app-bus" \\\n  --event-pattern '{"detail": {"status": ["completed", "refunded"]}}'`,
+        terraformCode: `resource "aws_cloudwatch_event_rule" "filtered" {\n  name           = "filter-order-events"\n  event_bus_name = "custom-app-bus"\n\n  event_pattern = jsonencode({\n    detail = {\n      status = ["completed", "refunded"]\n    }\n  })\n}`,
+        consoleGuide: `1. Open AWS EventBridge Console > Rules > Select your rule.\n2. In Event Pattern, select Custom pattern (JSON editor).\n3. Add specific field filters (e.g. {"detail": {"status": ["completed"]}}) so only relevant events trigger targets.\n4. Save changes.`,
+      },
+      {
+        tier: 'immediate',
+        title: 'Use EventBridge Scheduler Universal SDK Targets (Eliminate Lambda Wrappers)',
+        description: 'Legacy architectures deploy custom Lambda functions merely to make AWS API calls (e.g. starting/stopping RDS clusters, rebooting EC2, starting ECS tasks). EventBridge Scheduler can invoke over 270 AWS services directly via "arn:aws:scheduler:::aws-sdk:<service>:<action>". Migrating scheduled tasks to direct SDK targets eliminates Lambda cold starts, execution charges, and maintenance overhead.',
+        savingsPotential: '100% elimination of Lambda execution fees for cron jobs',
+        risk: 'Zero Downtime',
+        cliCommand: `aws scheduler create-schedule \\\n  --name "start-rds-morning" \\\n  --schedule-expression "cron(0 10 ? * MON-FRI *)" \\\n  --flexible-time-window '{"Mode": "OFF"}' \\\n  --target '{\n    "Arn": "arn:aws:scheduler:::aws-sdk:rds:startDBCluster",\n    "RoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/SchedulerRole",\n    "Input": "{\\"DbClusterIdentifier\\": \\"<CLUSTER_ID>\\"}"\n  }'`,
+        terraformCode: `resource "aws_scheduler_schedule" "direct_sdk" {\n  name       = "start-rds-morning"\n  group_name = "default"\n\n  flexible_time_window {\n    mode = "OFF"\n  }\n\n  schedule_expression = "cron(0 10 ? * MON-FRI *)"\n\n  target {\n    arn      = "arn:aws:scheduler:::aws-sdk:rds:startDBCluster"\n    role_arn = aws_iam_role.scheduler.arn\n    input    = jsonencode({ DbClusterIdentifier = "<CLUSTER_ID>" })\n  }\n}`,
+        consoleGuide: `1. Open EventBridge Console > Schedules > Create schedule.\n2. Set your cron expression and timezone.\n3. Under Target, select "All APIs" (Universal SDK target) > Choose your AWS service and action.\n4. Attach an IAM execution role with permissions for that action > Click Create.`,
+      },
+      {
+        tier: 'architecture',
+        title: 'Enforce Event Archive Retention Periods & Dead-Letter Queues (DLQs)',
+        description: 'EventBridge event archives default to indefinite retention, continuously accumulating storage fees at $0.10/GB/month. Setting a 14-to-30-day retention policy purges obsolete payloads automatically. Furthermore, attaching SQS Dead-Letter Queues (DLQs) to event rules catches failed event deliveries before automated retries cascade into billing spikes.',
+        savingsPotential: '30% - 60% on EventBridge Storage & retry costs',
+        risk: 'Low Risk',
+        cliCommand: `aws events update-archive \\\n  --archive-name "app-events-archive" \\\n  --retention-days 14`,
+        terraformCode: `resource "aws_cloudwatch_event_archive" "bounded" {\n  name             = "app-events-archive"\n  event_source_arn = aws_cloudwatch_event_bus.app.arn\n  retention_days   = 14\n}`,
+        consoleGuide: `1. Open EventBridge Console > Event buses > Archives.\n2. Select your archive > Edit Archive.\n3. In Retention period, change from "Indefinite" to 14 or 30 days.\n4. Attach an SQS DLQ to all rule targets to capture failed deliveries.`,
+      },
+    ],
+  },
 };
 
 /**
@@ -526,6 +572,7 @@ export const SERVICE_STRATEGIES: Record<string, ServiceStrategyDefinition> = {
  */
 export function getServiceStrategyKey(rawServiceName: string): string {
   const lower = rawServiceName.toLowerCase();
+  if (lower.includes('eventbridge') || lower.includes('cloudwatch events') || lower.includes('events')) return 'eventbridge';
   if (lower.includes('cloudfront')) return 'cloudfront';
   if (lower.includes('route 53') || lower.includes('route53')) return 'route53';
   if (lower.includes('simple storage service') || lower.includes('s3')) return 's3';

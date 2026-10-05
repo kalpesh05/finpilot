@@ -557,6 +557,8 @@ function getServiceDescription(key: string): string {
       return 'Stateful virtual firewalls controlling inbound and outbound traffic.';
     case 'iam':
       return 'Identity and access management roles, policies, and service credentials.';
+    case 'eventbridge':
+      return 'Serverless event buses, rules, and scheduler pipelines routing real-time data across services.';
     default:
       return 'AWS cloud infrastructure resource components.';
   }
