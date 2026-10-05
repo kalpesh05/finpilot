@@ -16,10 +16,13 @@ import {
   Lock,
   Sparkles,
   Info,
-  Server
+  Server,
+  Activity
 } from 'lucide-react';
 import { PageHeader } from '@/components/PageHeader';
 import { ActionButton } from '@/components/ActionButton';
+import PreflightProbeModal from '@/components/iam/PreflightProbeModal';
+import { PreflightReport } from '@/lib/aws/preflight-probe';
 
 export default function ConnectPage() {
   const router = useRouter();
@@ -27,6 +30,11 @@ export default function ConnectPage() {
   const [connectedDetails, setConnectedDetails] = useState<{ accountId?: string; roleName?: string } | null>(null);
 
   const [connectMode, setConnectMode] = useState<'cloudformation' | 'direct_keys'>('cloudformation');
+
+  // Pre-Flight Probe State
+  const [preflightOpen, setPreflightOpen] = useState<boolean>(false);
+  const [preflightLoading, setPreflightLoading] = useState<boolean>(false);
+  const [preflightReport, setPreflightReport] = useState<PreflightReport | null>(null);
 
   // Cross-Account Role State
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -157,6 +165,45 @@ export default function ConnectPage() {
     } catch (err: any) {
       setDirectError(err.message || 'Connection error occurred.');
       setDirectLoading(false);
+    }
+  };
+
+  const handleRunPreflight = async () => {
+    setPreflightLoading(true);
+    setPreflightOpen(true);
+    try {
+      const payload =
+        connectMode === 'cloudformation'
+          ? { roleArn: roleArn.trim(), externalId: externalId.trim(), region }
+          : {
+              accessKeyId: accessKeyId.trim(),
+              secretAccessKey: secretAccessKey.trim(),
+              region: directRegion,
+            };
+
+      const res = await fetch('/api/connect/preflight', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+      setPreflightReport(data.report || null);
+    } catch (err: any) {
+      console.error('Preflight probe error:', err);
+    } finally {
+      setPreflightLoading(false);
+    }
+  };
+
+  const handleProceedFromPreflight = () => {
+    setPreflightOpen(false);
+    if (connectMode === 'cloudformation') {
+      const fakeEvent = { preventDefault: () => {} } as React.FormEvent;
+      handleRoleVerify(fakeEvent);
+    } else {
+      const fakeEvent = { preventDefault: () => {} } as React.FormEvent;
+      handleDirectConnect(fakeEvent);
     }
   };
 
@@ -542,15 +589,26 @@ export default function ConnectPage() {
               >
                 &larr; Back
               </button>
-              <ActionButton
-                type="submit"
-                variant="emerald"
-                disabled={!roleArn}
-                loading={roleVerifying}
-                icon={<ShieldCheck className="w-3.5 h-3.5" />}
-              >
-                {roleVerifying ? 'Verifying STS Role...' : 'Verify & Complete Connection'}
-              </ActionButton>
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleRunPreflight}
+                  disabled={!roleArn || roleVerifying || preflightLoading}
+                  className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 disabled:opacity-50 transition-all hover:border-blue-500/50"
+                >
+                  <Activity className="w-3.5 h-3.5 text-blue-400" />
+                  <span>Run Live Pre-Flight Probe</span>
+                </button>
+                <ActionButton
+                  type="submit"
+                  variant="emerald"
+                  disabled={!roleArn}
+                  loading={roleVerifying}
+                  icon={<ShieldCheck className="w-3.5 h-3.5" />}
+                >
+                  {roleVerifying ? 'Verifying STS Role...' : 'Verify & Complete Connection'}
+                </ActionButton>
+              </div>
             </div>
           </form>
         )}
@@ -656,7 +714,16 @@ export default function ConnectPage() {
             </div>
           )}
 
-          <div className="pt-2 flex justify-end">
+          <div className="pt-2 flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={handleRunPreflight}
+              disabled={!accessKeyId || !secretAccessKey || directLoading || preflightLoading}
+              className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 disabled:opacity-50 transition-all hover:border-cyan-500/50"
+            >
+              <Activity className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Run Pre-Flight Probe</span>
+            </button>
             <ActionButton
               type="submit"
               variant="emerald"
@@ -681,6 +748,16 @@ export default function ConnectPage() {
           View Security &amp; Trust Center &rarr;
         </Link>
       </div>
+
+      {/* Interactive Pre-Flight Probe Sentinel Modal */}
+      <PreflightProbeModal
+        isOpen={preflightOpen}
+        onClose={() => setPreflightOpen(false)}
+        report={preflightReport}
+        loading={preflightLoading}
+        onRetry={handleRunPreflight}
+        onProceed={handleProceedFromPreflight}
+      />
     </div>
   );
 }
