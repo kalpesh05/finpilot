@@ -47,15 +47,16 @@ export default function CloudWasteCleanupPage() {
   const [simResult, setSimResult] = useState<CleanupExecutionResult | null>(null);
   const [modalScript, setModalScript] = useState<string | null>(null);
   const [selectedItemForRollback, setSelectedItemForRollback] = useState<CloudWasteItem | null>(null);
+  const [isMultiRegion, setIsMultiRegion] = useState(false);
 
   useEffect(() => {
-    loadScanData();
+    loadScanData(false);
   }, []);
 
-  async function loadScanData() {
+  async function loadScanData(multiRegion: boolean = isMultiRegion) {
     setLoading(true);
     try {
-      const res = await fetch('/api/cleanup');
+      const res = await fetch(`/api/cleanup${multiRegion ? '?multiRegion=true' : ''}`);
       const json = await res.json();
       if (json.success) {
         setData(json);
@@ -149,14 +150,31 @@ export default function CloudWasteCleanupPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <button
-            onClick={loadScanData}
+            onClick={() => {
+              const next = !isMultiRegion;
+              setIsMultiRegion(next);
+              loadScanData(next);
+            }}
+            disabled={loading}
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-semibold transition-all disabled:opacity-50 ${
+              isMultiRegion
+                ? 'bg-purple-500/20 border-purple-500/40 text-purple-300 shadow-lg shadow-purple-950/40'
+                : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800 hover:text-white'
+            }`}
+          >
+            <Globe className={`w-3.5 h-3.5 ${isMultiRegion ? 'text-purple-400 animate-pulse' : 'text-slate-400'}`} />
+            {isMultiRegion ? 'Multi-Region Active (10 Regions)' : 'Scan All Regions (Zombie Assets)'}
+          </button>
+
+          <button
+            onClick={() => loadScanData(isMultiRegion)}
             disabled={loading}
             className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition-all disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-rose-400' : ''}`} />
-            Re-Scan Cloud Waste
+            Re-Scan
           </button>
         </div>
       </div>
@@ -473,7 +491,14 @@ export default function CloudWasteCleanupPage() {
                       </div>
                       <div>
                         <span className="text-slate-500 block">Region</span>
-                        <span className="font-semibold text-slate-200">{item.region}</span>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-semibold text-slate-200">{item.region}</span>
+                          {(item as any).isSecondaryRegion && (
+                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                              Zombie Region
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
                   </div>

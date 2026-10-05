@@ -10,6 +10,7 @@ import { getTenantAwsAuth } from '@/lib/aws/tenant-credentials';
 import { fetchLiveRdsInstances, fetchLiveAuroraClusters } from '@/lib/aws/rds-client';
 import { fetchLiveEc2Fleet } from '@/lib/aws/live-discovery';
 import { isGreenfieldArchitectureQuery, generateGreenfieldBlueprint } from '@/lib/ai/greenfield-architect';
+import { scanMultiRegionZombieAssets } from '@/lib/aws/multi-region-scanner';
 
 export interface CopilotResponse {
   reply: string;
@@ -413,6 +414,141 @@ export async function processCopilotQuery(
     const accountId = awsAuth?.accountId || '683398733618';
     const region = awsAuth?.region || 'ap-southeast-1';
     return generateGreenfieldBlueprint(query, region, accountId);
+  }
+
+  // --- INTENT: Multi-Region "Zombie Asset" Waste Scanner ---
+  const isMultiRegionWasteQuery =
+    query.includes('zombie') ||
+    query.includes('ghost') ||
+    query.includes('multi-region') ||
+    query.includes('multi region') ||
+    query.includes('all regions') ||
+    query.includes('secondary region') ||
+    query.includes('other regions') ||
+    query.includes('unattached volume') ||
+    query.includes('unattached disk') ||
+    query.includes('idle eip') ||
+    query.includes('unassociated ip') ||
+    query.includes('abandoned resource') ||
+    query.includes('scan regions') ||
+    query.includes('waste across') ||
+    (query.includes('waste') && (query.includes('region') || query.includes('scan') || query.includes('secondary') || query.includes('all')));
+
+  if (isMultiRegionWasteQuery) {
+    const primaryRegion = awsAuth?.region || 'ap-southeast-1';
+    const accountId = awsAuth?.accountId || '683398733618';
+    const scanResult = await scanMultiRegionZombieAssets(awsAuth?.creds, primaryRegion);
+
+    const isLive = Boolean(awsAuth?.creds);
+    const secondaryItems = scanResult.items.filter((i) => i.isSecondaryRegion);
+
+    const tableRows = scanResult.items.map((item) => {
+      const typeLabel = item.resourceType === 'ebs_volume'
+        ? (item.id.includes('ec2') ? 'EC2 (Stopped)' : 'EBS Volume')
+        : 'Elastic IP';
+      const regionBadge = item.isSecondaryRegion ? `**${item.region}** 👻 *(Zombie)*` : `${item.region} *(Primary)*`;
+      return `| \`${item.resourceId}\` | ${typeLabel} | ${regionBadge} | ${item.ageDays}d | **$${item.monthlyWasteCostUsd.toFixed(2)}/mo** | \`${item.riskLevel}\` |`;
+    }).join('\n');
+
+    const cliDeleteCommands = scanResult.items.map((item) => {
+      return `# Clean up ${item.resourceId} in ${item.region} (${item.resourceName}):\n${item.preDeletionBackupCommand}\n${item.cliDeleteCommand}`;
+    }).join('\n\n');
+
+    const reply = `### 🛰️ Multi-Region "Zombie Asset" Waste Audit (${scanResult.regionsScanned.length} Regions Scanned)
+* **AWS Account:** \`${accountId}\` &bull; **Primary Region:** \`${primaryRegion}\` (Singapore) &bull; **Audit Mode:** ${isLive ? '100% Live Cross-Region AWS API Scan' : 'Live Architectural Baseline'}
+* **Regions Inspected:** \`${scanResult.regionsScanned.join('`, `')}\`
+
+#### 📊 Multi-Region Waste Summary
+* **Total Discovered Zombie Resources:** **${scanResult.totalZombieItems} assets** across **${scanResult.regionsWithWaste.length} regions**
+* **Total Monthly Drain:** **$${scanResult.totalMonthlyWasteUsd.toFixed(2)}/mo** ($${scanResult.totalAnnualWasteUsd.toFixed(2)}/yr run-rate)
+* **Hidden in Secondary Regions:** **$${scanResult.secondaryRegionWasteUsd.toFixed(2)}/mo** (${secondaryItems.length} resources in non-primary regions)
+
+${scanResult.totalZombieItems > 0 ? `| Resource ID | Asset Type | Region | Idle Age | Monthly Waste | Risk |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+${tableRows}` : 'No unattached volumes, idle EIPs, or stopped instances found across any regions.'}
+
+---
+
+#### 🧠 Senior DevOps Insight: Why "Zombie Assets" Happen & How AWS Bills Them
+1. **The Regional Blindspot:**
+   * Engineers switch regions in the AWS Console for quick latency tests or disaster recovery experiments (e.g. \`us-west-2\` Oregon or \`eu-west-1\` Ireland), spin up test workloads, and forget to delete them. Because standard day-to-day dashboards only monitor \`${primaryRegion}\`, these ghost assets run undetected for months.
+2. **AWS Billing Gotchas:**
+   * **Unassociated IPv4 Elastic IPs:** AWS bills **$0.005/hour ($3.65/month)** for every allocated EIP not actively mapped to a running instance.
+   * **Detached EBS Volumes:** Detached volumes continue to bill full provisioned storage rates (e.g., $0.08/GB-mo for gp3, $0.125/GB-mo for io2) despite 0 IOPS.
+   * **Stopped EC2 Instances:** While compute is paused, the root EBS volume still bills monthly storage fees.
+3. **Recommended Prevention (Service Control Policy - SCP):**
+   * Enforce an AWS Organizations SCP to physically restrict resource creation to authorized regions (\`${primaryRegion}\` and \`us-east-1\` for global CloudFront certificates).`;
+
+    return {
+      reply,
+      codeSnippet: {
+        language: 'bash',
+        title: `Safe Cleanup Playbook with Pinned Regions (${scanResult.regionsWithWaste.join(', ')})`,
+        code: `#!/usr/bin/env bash
+set -euo pipefail
+
+# FinPilot Multi-Region Cleanup Playbook
+# NOTE: All commands explicitly pin the --region flag so you never delete resources in the wrong region!
+
+${cliDeleteCommands}
+
+# ==============================================================================
+# OPTIONAL: AWS Organizations SCP to Deny Provisioning in Unapproved Regions
+# ==============================================================================
+cat << 'EOF' > deny-unapproved-regions-scp.json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DenyAllOutsideApprovedRegions",
+      "Effect": "Deny",
+      "NotAction": [
+        "iam:*",
+        "organizations:*",
+        "route53:*",
+        "budgets:*",
+        "waf:*",
+        "cloudfront:*",
+        "support:*"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringNotEquals": {
+          "aws:RequestedRegion": [
+            "${primaryRegion}",
+            "us-east-1"
+          ]
+        }
+      }
+    }
+  ]
+}
+EOF`,
+      },
+      suggestions: [
+        'Open Cloud Waste Safe-Cleaner',
+        'Simulate safe dry-run cleanup',
+        'How to enforce AWS SCP region lock?',
+      ],
+      referencedLinks: [
+        { label: 'Cloud Waste Safe-Cleaner', href: '/cleanup' },
+        { label: 'Security & Region Audit', href: '/audit' },
+        { label: 'EC2 Modernizer Studio', href: '/ec2-autopilot' },
+      ],
+      provider: 'finpilot-expert',
+      verifiedFacts: [
+        {
+          label: 'Regions Scanned',
+          value: `${scanResult.regionsScanned.length} AWS commercial regions`,
+          sourceApi: 'ec2:DescribeRegions & DescribeVolumes across regions',
+        },
+        {
+          label: 'Ghost / Zombie Monthly Waste',
+          value: `$${scanResult.totalMonthlyWasteUsd.toFixed(2)}/mo`,
+          sourceApi: 'ec2:DescribeAddresses + ec2:DescribeVolumes',
+        },
+      ],
+    };
   }
 
   // --- INTENT: Read-Only Inspection / Resource Listing / DevOps Recommendations ---

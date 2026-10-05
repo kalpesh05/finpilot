@@ -4,14 +4,17 @@ import { getCleanupScanSummary } from '@/lib/cleanup/scanner';
 import { executeSafeCleanupSimulation } from '@/lib/cleanup/executor';
 
 import { getTenantAwsAuth } from '@/lib/aws/tenant-credentials';
-import { fetchLiveCloudWaste } from '@/lib/aws/live-discovery';
+import { fetchLiveCloudWaste, scanMultiRegionZombieAssets } from '@/lib/aws/live-discovery';
 import { withDataSourceMeta } from '@/lib/data-source/server-helper';
 import { CloudWasteItem } from '@/lib/cleanup/types';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    const { searchParams } = new URL(req.url);
+    const multiRegion = searchParams.get('multiRegion') === 'true';
+
     const tenant = await getOrCreateDefaultTenant();
     const awsAuth = await getTenantAwsAuth(tenant.id);
 
@@ -20,12 +23,15 @@ export async function GET() {
 
     if (awsAuth) {
       try {
-        const liveWaste = await fetchLiveCloudWaste(awsAuth.creds, awsAuth.region);
+        const liveWaste = await fetchLiveCloudWaste(awsAuth.creds, awsAuth.region, multiRegion);
         items = liveWaste;
         isLiveAws = true;
       } catch (err: any) {
         console.error('Failed to scan live cloud waste:', err?.message || err);
       }
+    } else if (multiRegion) {
+      const demoResult = await scanMultiRegionZombieAssets(undefined, 'ap-southeast-1');
+      items = demoResult.items;
     }
 
     const summary = getCleanupScanSummary(tenant.id, items);

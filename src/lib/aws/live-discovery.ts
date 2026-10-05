@@ -224,8 +224,15 @@ export async function fetchLiveEc2Fleet(
 // ─── 3. Cloud Waste Live Discovery (Detached EBS, Idle EIPs, Stopped EC2) ────
 export async function fetchLiveCloudWaste(
   creds: AssumedCredentials,
-  region: string = 'us-east-1'
+  region: string = 'us-east-1',
+  includeMultiRegion: boolean = false
 ): Promise<CloudWasteItem[]> {
+  if (includeMultiRegion) {
+    const { scanMultiRegionZombieAssets } = await import('./multi-region-scanner');
+    const result = await scanMultiRegionZombieAssets(creds, region);
+    return result.items;
+  }
+
   try {
     const ec2 = new EC2Client({
       region,
@@ -707,3 +714,11 @@ export async function fetchLiveCloudWatchAlarms(
     return [];
   }
 }
+
+// ─── 8. Multi-Region Zombie Scanner Re-export ────────────────────────────────
+export {
+  scanMultiRegionZombieAssets,
+  getAvailableAwsRegions,
+  type MultiRegionScanResult,
+  type MultiRegionZombieItem,
+} from './multi-region-scanner';
