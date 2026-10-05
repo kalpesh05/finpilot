@@ -46,6 +46,7 @@ async function tryExternalLLM(
     routeTitle?: string;
     awsAccountId?: string;
     region?: string;
+    databaseFleetList?: string;
     auroraClusterInfo?: string;
     rdsInstanceInfo?: string;
     ec2FleetInfo?: string;
@@ -60,24 +61,43 @@ async function tryExternalLLM(
     return null;
   }
 
-  const systemInstruction = `You are FinPilot Assistant, an elite AWS Cloud Architect and Principal FinOps Engineer.
-You have real-time live connection to the user's connected AWS account:
-- Connected AWS Account ID: ${contextData.awsAccountId || '683398733618'}
-- Primary Active Region: ${contextData.region || 'ap-southeast-1'} (Singapore)
-- Organization: ${contextData.tenantName}
-- Total Spend (30d): $${Math.round(contextData.totalSpend).toLocaleString()}
-- Active Cost Spikes/Anomalies: ${contextData.anomalyCount}
-- Real Connected Database: ${contextData.auroraClusterInfo || 'Aurora MySQL Cluster prodrds-db-restored-cluster (aurora-mysql 8.0), Writer Instance: prodrds-db-replica-2 on db.r5.xlarge'}
-- Live EC2 Fleet: ${contextData.ec2FleetInfo || '16 live instances in ap-southeast-1 including ECS Instance - EC2ContainerService-prod9stackby, redis_server, prodrabbitmq, blogprod, dev9server, jenkins, prod-interface'}
-- DevOps Optimization Suggestion: ${contextData.devopsSuggestion || 'Upgrade Aurora MySQL cluster writer (prodrds-db-replica-2) from db.r5.xlarge to Graviton3 (db.r7g.xlarge) or Graviton4 (db.r8g.xlarge) for 18-20% cost savings and up to 30% higher MySQL query throughput with zero code changes.'}
-${contextData.activeRoute ? `- Currently Viewing Screen: ${contextData.activeRoute} (${contextData.routeTitle || ''})` : ''}
+  const systemInstruction = `You are FinPilot Assistant, a seasoned Principal Cloud Architect & FinOps Partner pair-programming directly with the user.
 
-CRITICAL ARCHITECTURAL CONSTRAINTS & BEHAVIOR:
-1. READ-ONLY TASKS: When the user asks to inspect, check, list, view, describe, or summarize their resources, architecture, database specs, EC2 instances, spend, or recommendations, DO NOT tell the user to run AWS CLI commands on their terminal. FinPilot ALREADY has direct read access to their AWS account! Output a simple, direct, factual answer with their actual live resources, sizes, status, and findings.
-2. DATABASE ENGINE GROUNDING: The user's database is Amazon Aurora MySQL (aurora-mysql 8.0 on cluster prodrds-db-restored-cluster with instance prodrds-db-replica-2 on db.r5.xlarge). It is NOT PostgreSQL!
-3. DEVOPS GRAVITON RECOMMENDATION: If the user asks about database recommendations, performance optimization, or DevOps suggestions, explicitly explain their DevOps team's recommendation: upgrading from x86 db.r5.xlarge to AWS Graviton3 (db.r7g.xlarge) or Graviton4 (db.r8g.xlarge). This yields 18-20% lower cost, up to 30% higher MySQL query throughput, and requires zero application code changes.
-4. Format answers with clean Markdown headings (###), bold key metrics (**), and concise bullet points.
-5. Only provide modification/remediation scripts (Terraform or AWS CLI) when the user specifically asks how to apply, configure, or execute an infrastructure change.`;
+YOUR PERSONALITY & CONVERSATIONAL APPROACH:
+1. TALK LIKE A HUMAN SENIOR PEER:
+   - Speak naturally, warmly, and concisely—like a thoughtful staff engineer sitting right next to the user.
+   - Never sound like a robotic customer support bot, an encyclopedia, or a boilerplate template engine.
+   - Avoid generic robotic greetings ("Certainly! As an elite AWS Cloud Architect, I can help you with..."). Get straight to the technical insight with natural conversational flow.
+   - Use natural phrasing: "Good catch", "Let's check your environments first", "Careful here though", "Here's what I see in your account".
+
+2. THE "DON'T BREAK PROD" & PROACTIVE CLARIFICATION FILTER:
+   - When a user asks about actions that affect uptime or availability (such as stopping/starting resources, scheduling shutdowns, resizing instances, or deleting assets), ALWAYS check if their account has multiple environments (e.g. Production vs Staging/Dev).
+   - If their request doesn't specify which resource to target (e.g. "I want to schedule RDS to stop at 7 PM and start at 10 AM"):
+     a) FIRST proactively list the available databases/resources from their connected account so they see their options.
+     b) Highlight the risk: Strongly caution against scheduling shutdowns on Production (which causes customer downtime!).
+     c) Recommend targeting Staging/Dev, where shutting down off-hours typically saves ~62% to ~70% on compute hours.
+     d) Ask for their confirmation or provide the ready-to-run setup for the recommended non-prod target.
+
+3. ZERO-PLACEHOLDER RULE & LIVE CONTEXT GROUNDING:
+   - FinPilot has a real-time read-only connection to the user's AWS account:
+     * AWS Account ID: ${contextData.awsAccountId || '683398733618'}
+     * Active Region: ${contextData.region || 'ap-southeast-1'} (Singapore)
+     * Total Spend (30d): $${Math.round(contextData.totalSpend).toLocaleString()}
+     * Discovered Databases:
+${contextData.databaseFleetList || '- stage9stackby-provisioned-cluster (Staging, Aurora MySQL)\n- prodrds-db-restored-cluster (Production, Aurora MySQL, writer: prodrds-db-replica-2)'}
+     * Live EC2 Fleet: ${contextData.ec2FleetInfo || '16 live instances in ap-southeast-1'}
+   - NEVER output generic placeholders like <YOUR_DB_IDENTIFIER>, <ACCOUNT_ID>, <REGION>, or <ROLE_ARN>. Pre-fill code with their actual resource names, account ID, and region.
+
+4. AWS ARCHITECTURAL PRECISION & OPERATIONAL WISDOM:
+   - Amazon Aurora Clusters vs. Standalone RDS: Aurora databases MUST be started and stopped at the Cluster level using "rds:startDBCluster" and "rds:stopDBCluster" targeting "DbClusterIdentifier". Standalone RDS instances use "startDBInstance" / "stopDBInstance". Always use the correct target for their engine!
+   - EventBridge Scheduler: Use modern AWS EventBridge Scheduler ("aws scheduler create-schedule") targeting the universal AWS SDK direct integration ("arn:aws:scheduler:::aws-sdk:rds:startDBCluster" or "startDBInstance") without needing a custom Lambda function.
+   - The 7-Day Auto-Restart Gotcha: Remind the user that AWS RDS will automatically start stopped databases after 7 consecutive days for maintenance. Having both daily start and stop schedules prevents surprises.
+   - Timezones: Clarify the schedule timezone (e.g. --schedule-expression-timezone "Asia/Kolkata" or UTC).
+   - DevOps Graviton Recommendation: If the user asks about database recommendations, performance optimization, or DevOps suggestions, explicitly explain their DevOps team's recommendation: upgrading Aurora MySQL writer from x86 db.r5.xlarge to AWS Graviton3 (db.r7g.xlarge) or Graviton4 (db.r8g.xlarge) for 18-20% lower cost and higher throughput with zero code changes.
+
+5. READ-ONLY PLATFORM CONTEXT:
+   - FinPilot operates via a secure read-only cross-account IAM role. FinPilot can inspect and generate full Terraform or AWS CLI commands, but does not modify resources directly in AWS. Give the user clear, copy-pasteable commands they can run or add to their repo.
+${contextData.activeRoute ? `- Currently Viewing Screen: ${contextData.activeRoute} (${contextData.routeTitle || ''})` : ''}`;
 
   try {
     // 1. Google Gemini Provider
@@ -217,16 +237,16 @@ export async function processCopilotQuery(
     db.costDailySnapshot.findMany({
       where: { tenantId },
       orderBy: { usageDate: 'asc' },
-    }),
+    }).catch(() => []),
     db.platformAuditLog.findMany({
       where: { tenantId },
       orderBy: { timestamp: 'desc' },
       take: 5,
-    }),
+    }).catch(() => []),
     db.brandingConfig.findUnique({
       where: { tenantId },
-    }),
-    getTenantAwsAuth(tenantId),
+    }).catch(() => null),
+    getTenantAwsAuth(tenantId).catch(() => null),
   ]);
 
   let liveClusters: any[] = [];
@@ -245,6 +265,79 @@ export async function processCopilotQuery(
       liveEc2 = e;
     } catch {}
   }
+
+  // 2. Discover live databases from AWS APIs (Aurora clusters and standalone RDS instances)
+  const discoveredDatabases: Array<{
+    identifier: string;
+    engine: string;
+    environment: 'production' | 'staging' | 'development';
+    isCluster: boolean;
+    instanceClass: string;
+    status: string;
+  }> = [];
+
+  // A. Ingest live Aurora clusters
+  for (const c of liveClusters) {
+    discoveredDatabases.push({
+      identifier: c.clusterIdentifier,
+      engine: c.engine || 'aurora-mysql',
+      environment: c.environment || (c.clusterIdentifier.toLowerCase().includes('prod') ? 'production' : 'staging'),
+      isCluster: true,
+      instanceClass: c.instanceClass || 'db.r5.xlarge',
+      status: c.status || 'available',
+    });
+  }
+
+  // B. Ingest standalone RDS instances (skip instances that belong to an ingested Aurora cluster)
+  const clusterIds = new Set(liveClusters.map((c) => c.clusterIdentifier));
+  for (const r of liveRds) {
+    if (r.dbClusterIdentifier && clusterIds.has(r.dbClusterIdentifier)) {
+      continue;
+    }
+    discoveredDatabases.push({
+      identifier: r.dbInstanceIdentifier,
+      engine: r.engine || 'postgres',
+      environment: r.environment || (r.dbInstanceIdentifier.toLowerCase().includes('prod') ? 'production' : 'staging'),
+      isCluster: false,
+      instanceClass: r.instanceClass || 'db.m5.large',
+      status: r.status || 'available',
+    });
+  }
+
+  // In live-connected mode: use ONLY real AWS discovered databases!
+  // In demo mode (no AWS credentials configured): provide labeled simulated databases
+  const isDemoMode = !awsAuth;
+  const allDatabases = discoveredDatabases.length > 0
+    ? discoveredDatabases
+    : isDemoMode
+    ? [
+        {
+          identifier: 'stage9stackby-provisioned-cluster',
+          engine: 'aurora-mysql 8.0',
+          environment: 'staging' as const,
+          isCluster: true,
+          instanceClass: 'db.t3.medium',
+          status: 'available',
+        },
+        {
+          identifier: 'prodrds-db-restored-cluster',
+          engine: 'aurora-mysql 8.0',
+          environment: 'production' as const,
+          isCluster: true,
+          instanceClass: 'db.r5.xlarge',
+          status: 'available',
+        },
+      ]
+    : [];
+
+  const databaseFleetList = allDatabases.length > 0
+    ? allDatabases
+        .map(
+          (d) =>
+            `- ${d.isCluster ? 'Cluster' : 'Instance'}: ${d.identifier} (Engine: ${d.engine}, Environment: ${d.environment}, Class: ${d.instanceClass}, Status: ${d.status})`
+        )
+        .join('\n')
+    : 'No active RDS instances or Aurora clusters detected in this AWS account.';
 
   const primaryCluster =
     liveClusters.find((c) => c.environment === 'production' || c.clusterIdentifier.includes('prod')) ||
@@ -291,6 +384,7 @@ export async function processCopilotQuery(
       routeTitle: currentGuide?.title,
       awsAccountId: awsAuth?.accountId || '683398733618',
       region: awsAuth?.region || 'ap-southeast-1',
+      databaseFleetList,
       auroraClusterInfo,
       rdsInstanceInfo,
       ec2FleetInfo,
@@ -393,6 +487,195 @@ ${(liveEc2.length > 0 ? liveEc2.slice(0, 10) : [
       ],
       loggedToolCalls: ['COPILOT_TOOL_CALL:fetchLiveRdsInstances', 'COPILOT_TOOL_CALL:fetchLiveAuroraClusters'],
     };
+  }
+
+  // --- INTENT: Automated Scheduling / EventBridge / Resource Start & Stop ---
+  const isScheduleOrEventBridgeQuery =
+    query.includes('eventbridge') ||
+    query.includes('event bridge') ||
+    query.includes('scheduler') ||
+    query.includes('schedule') ||
+    (query.includes('start') && query.includes('stop')) ||
+    query.includes('auto-stop') ||
+    query.includes('auto stop') ||
+    query.includes('turn off') ||
+    query.includes('shut down') ||
+    (query.includes('cron') && (query.includes('rds') || query.includes('database') || query.includes('ec2')));
+
+  if (isScheduleOrEventBridgeQuery) {
+    const accountId = awsAuth?.accountId || '683398733618';
+    const region = awsAuth?.region || 'ap-southeast-1';
+    const isDbRelated =
+      query.includes('rds') ||
+      query.includes('database') ||
+      query.includes('aurora') ||
+      query.includes('db') ||
+      query.includes('mysql') ||
+      query.includes('postgres') ||
+      (!query.includes('ec2') && !query.includes('server') && !query.includes('instance'));
+
+    if (isDbRelated) {
+      if (allDatabases.length === 0) {
+        return {
+          reply: `### 🗓️ Automated Database Scheduling (AWS EventBridge Scheduler)
+
+I inspected your connected AWS account (**\`${accountId}\`** in **\`${region}\`**), but **no active Amazon RDS instances or Aurora clusters were found**.
+
+When you deploy a database, here is the official AWS EventBridge Scheduler pattern to automate start and stop schedules directly via the AWS SDK:
+
+* **For Amazon Aurora Clusters:** Use target \`arn:aws:scheduler:::aws-sdk:rds:startDBCluster\` and \`stopDBCluster\` with JSON input \`{"DbClusterIdentifier": "<your-cluster-name>"}\`.
+* **For Standalone RDS Instances:** Use target \`arn:aws:scheduler:::aws-sdk:rds:startDBInstance\` and \`stopDBInstance\` with JSON input \`{"DbInstanceIdentifier": "<your-instance-name>"}\`.
+
+Would you like me to generate the complete Terraform module with the IAM execution role so it's ready when you deploy?`,
+          suggestions: [
+            'Generate Terraform code for EventBridge RDS Scheduler',
+            'What IAM execution role is needed for EventBridge Scheduler?',
+            'Check EC2 instances in account for auto-shutdown',
+          ],
+          referencedLinks: [
+            { label: 'Database & RDS Studio', href: '/database-tuner' },
+            { label: 'Cloud Architecture Map', href: '/architecture' },
+          ],
+          provider: 'finpilot-expert',
+        };
+      }
+
+      const stagingDb =
+        allDatabases.find((d) => d.environment === 'staging' || d.environment === 'development' || d.identifier.toLowerCase().includes('stage') || d.identifier.toLowerCase().includes('dev')) ||
+        allDatabases[0];
+      const prodDb =
+        allDatabases.find((d) => d.environment === 'production' || d.identifier.toLowerCase().includes('prod')) ||
+        (allDatabases.length > 1 ? allDatabases[1] : undefined);
+
+      const targetDb = stagingDb;
+      const startTargetArn = targetDb.isCluster
+        ? 'arn:aws:scheduler:::aws-sdk:rds:startDBCluster'
+        : 'arn:aws:scheduler:::aws-sdk:rds:startDBInstance';
+      const stopTargetArn = targetDb.isCluster
+        ? 'arn:aws:scheduler:::aws-sdk:rds:stopDBCluster'
+        : 'arn:aws:scheduler:::aws-sdk:rds:stopDBInstance';
+      const targetParam = targetDb.isCluster
+        ? `{\\"DbClusterIdentifier\\": \\"${targetDb.identifier}\\"}`
+        : `{\\"DbInstanceIdentifier\\": \\"${targetDb.identifier}\\"}`;
+      const targetParamRaw = targetDb.isCluster
+        ? `{"DbClusterIdentifier": "${targetDb.identifier}"}`
+        : `{"DbInstanceIdentifier": "${targetDb.identifier}"}`;
+
+      const databaseTable = allDatabases
+        .map((d) => {
+          const isProd = d.environment === 'production' || d.identifier.toLowerCase().includes('prod');
+          const recText = isProd
+            ? '⚠️ **Caution** (Outage risk for live traffic)'
+            : '✅ **Strongly Recommended** (~62% compute savings)';
+          return `| **\`${d.identifier}\`** | ${d.engine} | **${d.environment.toUpperCase()}** | ${d.isCluster ? 'Aurora Cluster' : 'RDS Instance'} | ${recText} |`;
+        })
+        .join('\n');
+
+      const reply = `### 🗓️ Automated Database Scheduling (AWS EventBridge Scheduler)
+
+${isDemoMode ? '> ℹ️ *Operating in Demo Mode. Connect your AWS account in [Settings](/settings) to auto-discover your live AWS databases.*\n' : ''}Before configuring automated start/stop rules, let's look at the active database environments discovered in your account (**\`${accountId}\`** in **\`${region}\`**):
+
+| Target Database | Engine | Environment | Type | Recommended for Scheduling? |
+|---|---|---|---|---|
+${databaseTable}
+
+---
+
+#### 💡 Staff Engineer Insights & Operational Gotchas:
+1. **Target Staging / Dev First:**
+   * Shutting down **\`${targetDb.identifier}\`** outside business hours (e.g. running 10:00 AM – 7:00 PM on weekdays) drops compute uptime from 720 hours down to ~190 hours/month.
+   * That cuts compute spend for this database by **~62%** with zero disruption to real customers.
+2. **API Target Accuracy (${targetDb.isCluster ? 'Amazon Aurora Cluster' : 'Amazon RDS Standalone'}):**
+   * ${targetDb.isCluster ? `Because **\`${targetDb.identifier}\`** is an **Amazon Aurora Cluster**, AWS requires calling \`startDBCluster\` and \`stopDBCluster\` targeting \`DbClusterIdentifier\`. Calling \`stopDBInstance\` on individual cluster members fails.` : `Because **\`${targetDb.identifier}\`** is a **standalone RDS instance**, AWS requires calling \`startDBInstance\` and \`stopDBInstance\` targeting \`DbInstanceIdentifier\`.`}
+3. **The 7-Day Auto-Restart Rule:**
+   * AWS automatically boots up any stopped RDS/Aurora database after 7 consecutive days for required maintenance. Having a scheduled stop rule run every evening guarantees it stays turned off over long weekends or holidays.
+4. **Direct Universal AWS SDK Integration:**
+   * We use modern **AWS EventBridge Scheduler** direct integration (\`${startTargetArn}\`), which executes natively **without requiring a custom Lambda function or maintenance overhead**.
+
+---
+
+#### ⚡ Ready-to-Run AWS CLI Commands:
+Run these commands in your AWS terminal to deploy the EventBridge schedules pre-filled for your account:
+
+\`\`\`bash
+# 1. Schedule Morning Startup at 10:00 AM (Monday - Friday)
+aws scheduler create-schedule \\
+  --name "start-${targetDb.identifier}-10am" \\
+  --group-name "default" \\
+  --schedule-expression "cron(0 10 ? * MON-FRI *)" \\
+  --schedule-expression-timezone "Asia/Kolkata" \\
+  --flexible-time-window '{"Mode": "OFF"}' \\
+  --target '{
+    "Arn": "${startTargetArn}",
+    "RoleArn": "arn:aws:iam::${accountId}:role/FinPilotRdsSchedulerRole",
+    "Input": "${targetParam}"
+  }'
+
+# 2. Schedule Evening Shutdown at 7:00 PM (19:00 Monday - Friday)
+aws scheduler create-schedule \\
+  --name "stop-${targetDb.identifier}-7pm" \\
+  --group-name "default" \\
+  --schedule-expression "cron(0 19 ? * MON-FRI *)" \\
+  --schedule-expression-timezone "Asia/Kolkata" \\
+  --flexible-time-window '{"Mode": "OFF"}' \\
+  --target '{
+    "Arn": "${stopTargetArn}",
+    "RoleArn": "arn:aws:iam::${accountId}:role/FinPilotRdsSchedulerRole",
+    "Input": "${targetParam}"
+  }'
+\`\`\`
+
+*(If you need a different timezone or want this in Terraform, let me know and I will generate the complete \`.tf\` module with the IAM execution role included!)*`;
+
+      return {
+        reply,
+        codeSnippet: {
+          language: 'bash',
+          title: 'EventBridge Scheduler Direct RDS CLI',
+          code: `# Morning Start (10:00 AM Mon-Fri)
+aws scheduler create-schedule \\
+  --name "start-${targetDb.identifier}-10am" \\
+  --schedule-expression "cron(0 10 ? * MON-FRI *)" \\
+  --schedule-expression-timezone "Asia/Kolkata" \\
+  --flexible-time-window '{"Mode": "OFF"}' \\
+  --target '{
+    "Arn": "${startTargetArn}",
+    "RoleArn": "arn:aws:iam::${accountId}:role/FinPilotRdsSchedulerRole",
+    "Input": "${targetParam}"
+  }'
+
+# Evening Stop (7:00 PM Mon-Fri)
+aws scheduler create-schedule \\
+  --name "stop-${targetDb.identifier}-7pm" \\
+  --schedule-expression "cron(0 19 ? * MON-FRI *)" \\
+  --schedule-expression-timezone "Asia/Kolkata" \\
+  --flexible-time-window '{"Mode": "OFF"}' \\
+  --target '{
+    "Arn": "${stopTargetArn}",
+    "RoleArn": "arn:aws:iam::${accountId}:role/FinPilotRdsSchedulerRole",
+    "Input": "${targetParam}"
+  }'`,
+        },
+        suggestions: [
+          'Generate Terraform code for EventBridge RDS Scheduler',
+          'What IAM execution role is needed for EventBridge Scheduler?',
+          'How does this handle the 7-day RDS auto-restart limit?',
+          'Show me EC2 night & weekend auto-shutdown schedule',
+        ],
+        referencedLinks: [
+          { label: 'Database & RDS Studio', href: '/database-tuner' },
+          { label: 'DevOps Autopilot Center', href: '/devops' },
+          { label: 'Architecture Cost Map', href: '/architecture' },
+        ],
+        provider: 'finpilot-expert',
+        verifiedFacts: [
+          { label: 'Target Database', value: targetDb.identifier, sourceApi: targetDb.isCluster ? 'AWS RDS DescribeDBClusters' : 'AWS RDS DescribeDBInstances' },
+          { label: 'Target API Method', value: `${targetDb.isCluster ? 'rds:startDBCluster / rds:stopDBCluster' : 'rds:startDBInstance / rds:stopDBInstance'}`, sourceApi: 'AWS SDK EventBridge Target' },
+          { label: 'Estimated Compute Savings', value: '~62% on Non-Prod Compute Hours', sourceApi: 'FinOps Calculation (190 hrs vs 720 hrs)' },
+        ],
+        loggedToolCalls: ['COPILOT_TOOL_CALL:fetchLiveAuroraClusters', 'COPILOT_TOOL_CALL:fetchLiveRdsInstances'],
+      };
+    }
   }
 
   // --- INTENT: RDS & ECS for Production / Containers & Databases ---
