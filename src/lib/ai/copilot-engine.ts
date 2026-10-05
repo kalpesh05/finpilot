@@ -11,6 +11,7 @@ import { fetchLiveRdsInstances, fetchLiveAuroraClusters } from '@/lib/aws/rds-cl
 import { fetchLiveEc2Fleet } from '@/lib/aws/live-discovery';
 import { isGreenfieldArchitectureQuery, generateGreenfieldBlueprint } from '@/lib/ai/greenfield-architect';
 import { scanMultiRegionZombieAssets } from '@/lib/aws/multi-region-scanner';
+import { getTerraformBlueprintById } from '@/lib/iac/terraform-exporter';
 
 export interface CopilotResponse {
   reply: string;
@@ -546,6 +547,102 @@ EOF`,
           label: 'Ghost / Zombie Monthly Waste',
           value: `$${scanResult.totalMonthlyWasteUsd.toFixed(2)}/mo`,
           sourceApi: 'ec2:DescribeAddresses + ec2:DescribeVolumes',
+        },
+      ],
+    };
+  }
+
+  // --- INTENT: Interactive 1-Click Terraform & IAM Blueprint Exporter ---
+  const isTerraformExporterQuery =
+    (query.includes('terraform') &&
+      (query.includes('export') ||
+        query.includes('generate') ||
+        query.includes('download') ||
+        query.includes('template') ||
+        query.includes('blueprint') ||
+        query.includes('module') ||
+        query.includes('hcl') ||
+        query.includes('main.tf') ||
+        query.includes('code') ||
+        query.includes('setup') ||
+        query.includes('iac'))) ||
+    query.includes('export terraform') ||
+    query.includes('download terraform') ||
+    query.includes('iam policy terraform') ||
+    query.includes('least privilege iam policy');
+
+  if (isTerraformExporterQuery) {
+    const primaryRegion = awsAuth?.region || 'ap-southeast-1';
+    const accountId = awsAuth?.accountId || '683398733618';
+
+    // Pick target blueprint based on user query
+    let blueprintId = 'greenfield-saas';
+    if (query.includes('eventbridge') || query.includes('scheduler') || query.includes('stop') || query.includes('start') || query.includes('off-hour') || query.includes('cron')) {
+      blueprintId = 'eventbridge-rds-scheduler';
+    } else if (query.includes('zombie') || query.includes('scp') || query.includes('region lock') || query.includes('deny region')) {
+      blueprintId = 'zombie-asset-guardrails';
+    } else if (query.includes('iam') || query.includes('least privilege') || query.includes('role') || query.includes('cross account') || query.includes('trust policy')) {
+      blueprintId = 'iam-least-privilege';
+    } else if (query.includes('s3') || query.includes('lifecycle') || query.includes('multipart') || query.includes('bucket')) {
+      blueprintId = 's3-storage-lifecycle';
+    }
+
+    const bp = getTerraformBlueprintById(blueprintId, {
+      awsRegion: primaryRegion,
+      awsAccountId: accountId,
+      projectName: 'finpilot-app',
+      environment: 'production',
+      dbClusterIdentifier: primaryCluster?.clusterIdentifier || 'stage9stackby-provisioned-cluster',
+      targetTier: 'AUDIT_ONLY',
+    })!;
+
+    const mainFile = bp.files.find((f) => f.filename === 'main.tf') || bp.files[0];
+    const fileTable = bp.files.map((f) => `* **\`${f.filename}\`**: ${f.description}`).join('\n');
+
+    const reply = `### 📦 1-Click Infrastructure Blueprint: **${bp.title}**
+* **Target Account:** \`${accountId}\` &bull; **Region:** \`${primaryRegion}\` &bull; **Category:** ${bp.category}
+* **Estimated Spend:** **${bp.estimatedMonthlySpend}**
+
+${bp.summary}
+
+#### 📁 Generated File Manifest (Modular & Ready to Commit)
+${fileTable}
+
+#### 🧠 Senior DevOps Best Practices & Guardrails
+${bp.devopsNotes.map((n) => `* ${n}`).join('\n')}
+
+> [!TIP]
+> You can download these files as a complete package or override regions, environments, and cluster names directly in the **[1-Click Blueprint Exporter](/iac)** tab.`;
+
+    return {
+      reply,
+      codeSnippet: {
+        language: 'hcl',
+        title: `${mainFile.filename} (${bp.title})`,
+        code: mainFile.content,
+      },
+      suggestions: [
+        'Open 1-Click Blueprint Exporter',
+        'Export EventBridge RDS scheduler terraform',
+        'Export Least-Privilege IAM role terraform',
+        'Export S3 storage lifecycle terraform',
+      ],
+      referencedLinks: [
+        { label: '1-Click Blueprint Exporter', href: '/iac' },
+        { label: 'Cloud Waste Safe-Cleaner', href: '/cleanup' },
+        { label: 'Connected Accounts & IAM', href: '/settings' },
+      ],
+      provider: 'finpilot-expert',
+      verifiedFacts: [
+        {
+          label: 'Exported Blueprint',
+          value: bp.title,
+          sourceApi: 'FinPilot Modular Terraform Catalog v1.5',
+        },
+        {
+          label: 'Estimated Run-Rate',
+          value: bp.estimatedMonthlySpend,
+          sourceApi: 'AWS Pricing Calculator & FinOps Baseline',
         },
       ],
     };

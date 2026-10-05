@@ -26,11 +26,13 @@ import {
   Eye,
   Sliders,
   AlertOctagon,
-  Radar
+  Radar,
+  Download,
 } from 'lucide-react';
+import TerraformBlueprintExporter from '@/components/iac/TerraformBlueprintExporter';
 
 export default function IacGuardPage() {
-  const [activeTab, setActiveTab] = useState<'scanner' | 'drift' | 'history'>('scanner');
+  const [activeTab, setActiveTab] = useState<'scanner' | 'drift' | 'history' | 'exporter'>('scanner');
   const [samples, setSamples] = useState<any[]>([]);
   const [selectedSampleId, setSelectedSampleId] = useState<string>('sample-microservices');
   const [planInput, setPlanInput] = useState<string>('');
@@ -216,6 +218,17 @@ export default function IacGuardPage() {
             >
               <Layers className="w-3.5 h-3.5" />
               <span>Scan History</span>
+            </button>
+            <button
+              onClick={() => setActiveTab('exporter')}
+              className={`flex items-center space-x-2 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                activeTab === 'exporter'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
+              }`}
+            >
+              <Download className="w-3.5 h-3.5 text-cyan-300" />
+              <span>1-Click Blueprint Exporter</span>
             </button>
           </div>
         </div>
@@ -717,6 +730,9 @@ export default function IacGuardPage() {
             </div>
           </div>
         )}
+
+        {/* TAB 4: 1-CLICK BLUEPRINT EXPORTER */}
+        {activeTab === 'exporter' && <TerraformBlueprintExporter />}
       </main>
     </div>
   );
