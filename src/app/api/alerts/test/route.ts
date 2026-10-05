@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getOrCreateDefaultTenant } from '@/lib/tenant';
-import { dispatchFinOpsAlert, FinOpsAlertEvent } from '@/lib/alerts/alert-dispatcher';
+import { dispatchFinOpsAlert, sendDirectWebhook, FinOpsAlertEvent } from '@/lib/alerts/alert-dispatcher';
 
 export const dynamic = 'force-dynamic';
 
@@ -8,11 +8,32 @@ export async function POST(req: Request) {
   try {
     const tenant = await getOrCreateDefaultTenant();
     const body = await req.json().catch(() => ({}));
-    const { scenario = 'spike' } = body;
+    const { scenario = 'spike', customWebhookUrl, customType = 'discord' } = body;
 
     let event: FinOpsAlertEvent;
 
     switch (scenario) {
+      case 'zombie':
+        event = {
+          id: `alert-zombie-${Date.now()}`,
+          eventType: 'zombie_asset',
+          severity: 'warning',
+          title: 'Ghost / Zombie Resources Detected Across Secondary Regions',
+          summary: 'Multi-Region scanner detected 3 abandoned resources (unattached EBS in us-west-2, idle Elastic IP in eu-west-1, stopped EC2 in us-east-2) draining $22.05/month with zero active traffic.',
+          financialImpactUsd: 22.05,
+          resourceId: 'vol-08f3e21a9c4b2d10',
+          remediationPlaybook: 'aws ec2 delete-volume --region us-west-2 --volume-id vol-08f3e21a9c4b2d10',
+          fields: [
+            { label: 'Zombie Regions', value: 'us-west-2 (Oregon), eu-west-1 (Ireland), us-east-2 (Ohio)' },
+            { label: 'Asset Types', value: '150GB gp3 Volume, Idle Public IPv4, Stopped t3.medium' },
+            { label: 'Unbudgeted Drain', value: '$22.05/mo ($264.60/yr)' },
+            { label: 'Safety Level', value: 'Safe (Non-Breaking Deletion with Snapshot)' },
+          ],
+          ctaUrl: '/cleanup',
+          ctaText: 'Open Cloud Waste Safe-Cleaner',
+        };
+        break;
+
       case 'budget':
         event = {
           id: `alert-budget-${Date.now()}`,
@@ -27,7 +48,7 @@ export async function POST(req: Request) {
             { label: 'Current Spend', value: '$5,420.00/mo' },
             { label: 'Projected Month-End', value: '$6,150.00/mo' },
           ],
-          ctaUrl: 'http://localhost:3000/',
+          ctaUrl: '/',
           ctaText: 'Inspect Budget Breach',
         };
         break;
@@ -47,7 +68,7 @@ export async function POST(req: Request) {
             { label: 'SLA Risk', value: '99.5% (Non-Compliant with Enterprise SLA)' },
             { label: 'Remediation Cost', value: '+$49.64/mo' },
           ],
-          ctaUrl: 'http://localhost:3000/resilience',
+          ctaUrl: '/resilience',
           ctaText: 'View 1-Click Terraform Fix',
         };
         break;
@@ -66,7 +87,7 @@ export async function POST(req: Request) {
             { label: 'Drift Category', value: 'Orphan Zombie Storage' },
             { label: 'Leakage Rate', value: '$50.00/month unbudgeted' },
           ],
-          ctaUrl: 'http://localhost:3000/iac',
+          ctaUrl: '/iac',
           ctaText: 'Generate terraform import',
         };
         break;
@@ -84,7 +105,7 @@ export async function POST(req: Request) {
             { label: 'Downtime', value: '0 Seconds (Online EBS Elastic Volume)' },
             { label: 'Annualized ROI', value: '+$1,680.00/year savings' },
           ],
-          ctaUrl: 'http://localhost:3000/devops',
+          ctaUrl: '/devops',
           ctaText: 'Execute 1-Click Migration',
         };
         break;
@@ -105,10 +126,22 @@ export async function POST(req: Request) {
             { label: 'Spike Level', value: '$118.50/day' },
             { label: 'Risk Factor', value: '3.4σ Statistical Anomaly' },
           ],
-          ctaUrl: 'http://localhost:3000/anomalies',
+          ctaUrl: '/anomalies',
           ctaText: 'Run Root-Cause Postmortem',
         };
         break;
+    }
+
+    // Direct custom webhook delivery if URL provided
+    if (customWebhookUrl) {
+      const directResult = await sendDirectWebhook(customWebhookUrl, customType, event);
+      return NextResponse.json({
+        success: directResult.success,
+        event,
+        dispatchedCount: 1,
+        results: [directResult],
+        isDirectCustom: true,
+      });
     }
 
     const dispatchResults = await dispatchFinOpsAlert(tenant.id, event);

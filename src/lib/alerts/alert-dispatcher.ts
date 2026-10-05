@@ -3,7 +3,7 @@ import { db } from '../db';
 
 export interface FinOpsAlertEvent {
   id: string;
-  eventType: 'cost_spike' | 'budget_alarm' | 'spof_detected' | 'drift_detected' | 'quick_win';
+  eventType: 'cost_spike' | 'budget_alarm' | 'spof_detected' | 'drift_detected' | 'quick_win' | 'zombie_asset';
   severity: 'critical' | 'warning' | 'info';
   title: string;
   summary: string;
@@ -69,6 +69,16 @@ export function formatSlackPayload(event: FinOpsAlertEvent) {
     });
   }
 
+  if (event.remediationPlaybook) {
+    blocks.push({
+      type: 'section',
+      text: {
+        type: 'mrkdwn',
+        text: `*Remediation Playbook:*\n\`\`\`${event.remediationPlaybook}\`\`\``,
+      },
+    });
+  }
+
   if (event.ctaUrl) {
     blocks.push({
       type: 'actions',
@@ -100,9 +110,9 @@ export function formatSlackPayload(event: FinOpsAlertEvent) {
 // 2. Discord Webhook Formatter
 export function formatDiscordPayload(event: FinOpsAlertEvent) {
   const colorMap = {
-    critical: 15671108, // #ef4444
-    warning: 16096779,  // #f59e0b
-    info: 1096065,     // #10b981
+    critical: 15671108, // #ef4444 (Red)
+    warning: 16096779,  // #f59e0b (Amber)
+    info: 1096065,      // #10b981 (Green)
   };
 
   const fields: any[] = (event.fields || []).map((f) => ({
@@ -116,6 +126,20 @@ export function formatDiscordPayload(event: FinOpsAlertEvent) {
   }
   if (event.resourceId) {
     fields.push({ name: 'Resource', value: `\`${event.resourceId}\``, inline: true });
+  }
+  if (event.remediationPlaybook) {
+    fields.push({
+      name: 'Remediation Command',
+      value: `\`\`\`bash\n${event.remediationPlaybook}\n\`\`\``,
+      inline: false,
+    });
+  }
+  if (event.ctaUrl) {
+    fields.push({
+      name: 'Direct Console Action',
+      value: `[${event.ctaText || 'Inspect in FinPilot'}](${event.ctaUrl})`,
+      inline: false,
+    });
   }
 
   return {
@@ -261,18 +285,104 @@ export function formatGenericPayload(event: FinOpsAlertEvent, secretKey: string 
 }
 
 /**
+ * Sends an alert directly to a specific Discord, Slack, or generic webhook URL.
+ */
+export async function sendDirectWebhook(
+  webhookUrl: string,
+  channelType: 'slack' | 'discord' | 'generic',
+  event: FinOpsAlertEvent
+): Promise<DispatchResult> {
+  let payloadData: any;
+  let headers: Record<string, string> = { 'Content-Type': 'application/json' };
+
+  if (channelType === 'slack' || webhookUrl.includes('slack.com')) {
+    payloadData = formatSlackPayload(event);
+  } else if (channelType === 'discord' || webhookUrl.includes('discord.com')) {
+    payloadData = formatDiscordPayload(event);
+  } else {
+    const generic = formatGenericPayload(event, 'direct-dispatch');
+    payloadData = generic.payload;
+    headers = generic.headers;
+  }
+
+  const start = Date.now();
+  let httpStatus = 200;
+  let errorMsg: string | undefined;
+
+  const isMock = webhookUrl.includes('MOCK') || webhookUrl.includes('mock');
+  if (!isMock) {
+    try {
+      const res = await fetch(webhookUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payloadData),
+      });
+      httpStatus = res.status;
+      if (!res.ok) {
+        errorMsg = `HTTP ${res.status}: ${res.statusText}`;
+      }
+    } catch (err: any) {
+      httpStatus = 500;
+      errorMsg = err?.message || 'Network dispatch failed';
+    }
+  }
+
+  return {
+    channelId: 'direct',
+    channelName: channelType === 'discord' ? 'Discord Webhook' : 'Slack Webhook',
+    channelType,
+    success: httpStatus >= 200 && httpStatus < 300,
+    httpStatus,
+    latencyMs: Date.now() - start,
+    error: errorMsg,
+  };
+}
+
+/**
  * Dispatches an event to all configured and subscribed channels
  */
 export async function dispatchFinOpsAlert(tenantId: string, event: FinOpsAlertEvent): Promise<DispatchResult[]> {
-  // Fetch active webhooks
-  let webhooks = await db.webhookConfig.findMany({
+  // Fetch active webhooks safely
+  let webhooks: any[] = await db.webhookConfig.findMany({
     where: { tenantId, isActive: true },
-  });
+  }).catch(() => []);
 
-  // If no webhooks configured yet, provide pre-configured realistic channels
+  // Check for environment variable webhooks (Discord / Slack)
+  if (process.env.DISCORD_WEBHOOK_URL && !webhooks.some((w) => w.webhookUrl === process.env.DISCORD_WEBHOOK_URL)) {
+    webhooks.push({
+      id: 'env-discord-webhook',
+      tenantId,
+      name: 'Environment Discord Webhook',
+      type: 'discord',
+      webhookUrl: process.env.DISCORD_WEBHOOK_URL,
+      notifyOnBudgetAlert: true,
+      notifyOnSpike: true,
+      notifyOnQuickWin: true,
+      notifyOnSpof: true,
+      notifyOnDrift: true,
+    });
+  }
+
+  if (process.env.SLACK_WEBHOOK_URL && !webhooks.some((w) => w.webhookUrl === process.env.SLACK_WEBHOOK_URL)) {
+    webhooks.push({
+      id: 'env-slack-webhook',
+      tenantId,
+      name: 'Environment Slack Webhook',
+      type: 'slack',
+      webhookUrl: process.env.SLACK_WEBHOOK_URL,
+      notifyOnBudgetAlert: true,
+      notifyOnSpike: true,
+      notifyOnQuickWin: true,
+      notifyOnSpof: true,
+      notifyOnDrift: true,
+    });
+  }
+
+  // If still no webhooks, use default simulated channels
   if (webhooks.length === 0) {
-    const defaultChannels = [
+    webhooks = [
       {
+        id: 'devops-primary-slack',
         tenantId,
         name: 'DevOps Primary Slack',
         type: 'slack',
@@ -284,6 +394,7 @@ export async function dispatchFinOpsAlert(tenantId: string, event: FinOpsAlertEv
         notifyOnDrift: true,
       },
       {
+        id: 'sre-oncall-pagerduty',
         tenantId,
         name: 'SRE On-Call PagerDuty',
         type: 'pagerduty',
@@ -296,6 +407,7 @@ export async function dispatchFinOpsAlert(tenantId: string, event: FinOpsAlertEv
         notifyOnDrift: false,
       },
       {
+        id: 'finops-discord-room',
         tenantId,
         name: 'FinOps Discord Room',
         type: 'discord',
@@ -307,6 +419,7 @@ export async function dispatchFinOpsAlert(tenantId: string, event: FinOpsAlertEv
         notifyOnDrift: true,
       },
       {
+        id: 'enterprise-teams-channel',
         tenantId,
         name: 'Enterprise Teams Channel',
         type: 'msteams',
@@ -318,14 +431,6 @@ export async function dispatchFinOpsAlert(tenantId: string, event: FinOpsAlertEv
         notifyOnDrift: true,
       },
     ];
-
-    for (const ch of defaultChannels) {
-      await db.webhookConfig.create({ data: ch });
-    }
-
-    webhooks = await db.webhookConfig.findMany({
-      where: { tenantId, isActive: true },
-    });
   }
 
   const results: DispatchResult[] = [];
@@ -337,6 +442,7 @@ export async function dispatchFinOpsAlert(tenantId: string, event: FinOpsAlertEv
     if (event.eventType === 'quick_win' && !hook.notifyOnQuickWin) continue;
     if (event.eventType === 'spof_detected' && !hook.notifyOnSpof) continue;
     if (event.eventType === 'drift_detected' && !hook.notifyOnDrift) continue;
+    if (event.eventType === 'zombie_asset' && !(hook.notifyOnSpike || hook.notifyOnDrift)) continue;
 
     const start = Date.now();
     let payloadData: any;
@@ -394,7 +500,7 @@ export async function dispatchFinOpsAlert(tenantId: string, event: FinOpsAlertEv
       }
     }
 
-    // Persist to audit log
+    // Persist to audit log safely
     await db.alertDeliveryLog.create({
       data: {
         tenantId,
@@ -407,7 +513,7 @@ export async function dispatchFinOpsAlert(tenantId: string, event: FinOpsAlertEv
         latencyMs,
         payloadSnippet: JSON.stringify(payloadData).slice(0, 300),
       },
-    });
+    }).catch(() => {});
 
     results.push({
       channelId: hook.id,
@@ -420,4 +526,38 @@ export async function dispatchFinOpsAlert(tenantId: string, event: FinOpsAlertEv
   }
 
   return results;
+}
+
+/**
+ * Dispatches an automated alert for newly detected Multi-Region Zombie Assets
+ */
+export async function dispatchZombieAssetAlert(
+  tenantId: string,
+  zombieSummary: {
+    totalItems: number;
+    monthlyDrainUsd: number;
+    regionsWithWaste: string[];
+    sampleItemName?: string;
+    sampleCliFix?: string;
+  }
+): Promise<DispatchResult[]> {
+  const event: FinOpsAlertEvent = {
+    id: `alert-zombie-${Date.now()}`,
+    eventType: 'zombie_asset',
+    severity: zombieSummary.monthlyDrainUsd > 100 ? 'critical' : 'warning',
+    title: `Ghost / Zombie Waste Detected in ${zombieSummary.regionsWithWaste.length} Regions`,
+    summary: `FinPilot Multi-Region scanner discovered ${zombieSummary.totalItems} abandoned cloud assets across ${zombieSummary.regionsWithWaste.join(', ')} incurring $${zombieSummary.monthlyDrainUsd.toFixed(2)}/mo of unbudgeted spend.`,
+    financialImpactUsd: zombieSummary.monthlyDrainUsd,
+    remediationPlaybook: zombieSummary.sampleCliFix || 'aws ec2 delete-volume --region <REGION> --volume-id <VOL_ID>',
+    fields: [
+      { label: 'Zombie Regions', value: zombieSummary.regionsWithWaste.join(', ') },
+      { label: 'Unbudgeted Leakage', value: `$${zombieSummary.monthlyDrainUsd.toFixed(2)}/month` },
+      { label: 'Annualized Exposure', value: `$${(zombieSummary.monthlyDrainUsd * 12).toFixed(2)}/year` },
+      { label: 'Recommended Action', value: 'Execute safe dry-run deletion with pre-backup snapshot' },
+    ],
+    ctaUrl: '/cleanup',
+    ctaText: 'Open Cloud Waste Safe-Cleaner',
+  };
+
+  return dispatchFinOpsAlert(tenantId, event);
 }

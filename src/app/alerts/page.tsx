@@ -45,6 +45,13 @@ export default function AlertsGatewayPage() {
   const [newNotifyDrift, setNewNotifyDrift] = useState<boolean>(true);
   const [newNotifyQuickWin, setNewNotifyQuickWin] = useState<boolean>(false);
 
+  // Direct Live Webhook Tester State
+  const [directWebhookUrl, setDirectWebhookUrl] = useState<string>('');
+  const [directType, setDirectType] = useState<'discord' | 'slack'>('discord');
+  const [directScenario, setDirectScenario] = useState<string>('zombie');
+  const [isDirectSending, setIsDirectSending] = useState<boolean>(false);
+  const [directResult, setDirectResult] = useState<any>(null);
+
   useEffect(() => {
     loadAll();
   }, []);
@@ -83,6 +90,30 @@ export default function AlertsGatewayPage() {
       console.error(e);
     } finally {
       setIsDispatching(false);
+    }
+  };
+
+  const handleSendDirectTest = async () => {
+    if (!directWebhookUrl) return;
+    setIsDirectSending(true);
+    setDirectResult(null);
+    try {
+      const res = await fetch('/api/alerts/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          scenario: directScenario,
+          customWebhookUrl: directWebhookUrl,
+          customType: directType,
+        }),
+      });
+      const data = await res.json();
+      setDirectResult(data);
+      loadAll();
+    } catch (err: any) {
+      setDirectResult({ success: false, error: err?.message || 'Network dispatch failed' });
+    } finally {
+      setIsDirectSending(false);
     }
   };
 
@@ -425,6 +456,204 @@ export default function AlertsGatewayPage() {
                     Save \$140/mo by converting 8 legacy gp2 disks to gp3 with zero downtime.
                   </p>
                 </button>
+
+                <button
+                  onClick={() => handleTriggerTest('zombie')}
+                  disabled={isDispatching}
+                  className="p-4 rounded-xl bg-slate-950 border border-slate-800 hover:border-purple-500/40 text-left space-y-2 transition-all group"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-white group-hover:text-purple-300">
+                      👻 Multi-Region Zombie Assets
+                    </span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                      ZOMBIE
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-400">
+                    Abandoned EBS, idle EIPs, and stopped EC2 in secondary regions ($22.05/mo waste).
+                  </p>
+                </button>
+              </div>
+            </div>
+
+            {/* Live Custom Webhook Dispatcher & Card Preview */}
+            <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-6 space-y-6">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+                <div>
+                  <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                    <Radio className="w-4 h-4 text-purple-400" />
+                    Live Webhook Dispatcher & Notification Preview
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Paste your team's live Discord or Slack Incoming Webhook URL to verify real-time outbound alert delivery.
+                  </p>
+                </div>
+                <div className="flex items-center space-x-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
+                  <button
+                    onClick={() => setDirectType('discord')}
+                    className={`px-3 py-1 rounded text-xs font-semibold transition-all ${
+                      directType === 'discord'
+                        ? 'bg-indigo-600 text-white shadow-sm'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    Discord Embed
+                  </button>
+                  <button
+                    onClick={() => setDirectType('slack')}
+                    className={`px-3 py-1 rounded text-xs font-semibold transition-all ${
+                      directType === 'slack'
+                        ? 'bg-emerald-600 text-white shadow-sm'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    Slack Block Kit
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                {/* Inputs (7 cols) */}
+                <div className="lg:col-span-7 space-y-4">
+                  <div>
+                    <label className="text-xs text-slate-400 block mb-1.5 font-medium">
+                      {directType === 'discord' ? 'Discord Webhook URL' : 'Slack Incoming Webhook URL'}
+                    </label>
+                    <input
+                      type="url"
+                      value={directWebhookUrl}
+                      onChange={(e) => setDirectWebhookUrl(e.target.value)}
+                      placeholder={
+                        directType === 'discord'
+                          ? 'https://discord.com/api/webhooks/123456789/abcdef...'
+                          : 'https://hooks.slack.com/services/T000/B000/XXXX...'
+                      }
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-purple-500"
+                    />
+                    <span className="text-[10px] text-slate-500 mt-1 block">
+                      Tip: Create an incoming webhook in your Discord channel (Integrations &gt; Webhooks) or Slack workspace.
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-xs text-slate-400 block mb-1.5 font-medium">Trigger Scenario</label>
+                      <select
+                        value={directScenario}
+                        onChange={(e) => setDirectScenario(e.target.value)}
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-purple-500"
+                      >
+                        <option value="zombie">👻 Multi-Region Zombie Assets ($22.05/mo)</option>
+                        <option value="spike">⚡ Runaway NAT Gateway Spike (+184%)</option>
+                        <option value="budget">🚨 Monthly Budget Exceeded (108%)</option>
+                        <option value="spof">🛡️ Database Single Point of Failure (SPOF)</option>
+                        <option value="drift">☁️ Shadow Infrastructure Drift</option>
+                        <option value="quick_win">💡 Instant FinOps Quick Win (Save $140/mo)</option>
+                      </select>
+                    </div>
+
+                    <div className="flex items-end">
+                      <button
+                        onClick={handleSendDirectTest}
+                        disabled={isDirectSending || !directWebhookUrl}
+                        className="w-full py-2 px-4 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs font-semibold shadow-lg shadow-purple-900/30 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+                      >
+                        <Send className={`w-3.5 h-3.5 ${isDirectSending ? 'animate-spin' : ''}`} />
+                        <span>{isDirectSending ? 'Dispatching...' : 'Dispatch Live Webhook'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {directResult && (
+                    <div
+                      className={`p-3 rounded-xl border text-xs flex items-center justify-between ${
+                        directResult.success
+                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                          : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        {directResult.success ? (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                        ) : (
+                          <AlertTriangle className="w-4 h-4 text-rose-400" />
+                        )}
+                        <span>
+                          {directResult.success
+                            ? 'Webhook Delivered Successfully! Check your channel.'
+                            : `Failed: ${directResult.error || 'HTTP error'}`}
+                        </span>
+                      </span>
+                      {directResult.results?.[0]?.latencyMs && (
+                        <span className="font-mono text-[10px] text-slate-400">
+                          {directResult.results[0].latencyMs}ms
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Card Mockup Preview (5 cols) */}
+                <div className="lg:col-span-5">
+                  <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-2">
+                    {directType === 'discord' ? 'Discord Message Preview' : 'Slack Message Preview'}
+                  </span>
+                  {directType === 'discord' ? (
+                    <div className="bg-[#313338] p-4 rounded-xl text-slate-200 text-xs space-y-2 border-l-4 border-amber-500 shadow-md">
+                      <div className="flex items-center gap-2">
+                        <div className="w-6 h-6 rounded-full bg-blue-500 flex items-center justify-center text-[10px] font-bold text-white">
+                          FP
+                        </div>
+                        <span className="font-bold text-white text-xs">FinPilot Sentinel</span>
+                        <span className="text-[10px] px-1 py-0.2 rounded bg-indigo-500 text-white font-mono uppercase">
+                          BOT
+                        </span>
+                      </div>
+                      <div className="font-bold text-white text-sm">
+                        {directScenario === 'zombie'
+                          ? '🚨 Ghost / Zombie Resources Detected Across Secondary Regions'
+                          : '🚨 Runaway NAT Gateway Egress Spike (+184%)'}
+                      </div>
+                      <p className="text-[11px] text-slate-300">
+                        {directScenario === 'zombie'
+                          ? 'Multi-Region scanner detected 3 abandoned resources (unattached EBS in us-west-2, idle Elastic IP in eu-west-1) draining $22.05/month.'
+                          : 'Inter-AZ NAT Gateway traffic in ap-southeast-1 has surged from $12/day to $118/day.'}
+                      </p>
+                      <div className="grid grid-cols-2 gap-2 pt-1 text-[10px]">
+                        <div className="bg-[#2b2d31] p-1.5 rounded">
+                          <span className="text-slate-400 block font-semibold">Financial Impact</span>
+                          <span className="font-bold text-amber-400">
+                            {directScenario === 'zombie' ? '$22.05/mo' : '$3,180.00/mo'}
+                          </span>
+                        </div>
+                        <div className="bg-[#2b2d31] p-1.5 rounded">
+                          <span className="text-slate-400 block font-semibold">Safety Level</span>
+                          <span className="font-bold text-emerald-400">Safe Deletion</span>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="bg-[#1a1d21] p-4 rounded-xl text-slate-200 text-xs space-y-2.5 border-l-4 border-rose-500 shadow-md">
+                      <div className="font-bold text-white text-sm flex items-center gap-1.5">
+                        <span>⚡ FinPilot:</span>
+                        <span>
+                          {directScenario === 'zombie'
+                            ? 'Ghost / Zombie Resources Detected'
+                            : 'Runaway NAT Gateway Egress Spike'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-300">
+                        {directScenario === 'zombie'
+                          ? 'FinPilot Multi-Region scanner discovered 3 abandoned cloud assets across 3 regions.'
+                          : 'Inter-AZ NAT Gateway traffic in ap-southeast-1 has surged from $12/day to $118/day.'}
+                      </p>
+                      <div className="p-2 rounded bg-black/40 border border-slate-800 text-[10px] font-mono text-cyan-300">
+                        aws ec2 delete-volume --region us-west-2 --volume-id vol-08f3e21a
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 
