@@ -34,6 +34,7 @@ model Tenant {
   policyEvaluations     PolicyEvaluation[]
   subscription          Subscription?
   invoices              BillingInvoice[]
+  copilotSessions       CopilotChatSession[]
 }
 
 model BrandingConfig {
@@ -418,5 +419,37 @@ model BillingInvoice {
   tenant          Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([tenantId])
+}
+
+model CopilotChatSession {
+  id        String               @id @default(uuid())
+  tenantId  String
+  userId    String?
+  title     String               @default("New Conversation")
+  route     String?
+  createdAt DateTime             @default(now())
+  updatedAt DateTime             @updatedAt
+  messages  CopilotChatMessage[]
+  tenant    Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([userId])
+}
+
+model CopilotChatMessage {
+  id                String             @id @default(uuid())
+  sessionId         String
+  sender            String             // "user" | "assistant"
+  text              String
+  codeSnippetJson   String?
+  suggestionsJson   String?
+  linksJson         String?
+  verifiedFactsJson String?
+  provider          String?
+  timestamp         String
+  createdAt         DateTime           @default(now())
+  session           CopilotChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
 }
 

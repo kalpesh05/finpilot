@@ -51,6 +51,7 @@ import { runMySQLMigrationTests } from './mysql-migration.test';
 import { runAuthWallTenantIsolationTests } from './auth-wall-tenant-isolation.test';
 import { runProviderArbitrageTests } from './provider-arbitrage.test';
 import { runDevOpsEngineTests } from './devops-engine-inventory.test';
+import { runChatPersistenceTests } from './chat-persistence.test';
 
 async function main() {
   const startTime = Date.now();
@@ -65,6 +66,7 @@ async function main() {
     await runCiTroubleshooterTests();
     await runKubernetesTests();
     await runCopilotTests();
+    await runChatPersistenceTests();
     await runMultiCloudTests();
     await runIacGuardTests();
     await runLandingMatrixTests();

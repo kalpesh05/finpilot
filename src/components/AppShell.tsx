@@ -13,6 +13,7 @@ import FirstRunModal from '@/components/FirstRunModal';
 import AmbientCopilotDrawer from '@/components/AmbientCopilotDrawer';
 import { DataSourceProvider } from '@/lib/data-source/client-context';
 import DevDataSourceInspector from '@/components/dev/DevDataSourceInspector';
+import { ChatProvider } from '@/lib/chat-context';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface AppShellProps {
@@ -108,7 +109,8 @@ export default function AppShell({
     <DataSourceProvider>
       <PersonaProvider>
         <ToastProvider>
-          <div className="flex h-screen overflow-hidden bg-[#090d16]">
+          <ChatProvider>
+            <div className="flex h-screen overflow-hidden bg-[#090d16]">
             {/* ── Desktop Sidebar ───────────────────────────────────────────────── */}
             <div className="hidden md:flex">
               <Sidebar
@@ -190,6 +192,7 @@ export default function AppShell({
           <FirstRunModal />
           <AmbientCopilotDrawer />
           <DevDataSourceInspector />
+          </ChatProvider>
         </ToastProvider>
       </PersonaProvider>
     </DataSourceProvider>

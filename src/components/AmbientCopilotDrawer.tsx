@@ -18,6 +18,9 @@ import {
   ChevronRight,
   Loader2,
   RefreshCw,
+  Plus,
+  Trash2,
+  Clock,
   Cpu,
   Database,
   Layers,
@@ -31,38 +34,29 @@ import {
 import { CLOUD_GLOSSARY } from '@/lib/cloud-glossary';
 import { TAB_GUIDES } from '@/lib/tab-guides';
 import MarkdownViewer from '@/components/MarkdownViewer';
-
-interface ChatMessage {
-  id: string;
-  sender: 'user' | 'assistant';
-  text: string;
-  timestamp: string;
-  codeSnippet?: {
-    language: string;
-    title: string;
-    code: string;
-  };
-  suggestions?: string[];
-  referencedLinks?: Array<{ label: string; href: string }>;
-  provider?: 'external-llm' | 'finpilot-expert';
-  verifiedFacts?: Array<{
-    label: string;
-    value: string;
-    sourceApi: string;
-  }>;
-  loggedToolCalls?: string[];
-}
+import { useChat, ChatMessage } from '@/lib/chat-context';
 
 export default function AmbientCopilotDrawer() {
   const pathname = usePathname();
   const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'chat' | 'glossary'>('chat');
+  const [showHistory, setShowHistory] = useState(false);
 
-  // Chat state
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  // Chat state from persistent context
+  const {
+    sessions,
+    activeSessionId,
+    currentSession,
+    messages,
+    loading,
+    sendMessage,
+    createNewSession,
+    switchSession,
+    deleteSession,
+  } = useChat();
+
   const [inputPrompt, setInputPrompt] = useState('');
-  const [loading, setLoading] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [copiedTextId, setCopiedTextId] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -79,46 +73,23 @@ export default function AmbientCopilotDrawer() {
     const handleOpenCopilot = (e: any) => {
       setIsOpen(true);
       setActiveTab('chat');
+      setShowHistory(false);
       if (e?.detail?.prompt) {
         setTimeout(() => {
-          handleSend(e.detail.prompt);
+          sendMessage(e.detail.prompt, pathname);
         }, 100);
       }
     };
     window.addEventListener('finpilot-open-copilot', handleOpenCopilot);
     return () => window.removeEventListener('finpilot-open-copilot', handleOpenCopilot);
-  }, []);
-
-  // Contextual initial greeting based on active route
-  useEffect(() => {
-    const initialText = currentGuide
-      ? `👋 **Hi there!** I see you are on **${currentGuide.title}**.\n\nAsk me any question about your cloud costs, architecture (like **RDS, ECS, or Kubernetes**), or how to fix issues on this screen in plain English!`
-      : `👋 **Hi there!** I'm your FinPilot Cloud Assistant.\n\nAsk me any question about your AWS spend, container architecture, or 1-click optimization fixes.`;
-
-    const initialSuggestions = getContextualPrompts(pathname);
-
-    setMessages([
-      {
-        id: 'welcome',
-        sender: 'assistant',
-        text: initialText,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        suggestions: initialSuggestions,
-        referencedLinks: [
-          { label: 'Cloud Architecture', href: '/architecture' },
-          { label: 'RDS & DynamoDB Tuner', href: '/database-tuner' },
-          { label: 'Data Transfer Radar', href: '/data-transfer' },
-        ],
-      },
-    ]);
-  }, [pathname]);
+  }, [pathname, sendMessage]);
 
   // Auto-scroll chat
   useEffect(() => {
-    if (isOpen && activeTab === 'chat') {
+    if (isOpen && activeTab === 'chat' && !showHistory) {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [messages, loading, isOpen, activeTab]);
+  }, [messages, loading, isOpen, activeTab, showHistory]);
 
   function getContextualPrompts(path: string) {
     if (path.includes('data-transfer')) {
@@ -171,59 +142,9 @@ export default function AmbientCopilotDrawer() {
     const promptToSend = customPrompt || inputPrompt;
     if (!promptToSend.trim() || loading) return;
 
-    const userMsg: ChatMessage = {
-      id: `user-${Date.now()}`,
-      sender: 'user',
-      text: promptToSend,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    };
-
-    setMessages((prev) => [...prev, userMsg]);
     setInputPrompt('');
-    setLoading(true);
-
-    try {
-      const res = await fetch('/api/copilot', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: promptToSend,
-          route: pathname,
-          history: messages.slice(-4).map((m) => ({ sender: m.sender, text: m.text })),
-        }),
-      });
-      const data = await res.json();
-
-      if (data.reply) {
-        const assistantMsg: ChatMessage = {
-          id: `assistant-${Date.now()}`,
-          sender: 'assistant',
-          text: data.reply,
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          codeSnippet: data.codeSnippet,
-          suggestions: data.suggestions,
-          referencedLinks: data.referencedLinks,
-          provider: data.provider,
-          verifiedFacts: data.verifiedFacts,
-          loggedToolCalls: data.loggedToolCalls,
-        };
-        setMessages((prev) => [...prev, assistantMsg]);
-      } else {
-        throw new Error(data.error || 'Failed to get response');
-      }
-    } catch (e: any) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `error-${Date.now()}`,
-          sender: 'assistant',
-          text: `⚠️ **Error**: ${e.message || 'Could not connect to AI Copilot.'}`,
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        },
-      ]);
-    } finally {
-      setLoading(false);
-    }
+    setShowHistory(false);
+    await sendMessage(promptToSend, pathname);
   };
 
   const handleCopyText = (text: string, id: string) => {
@@ -232,25 +153,10 @@ export default function AmbientCopilotDrawer() {
     setTimeout(() => setCopiedTextId(null), 2000);
   };
 
-  const handleReset = () => {
-    const initialText = currentGuide
-      ? `👋 **Hi there!** I see you are on **${currentGuide.title}**.\n\nAsk me any question about your cloud costs, architecture (like **RDS, ECS, or Kubernetes**), or how to fix issues on this screen in plain English!`
-      : `👋 **Hi there!** I'm your FinPilot Cloud Assistant.\n\nAsk me any question about your AWS spend, container architecture, or 1-click optimization fixes.`;
-
-    setMessages([
-      {
-        id: `welcome-${Date.now()}`,
-        sender: 'assistant',
-        text: initialText,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        suggestions: getContextualPrompts(pathname),
-        referencedLinks: [
-          { label: 'Cloud Architecture', href: '/architecture' },
-          { label: 'RDS & DynamoDB Tuner', href: '/database-tuner' },
-          { label: 'Data Transfer Radar', href: '/data-transfer' },
-        ],
-      },
-    ]);
+  const handleStartNewChat = () => {
+    createNewSession(undefined, currentGuide?.title);
+    setShowHistory(false);
+    setInputPrompt('');
   };
 
   const handleCopy = (code: string, id: string) => {
@@ -327,20 +233,41 @@ export default function AmbientCopilotDrawer() {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1.5">
+                    {/* New Chat Button */}
                     <button
                       type="button"
-                      onClick={handleReset}
-                      title="Clear chat and restart"
-                      className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                      onClick={handleStartNewChat}
+                      title="Start a new conversation"
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/30 transition-colors"
                     >
-                      <RefreshCw className="w-3.5 h-3.5" />
+                      <Plus className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">New Chat</span>
                     </button>
+
+                    {/* History Toggle Button */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowHistory((prev) => !prev);
+                        setActiveTab('chat');
+                      }}
+                      title="Conversation History"
+                      className={`flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium border transition-colors ${
+                        showHistory
+                          ? 'bg-slate-800 text-white border-slate-700'
+                          : 'bg-slate-900 text-slate-400 hover:text-white border-slate-800'
+                      }`}
+                    >
+                      <Clock className="w-3.5 h-3.5" />
+                      <span className="text-[11px]">({sessions.length})</span>
+                    </button>
+
                     <button
                       type="button"
                       onClick={() => setIsOpen(false)}
                       aria-label="Close assistant drawer"
-                      className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                      className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors ml-1"
                     >
                       <X className="w-4 h-4" />
                     </button>
@@ -364,10 +291,13 @@ export default function AmbientCopilotDrawer() {
               <div className="flex border-b border-slate-800/80 bg-slate-950/60 px-4 pt-2 gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={() => setActiveTab('chat')}
+                  onClick={() => {
+                    setActiveTab('chat');
+                    setShowHistory(false);
+                  }}
                   className={`
                     flex items-center gap-2 pb-2.5 px-3 text-xs font-medium border-b-2 transition-all
-                    ${activeTab === 'chat'
+                    ${activeTab === 'chat' && !showHistory
                       ? 'border-blue-500 text-blue-400 font-semibold'
                       : 'border-transparent text-slate-400 hover:text-slate-200'
                     }
@@ -378,7 +308,27 @@ export default function AmbientCopilotDrawer() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setActiveTab('glossary')}
+                  onClick={() => {
+                    setActiveTab('chat');
+                    setShowHistory(true);
+                  }}
+                  className={`
+                    flex items-center gap-2 pb-2.5 px-3 text-xs font-medium border-b-2 transition-all
+                    ${activeTab === 'chat' && showHistory
+                      ? 'border-blue-500 text-blue-400 font-semibold'
+                      : 'border-transparent text-slate-400 hover:text-slate-200'
+                    }
+                  `}
+                >
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>History ({sessions.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('glossary');
+                    setShowHistory(false);
+                  }}
                   className={`
                     flex items-center gap-2 pb-2.5 px-3 text-xs font-medium border-b-2 transition-all
                     ${activeTab === 'glossary'
@@ -388,13 +338,113 @@ export default function AmbientCopilotDrawer() {
                   `}
                 >
                   <BookOpen className="w-3.5 h-3.5" />
-                  <span>Cloud Glossary & FAQ</span>
+                  <span>Cloud Glossary</span>
                 </button>
               </div>
 
-              {/* ── TAB 1: AI Copilot Chat ─────────────────────────────────── */}
-              {activeTab === 'chat' && (
+              {/* ── TAB 1: AI Copilot Chat (Normal or History view) ─────────── */}
+              {activeTab === 'chat' && showHistory && (
+                <div className="flex-1 flex flex-col min-h-0 p-4 space-y-3 overflow-y-auto">
+                  <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+                    <span className="text-xs font-semibold text-slate-300">Saved Conversations</span>
+                    <button
+                      type="button"
+                      onClick={handleStartNewChat}
+                      className="text-xs px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white flex items-center gap-1 shadow-sm font-medium"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Start New Chat</span>
+                    </button>
+                  </div>
+
+                  {/* Cloud Retention Notice */}
+                  <div className="bg-slate-950/80 border border-slate-800/90 rounded-xl p-2.5 text-[11px] text-slate-400 flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                      <span className="text-slate-300 font-medium">Cloud DB Synced</span>
+                      <span className="text-slate-500">&bull; Pick up where you left off</span>
+                    </div>
+                    <span className="text-[10px] text-slate-400 font-mono">30-day history</span>
+                  </div>
+
+                  <div className="space-y-2">
+                    {sessions.map((sess) => {
+                      const isActive = sess.id === activeSessionId;
+                      const msgCount = sess.messages.filter((m) => m.sender === 'user').length;
+                      const updatedDate = new Date(sess.updatedAt).toLocaleDateString([], {
+                        month: 'short',
+                        day: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      });
+
+                      return (
+                        <div
+                          key={sess.id}
+                          className={`group rounded-xl p-3 border transition-all flex items-center justify-between ${
+                            isActive
+                              ? 'bg-blue-950/40 border-blue-500/40 text-white'
+                              : 'bg-slate-900/60 border-slate-800 hover:border-slate-700 text-slate-300'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              switchSession(sess.id);
+                              setShowHistory(false);
+                            }}
+                            className="flex-1 text-left min-w-0 pr-2"
+                          >
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-medium truncate block">{sess.title}</span>
+                              {isActive && (
+                                <span className="text-[9px] px-1.5 py-0.2 rounded bg-blue-500/20 text-blue-300 border border-blue-500/30 font-semibold shrink-0">
+                                  Current
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2 mt-1 text-[10px] text-slate-500">
+                              <span>{msgCount} question{msgCount === 1 ? '' : 's'}</span>
+                              <span>&bull;</span>
+                              <span>{updatedDate}</span>
+                            </div>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              deleteSession(sess.id);
+                            }}
+                            title="Delete this conversation"
+                            className="opacity-60 hover:opacity-100 p-1.5 rounded-lg hover:bg-rose-500/20 text-slate-500 hover:text-rose-400 transition-colors shrink-0"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {activeTab === 'chat' && !showHistory && (
                 <div className="flex-1 flex flex-col min-h-0">
+                  {/* Current Session Title Header Strip */}
+                  <div className="px-4 py-1.5 bg-slate-950/40 border-b border-slate-850 flex items-center justify-between text-[11px] text-slate-400">
+                    <span className="truncate max-w-[320px] text-slate-300 font-medium">
+                      {currentSession?.title || 'Active Conversation'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowHistory(true)}
+                      className="text-blue-400 hover:text-blue-300 flex items-center gap-1 hover:underline text-[10px]"
+                    >
+                      <span>Past Chats</span>
+                      <ChevronRight className="w-3 h-3" />
+                    </button>
+                  </div>
+
                   {/* Messages Area */}
                   <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
                     {messages.map((msg) => (
@@ -733,6 +783,7 @@ export default function AmbientCopilotDrawer() {
                                 type="button"
                                 onClick={() => {
                                   setActiveTab('chat');
+                                  setShowHistory(false);
                                   handleSend(`Explain ${item.term} in more detail and tell me how to check if we are wasting money on it.`);
                                 }}
                                 className="mt-2 text-xs font-medium text-blue-400 hover:text-blue-300 flex items-center gap-1"
