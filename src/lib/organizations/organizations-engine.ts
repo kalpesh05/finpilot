@@ -537,9 +537,10 @@ aws organizations list-organizational-units-for-parent --parent-id r-root-001
 aws organizations list-policies-for-target --target-id ou-workloads-prod --filter SERVICE_CONTROL_POLICY`;
 
   const orgAcctId = connectedAccount?.accountNumber || '111122223333';
+  const orgId = connectedAccount ? `o-${orgAcctId.slice(0, 10)}` : 'o-finpilot-org-root';
   return {
-    organizationId: `o-${orgAcctId.slice(0, 10)}`,
-    organizationArn: `arn:aws:organizations::${orgAcctId}:organization/o-${orgAcctId.slice(0, 10)}`,
+    organizationId: orgId,
+    organizationArn: `arn:aws:organizations::${orgAcctId}:organization/${orgId}`,
     masterAccountId: orgAcctId,
     masterAccountName: connectedAccount?.accountName ? `${connectedAccount.accountName} (Payer Account)` : 'FinPilot Management / Payer',
     masterAccountEmail: 'billing-master@finpilot.io',

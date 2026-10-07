@@ -1,5 +1,5 @@
 import {
-  getAggregatedAutopilotActions,
+  getBaselineDemoAutopilotActions,
   calculateAutopilotSummary,
   executeSafeQuickWinsBatch,
   executeSingleAction,
@@ -15,7 +15,7 @@ export async function runAutopilotCenterTests() {
   console.log('  🧪 Running Unified Autopilot Action Center Tests...');
 
   // 1. Aggregated Action Catalog validation
-  const actions = getAggregatedAutopilotActions();
+  const actions = getBaselineDemoAutopilotActions();
   assert(actions.length >= 10, 'Must aggregate at least 10 high-confidence optimization actions');
 
   const safeWins = actions.filter((a) => a.bucket === 'safe_wins');

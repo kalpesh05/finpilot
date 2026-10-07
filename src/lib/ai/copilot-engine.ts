@@ -554,7 +554,9 @@ EOF`,
 
   // --- INTENT: Interactive 1-Click Terraform & IAM Blueprint Exporter ---
   const isTerraformExporterQuery =
-    (query.includes('terraform') &&
+    !query.includes('quick win') &&
+    !query.includes('quick-win') &&
+    ((query.includes('terraform') &&
       (query.includes('export') ||
         query.includes('generate') ||
         query.includes('download') ||
@@ -566,10 +568,10 @@ EOF`,
         query.includes('code') ||
         query.includes('setup') ||
         query.includes('iac'))) ||
-    query.includes('export terraform') ||
-    query.includes('download terraform') ||
-    query.includes('iam policy terraform') ||
-    query.includes('least privilege iam policy');
+      query.includes('export terraform') ||
+      query.includes('download terraform') ||
+      query.includes('iam policy terraform') ||
+      query.includes('least privilege iam policy'));
 
   if (isTerraformExporterQuery) {
     const primaryRegion = awsAuth?.region || 'ap-southeast-1';
@@ -1282,13 +1284,13 @@ aws scheduler create-schedule \\
 * **Writer Instance:** **\`${writerName}\`** on **\`${rdsData.currentSpec.instanceClass}\`**
 * **DevOps Recommendation:** Modernize x86 \`db.r5.xlarge\` to **Graviton3 (\`${recOption?.instanceClass || 'db.r7g.xlarge'}\`)** or **Graviton4 (\`db.r8g.xlarge\`)** (+$${recOption?.monthlySavingsUsd || '50.40'}/mo savings / 18-20% cut)
 
-### 🏗️ Aurora MySQL & ECS Production Architecture Best Practices
+### 🏗️ RDS & ECS Production Architecture: Aurora MySQL & Fargate Best Practices
 
-When designing **Amazon Aurora MySQL** and **Amazon ECS (Fargate)** for production, follow these battle-tested FinOps and DevOps engineering patterns:
+When designing **Amazon Aurora MySQL / RDS** and **Amazon ECS (Fargate)** for production, follow these battle-tested FinOps and DevOps engineering patterns:
 
-1. **Amazon Aurora MySQL Production Design:**
+1. **Amazon Aurora MySQL & RDS Production Design:**
    * **Graviton3 / Graviton4 Modernization:** Migrate from x86 \`db.r5\` to Graviton3 (\`db.r7g\`) or Graviton4 (\`db.r8g\`). Graviton delivers up to **30% higher MySQL query throughput** and **20% lower cost** with zero code changes.
-   * **Aurora Cluster High Availability:** Synchronous storage replication across 3 Availability Zones (6 copies of data) ensures automated failover in <30 seconds without data loss.
+   * **Multi-AZ High Availability:** Synchronous storage replication across 3 Availability Zones (6 copies of data) ensures automated failover in <30 seconds without data loss.
    * **RDS Proxy (Critical for ECS):** Deploy **AWS RDS Proxy** between ECS tasks and Aurora MySQL. As ECS auto-scales, RDS Proxy multiplexes connection pools to prevent database connection exhaustion (\`Too many connections\`).
 
 2. **Amazon ECS Production Design:**
@@ -1305,15 +1307,25 @@ When designing **Amazon Aurora MySQL** and **Amazon ECS (Fargate)** for producti
         reply,
         codeSnippet: {
           language: 'hcl',
-          title: 'Terraform: Aurora MySQL (Graviton3 db.r7g.xlarge) + ECS Fargate Task',
-          code: `# Production Aurora MySQL Cluster with Graviton3
-resource "aws_rds_cluster_instance" "prod_writer" {
+          title: 'Terraform: Aurora MySQL / RDS (Graviton3 db.r7g.xlarge) + ECS Fargate Task',
+          code: `# Production Aurora MySQL / RDS Database Instance with Graviton3
+# Supports aws_rds_cluster_instance or aws_db_instance
+resource "aws_db_instance" "prod_writer" {
+  identifier          = "${writerName}"
+  instance_class      = "db.r7g.xlarge"       # Graviton3: 18-20% lower cost, +30% MySQL throughput
+  engine              = "aurora-mysql"
+  multi_az            = true                  # Multi-AZ high availability
+  publicly_accessible = false
+  apply_immediately   = false                # Safe maintenance window apply
+}
+
+# (Optional: Cluster instance configuration for Aurora clusters)
+resource "aws_rds_cluster_instance" "prod_writer_cluster" {
   identifier         = "${writerName}"
   cluster_identifier = "${clusterName}"
-  instance_class     = "db.r7g.xlarge"       # Graviton3: 18-20% lower cost, +30% MySQL throughput
+  instance_class     = "db.r7g.xlarge"
   engine             = "aurora-mysql"
   publicly_accessible = false
-  apply_immediately  = false                # Safe maintenance window apply
 }
 
 # Production ECS Fargate Service with ARM64 Graviton
