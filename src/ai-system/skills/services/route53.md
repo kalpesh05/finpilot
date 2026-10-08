@@ -14,8 +14,17 @@
 - **Micro-TTL DNS Floods:** Setting DNS TTL to 5 or 10 seconds forces client resolvers to query Route 53 on every request, creating unexpected query bill spikes. Recommended TTL is 300s (5 mins) for dynamic records and 86400s (1 day) for static records.
 - **Redundant Health Checks:** Health checking staging or internal microservices directly with Route 53 instead of using internal ALB target group health checks.
 
-## Quick CLI Inspection
-```bash
-# List all hosted zones and check record set counts
-aws route53 list-hosted-zones --query "HostedZones[].[Id,Name,ResourceRecordSetCount]"
+## Action & Architecture Snippet
+```terraform
+# Point apex domain directly to ALB alias without paying Route 53 query fees
+resource "aws_route53_record" "apex" {
+  zone_id = "<HOSTED_ZONE_ID>"
+  name    = "example.com"
+  type    = "A"
+  alias {
+    name                   = aws_lb.prod.dns_name
+    zone_id                = aws_lb.prod.zone_id
+    evaluate_target_health = true
+  }
+}
 ```

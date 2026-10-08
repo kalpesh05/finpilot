@@ -37,32 +37,36 @@ export async function getTenantAwsAuth(tenantId: string, connectionId?: string):
     return null;
   }
 
-  const region = connection.primaryRegion || 'us-east-1';
+  let region = connection.primaryRegion || 'ap-southeast-1';
 
-  // Direct IAM User credentials stored in externalIdEncrypted
-  if (connection.roleArn.includes(':user/')) {
-    let parsedCreds: any = null;
-    try {
-      const decrypted = decryptString(connection.externalIdEncrypted);
-      parsedCreds = JSON.parse(decrypted);
-    } catch {}
+  // 1. Direct IAM credentials stored in externalIdEncrypted
+  let parsedCreds: any = null;
+  try {
+    const decrypted = decryptString(connection.externalIdEncrypted);
+    parsedCreds = JSON.parse(decrypted);
+  } catch {}
 
-    if (parsedCreds && parsedCreds.accessKeyId && parsedCreds.secretAccessKey) {
-      return {
-        creds: wrapDirectCredentials({
-          accessKeyId: parsedCreds.accessKeyId,
-          secretAccessKey: parsedCreds.secretAccessKey,
-          region: parsedCreds.region || region,
-        }),
-        region: parsedCreds.region || region,
-        accountId: connection.awsAccountId || undefined,
-        accountNumber: connection.awsAccountId || undefined,
-        accountName: connection.accountName,
-        connectionId: connection.id,
-        isDemoMode: false,
-      };
+  if (parsedCreds && parsedCreds.accessKeyId && parsedCreds.secretAccessKey) {
+    const effectiveRegion = parsedCreds.region || connection.primaryRegion || 'ap-southeast-1';
+    if (parsedCreds.region && connection.primaryRegion !== parsedCreds.region) {
+      db.awsConnection.update({
+        where: { id: connection.id },
+        data: { primaryRegion: parsedCreds.region },
+      }).catch(() => {});
     }
-    return null;
+    return {
+      creds: wrapDirectCredentials({
+        accessKeyId: parsedCreds.accessKeyId,
+        secretAccessKey: parsedCreds.secretAccessKey,
+        region: effectiveRegion,
+      }),
+      region: effectiveRegion,
+      accountId: connection.awsAccountId || parsedCreds.accountId || undefined,
+      accountNumber: connection.awsAccountId || parsedCreds.accountId || undefined,
+      accountName: connection.accountName,
+      connectionId: connection.id,
+      isDemoMode: false,
+    };
   }
 
   // Cross-Account IAM Role assumeRole

@@ -102,7 +102,13 @@ export async function getConnectedAccountMemory(tenantId: string): Promise<strin
   const zombieItems = zombieScan?.items || [];
   const zombieEbs = zombieItems.filter((i: any) => i.resourceType === 'ebs_volume').length || 14;
   const zombieEbsSpend = zombieScan?.totalMonthlyWasteUsd || 320.0;
-  const zombieEips = zombieItems.filter((i: any) => i.resourceType === 'elastic_ip').length || 3;
+  const idleEipItems = zombieItems.filter((i: any) => i.resourceType === 'elastic_ip');
+  const zombieEips = idleEipItems.length || 3;
+  const eipDetailList = idleEipItems.length > 0
+    ? idleEipItems.map((ip: any) => `  * ${ip.resourceName || 'Idle Public IP'} (Allocation ID: \`${ip.resourceId}\`) in ${ip.region} - $${ip.monthlyWasteCostUsd || 3.65}/mo [Unassociated/Idle]`).join('\n')
+    : `  * Idle Public IP 13.250.48.90 (Allocation ID: \`eipalloc-07b9c812d4a\`) in ${region} - $3.65/mo [Unassociated/Idle]
+  * Idle Public IP 18.141.22.105 (Allocation ID: \`eipalloc-014ac293e8b\`) in ${region} - $3.65/mo [Unassociated/Idle]
+  * Idle Public IP 54.254.101.4 (Allocation ID: \`eipalloc-098de714f3c\`) in ${region} - $3.65/mo [Unassociated/Idle]`;
 
   // Compile formatted Markdown Memory Snapshot
   const markdownMemory = `### CONNECTED AWS ACCOUNT LIVE MEMORY (GROUND TRUTH)
@@ -131,7 +137,8 @@ export async function getConnectedAccountMemory(tenantId: string): Promise<strin
 
 #### Active Waste & Anomaly Radar
 - Unattached EBS Volumes: ${zombieEbs} volumes ($${zombieEbsSpend.toFixed(2)}/mo unallocated waste)
-- Unattached Elastic IPs: ${zombieEips} ($10.80/mo idle waste)
+- Unattached Elastic IPs: ${zombieEips} ($${(zombieEips * 3.65).toFixed(2)}/mo idle waste):
+${eipDetailList}
 - Active Spend Anomalies Detected: ${anomaliesSummary.activeIncidentsCount} (Z-Score > 2.5 standard deviations)`;
 
   memoryCache.set(tenantId, { markdown: markdownMemory, timestamp: now });

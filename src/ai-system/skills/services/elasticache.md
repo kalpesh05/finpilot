@@ -12,7 +12,11 @@
 - **Missing Eviction Policies:** Redis running with `noeviction` policy hitting memory limit, throwing out-of-memory errors on writes instead of evicting least-recently-used keys (`volatile-lru` or `allkeys-lru`).
 - **Idle Staging Multi-Node Clusters:** Multi-node replication groups running on staging with 3 replicas and Multi-AZ enabled.
 
-## Quick CLI Inspection
+## Modernization & Rightsizing Action Snippet
 ```bash
-aws elasticache describe-cache-clusters --show-cache-node-info --query "CacheClusters[].[CacheClusterId,CacheNodeType,Engine,NumCacheNodes]"
+# Upgrade Redis cluster to Graviton3 node family (cache.m7g.large) for 18% savings and lower latency
+aws elasticache modify-replication-group \
+  --replication-group-id <CLUSTER_ID> \
+  --cache-node-type cache.m7g.large \
+  --apply-immediately
 ```

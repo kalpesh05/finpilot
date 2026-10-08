@@ -41,7 +41,7 @@ export default function ConnectPage() {
   const [externalId, setExternalId] = useState<string>('');
   const [platformAccountId, setPlatformAccountId] = useState<string>('123456789012');
   const [accountName, setAccountName] = useState<string>('');
-  const [region, setRegion] = useState<string>('us-east-1');
+  const [region, setRegion] = useState<string>('ap-southeast-1');
   const [roleArn, setRoleArn] = useState<string>('');
   const [roleLoading, setRoleLoading] = useState<boolean>(true);
   const [roleVerifying, setRoleVerifying] = useState<boolean>(false);
@@ -51,7 +51,7 @@ export default function ConnectPage() {
   // Direct IAM Keys State (For Self-Hosted / Private Testing)
   const [accessKeyId, setAccessKeyId] = useState<string>('');
   const [secretAccessKey, setSecretAccessKey] = useState<string>('');
-  const [directRegion, setDirectRegion] = useState<string>('us-east-1');
+  const [directRegion, setDirectRegion] = useState<string>('ap-southeast-1');
   const [directLoading, setDirectLoading] = useState<boolean>(false);
   const [directError, setDirectError] = useState<string | null>(null);
 

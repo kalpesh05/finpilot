@@ -114,6 +114,28 @@ export async function runAutonomousAgentIntelligenceTests() {
     assert(compareRes.reply.includes('1-Click Autopilot'), 'Must mention 1-click execution');
     assert(compareRes.reply.includes('Shift-Left'), 'Must mention shift-left CI/CD');
 
+    // Test 9: Typo-Tolerant Live Elastic IP Inspection & Region Correctness
+    console.log('    9. Testing Typo-Tolerant Live Elastic IP Discovery ("can list which on ideal elastic api?")...');
+    const eipTypoRes = await processCopilotQuery(tenantId, 'can list which on ideal elastic api?');
+    assert(eipTypoRes.reply.includes('Live Inspection: Idle Elastic IPs'), 'Must identify EIP inspection intent despite typos');
+    assert(eipTypoRes.reply.includes('ap-southeast-1'), 'Must inspect in primary configured region ap-southeast-1');
+    assert(eipTypoRes.reply.includes('Allocation ID'), 'Must output human-readable markdown table with allocation IDs');
+    assert(eipTypoRes.reply.includes('eipalloc-'), 'Must contain concrete allocation IDs');
+    assert(!eipTypoRes.reply.includes('aws ec2 describe-addresses'), 'Must NEVER dump read-only describe-addresses command to the user');
+    if (eipTypoRes.codeSnippet) {
+      assert(!eipTypoRes.codeSnippet.code.includes('describe-addresses'), 'Code snippet must be remediation action, not describe-addresses');
+      assert(eipTypoRes.codeSnippet.code.includes('release-address'), 'Code snippet must offer safe release-address remediation');
+    }
+    assert(eipTypoRes.inspectionSteps && eipTypoRes.inspectionSteps.length > 0, 'Must record internal AWS inspection steps');
+    assert(eipTypoRes.verifiedFacts && eipTypoRes.verifiedFacts.length > 0, 'Must record verified facts');
+
+    // Test 10: Strict Anti-CLI Constraint in Agent System Context
+    console.log('    10. Testing Anti-CLI & Primary Region Grounding in Composed Context...');
+    const { composeModularAgentContext } = await import('../src/ai-system/skill-loader');
+    const agentContext = await composeModularAgentContext(tenantId, 'can list which on ideal elastic api?');
+    assert(agentContext.systemPrompt.includes('STRICT NEGATIVE CONSTRAINT') || agentContext.systemPrompt.includes('Strictly Forbid CLI Read Command Dumping'), 'Must enforce anti-CLI constraint in system prompt');
+    assert(agentContext.systemPrompt.includes('ap-southeast-1'), 'Account memory must ground to primary region ap-southeast-1');
+
     console.log('  ✅ Autonomous Agent & Blast-Radius Intelligence Tests Passed!');
   } finally {
     if (savedKey) process.env.GEMINI_API_KEY = savedKey;

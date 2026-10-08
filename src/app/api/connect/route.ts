@@ -48,6 +48,7 @@ export async function GET() {
       roleArn: connection.roleArn,
       awsAccountId: connection.awsAccountId,
       accountName: connection.accountName,
+      primaryRegion: connection.primaryRegion || 'ap-southeast-1',
       connectionStatus: connection.connectionStatus,
       isDemoMode: connection.isDemoMode,
     });

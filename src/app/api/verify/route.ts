@@ -200,7 +200,7 @@ export async function POST(req: Request) {
       data: {
         accountName: finalAccountName,
         roleArn,
-        primaryRegion: region || connection.primaryRegion || 'us-east-1',
+        primaryRegion: region || connection.primaryRegion || 'ap-southeast-1',
         awsAccountId: targetAccountId,
         connectionStatus: 'active',
         supportTier,

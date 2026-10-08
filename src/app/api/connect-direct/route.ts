@@ -24,7 +24,7 @@ export async function POST(req: Request) {
     }
 
     const tenant = await getOrCreateDefaultTenant();
-    const awsRegion = region?.trim() || 'us-east-1';
+    const awsRegion = region?.trim() || 'ap-southeast-1';
 
     // 1. Validate Credentials via STS GetCallerIdentity
     let identity;
@@ -236,6 +236,7 @@ export async function POST(req: Request) {
         data: {
           accountName: accountName?.trim() || existingConn.accountName,
           roleArn: identity.arn,
+          primaryRegion: awsRegion,
           externalIdEncrypted: encryptedCredentials,
           connectionStatus: 'active',
           supportTier,
@@ -253,6 +254,7 @@ export async function POST(req: Request) {
           accountName: finalAccountName,
           awsAccountId: identity.accountId,
           roleArn: identity.arn,
+          primaryRegion: awsRegion,
           externalIdEncrypted: encryptedCredentials,
           externalIdHash: extHash,
           connectionStatus: 'active',

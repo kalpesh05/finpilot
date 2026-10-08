@@ -14,8 +14,8 @@
 - **Stopped Instance Costs:** A stopped EC2 instance incurs \$0 compute charges, but attached EBS root and data volumes continue billing for provisioned gigabytes.
 - **Old Generation Families:** `t2`, `m4`, `c4` are charged at legacy price points without newer hardware efficiency.
 
-## Quick CLI / Terraform Snippet
+## Remediation & Modernization Action Snippet
 ```bash
-# Check CPU credit balance on t3 fleet
-aws ec2 describe-instances --filters "Name=instance-type,Values=t3.*" --query "Reservations[].Instances[].[InstanceId,State.Name,CpuOptions]"
+# Safely upgrade instance to AWS Graviton ARM64 (20% savings + 30% performance)
+aws ec2 modify-instance-attribute --instance-id <INSTANCE_ID> --instance-type "{\"Value\": \"c7g.xlarge\"}"
 ```

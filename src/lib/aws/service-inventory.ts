@@ -81,7 +81,7 @@ export async function getAwsServiceOriginInventory(tenantId: string): Promise<Se
 
   const auth = await getTenantAwsAuth(tenantId);
   const isDemo = !auth || connection?.isDemoMode || !connection || connection.connectionStatus !== 'active';
-  const primaryRegion = auth?.region || connection?.primaryRegion || 'us-east-1';
+  const primaryRegion = auth?.region || connection?.primaryRegion || 'ap-southeast-1';
   const accountId = auth?.accountNumber || connection?.awsAccountId || '123456789012';
 
   // Compute spend per service from Cost Daily Snapshots
