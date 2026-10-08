@@ -37,8 +37,6 @@ export async function getTenantAwsAuth(tenantId: string, connectionId?: string):
     return null;
   }
 
-  let region = connection.primaryRegion || 'ap-southeast-1';
-
   // 1. Direct IAM credentials stored in externalIdEncrypted
   let parsedCreds: any = null;
   try {
@@ -46,12 +44,22 @@ export async function getTenantAwsAuth(tenantId: string, connectionId?: string):
     parsedCreds = JSON.parse(decrypted);
   } catch {}
 
+  let region = connection.primaryRegion || parsedCreds?.region || 'ap-southeast-1';
+  // Auto-heal legacy 'us-east-1' schema default to ap-southeast-1
+  if (region === 'us-east-1') {
+    region = parsedCreds?.region || 'ap-southeast-1';
+    db.awsConnection.update({
+      where: { id: connection.id },
+      data: { primaryRegion: region },
+    }).catch(() => {});
+  }
+
   if (parsedCreds && parsedCreds.accessKeyId && parsedCreds.secretAccessKey) {
-    const effectiveRegion = parsedCreds.region || connection.primaryRegion || 'ap-southeast-1';
-    if (parsedCreds.region && connection.primaryRegion !== parsedCreds.region) {
+    const effectiveRegion = parsedCreds.region || region;
+    if (connection.primaryRegion !== effectiveRegion) {
       db.awsConnection.update({
         where: { id: connection.id },
-        data: { primaryRegion: parsedCreds.region },
+        data: { primaryRegion: effectiveRegion },
       }).catch(() => {});
     }
     return {

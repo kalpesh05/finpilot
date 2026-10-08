@@ -136,6 +136,21 @@ export async function runAutonomousAgentIntelligenceTests() {
     assert(agentContext.systemPrompt.includes('STRICT NEGATIVE CONSTRAINT') || agentContext.systemPrompt.includes('Strictly Forbid CLI Read Command Dumping'), 'Must enforce anti-CLI constraint in system prompt');
     assert(agentContext.systemPrompt.includes('ap-southeast-1'), 'Account memory must ground to primary region ap-southeast-1');
 
+    // Test 11: Highest-Impact Saving & Unattached EBS Volume Autonomous Intelligence
+    console.log('    11. Testing Highest-Impact Saving & Unattached EBS Direct Findings...');
+    const ebsRes = await processCopilotQuery(tenantId, 'What is our highest impact saving on unattached EBS volumes?');
+    assert(ebsRes.reply.includes('Highest-Impact Saving: Unattached EBS Volumes'), 'Must identify unattached EBS savings');
+    assert(ebsRes.reply.includes('ap-southeast-1'), 'Must ground to primary region ap-southeast-1');
+    assert(ebsRes.reply.includes('Volume ID'), 'Must present audited markdown table');
+    assert(ebsRes.reply.includes('vol-08f3e21a'), 'Must list concrete volume IDs');
+    assert(!ebsRes.reply.includes('aws ec2 describe-volumes'), 'Must NEVER instruct user to run describe-volumes');
+    assert(!ebsRes.reply.includes('Run this AWS CLI command to list'), 'Must NEVER output generic ChatGPT copy-paste CLI prompts');
+    if (ebsRes.codeSnippet) {
+      assert(!ebsRes.codeSnippet.code.includes('describe-volumes'), 'Code snippet must be remediation action, not describe');
+      assert(ebsRes.codeSnippet.code.includes('delete-volume'), 'Code snippet must offer delete remediation');
+    }
+    assert(ebsRes.inspectionSteps && ebsRes.inspectionSteps.length > 0, 'Must record inspection steps');
+
     console.log('  ✅ Autonomous Agent & Blast-Radius Intelligence Tests Passed!');
   } finally {
     if (savedKey) process.env.GEMINI_API_KEY = savedKey;

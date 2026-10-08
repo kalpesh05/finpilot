@@ -52,6 +52,7 @@ export async function GET() {
         accountName: c.accountName,
         awsAccountId: c.awsAccountId,
         roleArn: c.roleArn,
+        primaryRegion: c.primaryRegion || 'ap-southeast-1',
         status: c.connectionStatus,
         isDefault: c.isDefault,
         isDemoMode: c.isDemoMode,
@@ -80,7 +81,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    const { accountId, action, accountName } = await req.json();
+    const { accountId, action, accountName, region } = await req.json();
     const tenant = await getOrCreateDefaultTenant();
 
     if (action === 'set_default') {
@@ -97,6 +98,14 @@ export async function POST(req: Request) {
       });
 
       return NextResponse.json({ success: true, message: 'Default active account updated' });
+    }
+
+    if (action === 'update_region' && region) {
+      await db.awsConnection.update({
+        where: { id: accountId, tenantId: tenant.id },
+        data: { primaryRegion: region.trim() },
+      });
+      return NextResponse.json({ success: true, message: 'Primary region updated' });
     }
 
     if (action === 'rename' && accountName) {

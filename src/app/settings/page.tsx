@@ -51,6 +51,7 @@ interface AccountItem {
   accountName: string;
   awsAccountId: string | null;
   roleArn: string;
+  primaryRegion?: string;
   status: string;
   isDefault: boolean;
   isDemoMode: boolean;
@@ -348,6 +349,24 @@ export default function SettingsPage() {
     }
   };
 
+  const handleUpdateRegion = async (accountId: string, newRegion: string) => {
+    try {
+      await fetch('/api/accounts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accountId, action: 'update_region', region: newRegion }),
+      });
+      setAccounts((prev) =>
+        prev.map((a) => (a.id === accountId ? { ...a, primaryRegion: newRegion } : a))
+      );
+      toast.success(`Active region switched to ${newRegion}.`, 'Region Updated');
+      router.refresh();
+    } catch (err) {
+      console.error(err);
+      toast.error('Failed to update primary region.', 'Update Failed');
+    }
+  };
+
   const handleDeleteAccount = async (accountId: string) => {
     setDeletingAccount(true);
     try {
@@ -594,10 +613,26 @@ export default function SettingsPage() {
                     )}
                   </div>
 
-                  <div className="text-xs text-slate-400 font-mono">
-                    Account ID: <span className="text-slate-200">{acc.awsAccountId || 'Demo'}</span> &bull; 
-                    Role: <span className="text-slate-200 truncate">{acc.roleArn.split('/').pop()}</span> &bull; 
-                    Status: <span className="capitalize text-emerald-400">{acc.status}</span>
+                  <div className="text-xs text-slate-400 font-mono flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span>Account ID: <span className="text-slate-200">{acc.awsAccountId || 'Demo'}</span></span> &bull; 
+                    <span>Role: <span className="text-slate-200 truncate">{acc.roleArn.split('/').pop()}</span></span> &bull; 
+                    <span>Status: <span className="capitalize text-emerald-400">{acc.status}</span></span> &bull;
+                    <span className="flex items-center space-x-1">
+                      <span className="text-slate-400">Region:</span>
+                      <select
+                        value={acc.primaryRegion || 'ap-southeast-1'}
+                        onChange={(e) => handleUpdateRegion(acc.id, e.target.value)}
+                        className="bg-slate-950 text-blue-400 font-semibold border border-slate-700/80 rounded px-1.5 py-0.5 text-[11px] focus:ring-1 focus:ring-blue-500 cursor-pointer"
+                      >
+                        <option value="ap-southeast-1">ap-southeast-1 (Singapore)</option>
+                        <option value="us-east-1">us-east-1 (N. Virginia)</option>
+                        <option value="us-east-2">us-east-2 (Ohio)</option>
+                        <option value="us-west-2">us-west-2 (Oregon)</option>
+                        <option value="eu-west-1">eu-west-1 (Ireland)</option>
+                        <option value="ap-south-1">ap-south-1 (Mumbai)</option>
+                        <option value="ap-northeast-1">ap-northeast-1 (Tokyo)</option>
+                      </select>
+                    </span>
                   </div>
                 </div>
 
