@@ -12,10 +12,12 @@ import { getTenantAwsAuth } from '@/lib/aws/tenant-credentials';
 import { fetchLiveEc2Fleet } from '@/lib/aws/live-discovery';
 import { withDataSourceMeta } from '@/lib/data-source/server-helper';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET() {
   try {
     const tenant = await getOrCreateDefaultTenant();
-    const awsAuth = await getTenantAwsAuth(tenant.id);
+    const awsAuth = tenant?.id ? await getTenantAwsAuth(tenant.id).catch(() => null) : null;
 
     let fleet = getSampleEc2Fleet();
     let isLiveAws = false;

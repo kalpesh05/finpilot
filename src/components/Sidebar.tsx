@@ -178,6 +178,7 @@ export default function Sidebar({
   } = usePersona();
 
   const [currentUserRole, setCurrentUserRole] = React.useState<string | null>(null);
+  const [hoveredLens, setHoveredLens] = React.useState<PersonaLens | null>(null);
 
   React.useEffect(() => {
     fetch('/api/auth')
@@ -235,7 +236,7 @@ export default function Sidebar({
       className={`
         flex flex-col shrink-0 border-r border-slate-800/80
         bg-[#0c1220] transition-all duration-300 ease-in-out
-        ${isCollapsed ? 'w-[68px]' : 'w-[250px]'}
+        ${isCollapsed ? 'w-[68px]' : 'w-[260px]'}
       `}
       aria-label="Main navigation"
     >
@@ -268,7 +269,7 @@ export default function Sidebar({
           </div>
 
           {/* 5 Segmented Buttons */}
-          <div className="grid grid-cols-5 gap-0.5 p-0.5 rounded-lg bg-slate-900 border border-slate-800 shadow-inner">
+          <div className="grid grid-cols-5 gap-1 p-1 rounded-lg bg-slate-900 border border-slate-800 shadow-inner">
             {LENSES.map((lens) => {
               const meta = PERSONA_METADATA[lens];
               const isSelected = activeLens === lens;
@@ -278,21 +279,39 @@ export default function Sidebar({
                   key={lens}
                   type="button"
                   onClick={() => setActiveLens(lens)}
+                  onMouseEnter={() => setHoveredLens(lens)}
+                  onMouseLeave={() => setHoveredLens(null)}
                   title={`${meta.label}: ${meta.tagline}`}
+                  aria-label={meta.label}
                   className={`
-                    flex flex-col items-center justify-center py-1.5 px-0.5 rounded-md text-[10px] font-medium transition-all
+                    flex items-center justify-center h-8 rounded-md transition-all duration-150
                     ${isSelected
-                      ? 'bg-blue-600/20 text-blue-300 border border-blue-500/40 shadow-sm font-semibold'
+                      ? 'bg-blue-600/25 text-blue-300 border border-blue-500/50 shadow-sm shadow-blue-500/10'
                       : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 border border-transparent'
                     }
                   `}
                 >
-                  <span className="text-xs leading-none">{meta.icon}</span>
-                  <span className="mt-0.5 truncate text-[9px]">{meta.shortLabel}</span>
+                  <span className="text-sm leading-none select-none">{meta.icon}</span>
                 </button>
               );
             })}
           </div>
+
+          {/* Active / Preview Lens Pill */}
+          {(() => {
+            const currentMeta = PERSONA_METADATA[hoveredLens || activeLens];
+            return (
+              <div className="flex items-center justify-between px-2 py-1.5 rounded-md bg-slate-900/60 border border-slate-800/80 text-[11px]">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-xs leading-none shrink-0">{currentMeta.icon}</span>
+                  <span className="text-slate-200 font-medium truncate">{currentMeta.shortLabel}</span>
+                </div>
+                <span className="text-[10px] text-slate-500 font-mono shrink-0 ml-1.5">
+                  {hoveredLens ? 'switch' : `${currentMeta.defaultToolCount} default`}
+                </span>
+              </div>
+            );
+          })()}
 
           {/* Search Bar */}
           <div className="relative">

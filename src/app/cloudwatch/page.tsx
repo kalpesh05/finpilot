@@ -131,6 +131,11 @@ export default function CloudWatchPage() {
                   <ShieldCheck className="w-3.5 h-3.5" />
                   Strict Read-Only AWS Rule
                 </span>
+                {(data as any)?.isLiveAws && (
+                  <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-blue-500/10 border border-blue-500/30 text-blue-400">
+                    Live AWS: {(data as any)?.accountName || (data as any)?.awsAccountId || 'Connected'}
+                  </span>
+                )}
               </h1>
               <p className="text-slate-400 text-sm mt-0.5">
                 Real-time multi-service telemetry, statistical metric-to-cost spike correlations, and FinOps alarm rule generator.
@@ -190,18 +195,33 @@ export default function CloudWatchPage() {
         <div className="p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-slate-700 transition-all">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium uppercase tracking-wider text-slate-400">Active In-Alarm</span>
-            <span className="relative flex h-3 w-3">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-3 w-3 bg-rose-500"></span>
-            </span>
+            {(data?.summary.activeAlarms ?? 0) > 0 ? (
+              <span className="relative flex h-3 w-3">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-3 w-3 bg-rose-500"></span>
+              </span>
+            ) : (
+              <span className="inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400"></span>
+            )}
           </div>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-3xl font-bold text-rose-400">{data?.summary.activeAlarms ?? 2}</span>
-            <span className="text-xs text-slate-400">of {data?.summary.totalAlarms ?? 6} alarms</span>
+            <span className={`text-3xl font-bold ${(data?.summary.activeAlarms ?? 0) > 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
+              {data?.summary.activeAlarms ?? 0}
+            </span>
+            <span className="text-xs text-slate-400">of {data?.summary.totalAlarms ?? 0} alarms</span>
           </div>
-          <p className="mt-2 text-xs text-rose-300/80 flex items-center gap-1.5">
-            <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
-            NAT Gateway & EC2 Idle breaching thresholds
+          <p className={`mt-2 text-xs flex items-center gap-1.5 ${(data?.summary.activeAlarms ?? 0) > 0 ? 'text-rose-300/80' : 'text-emerald-400/80'}`}>
+            {(data?.summary.activeAlarms ?? 0) > 0 ? (
+              <>
+                <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
+                Active alarms breaching thresholds
+              </>
+            ) : (
+              <>
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                All CloudWatch alarms nominal
+              </>
+            )}
           </p>
         </div>
 
@@ -212,12 +232,12 @@ export default function CloudWatchPage() {
             <Shield className="w-4 h-4 text-emerald-400" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-3xl font-bold text-emerald-400">{data?.summary.telemetryHealthScore ?? 76}%</span>
+            <span className="text-3xl font-bold text-emerald-400">{data?.summary.telemetryHealthScore ?? 100}%</span>
             <span className="text-xs text-slate-400">operational rating</span>
           </div>
           <p className="mt-2 text-xs text-slate-400 flex items-center gap-1.5">
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-            {data?.summary.okAlarms ?? 3} healthy, {data?.summary.insufficientDataAlarms ?? 1} pending data
+            {data?.summary.okAlarms ?? 0} healthy, {data?.summary.insufficientDataAlarms ?? 0} pending data
           </p>
         </div>
 
@@ -228,12 +248,12 @@ export default function CloudWatchPage() {
             <Flame className="w-4 h-4 text-amber-400" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-3xl font-bold text-amber-400">{data?.correlations.length ?? 4}</span>
+            <span className="text-3xl font-bold text-amber-400">{data?.correlations.length ?? 0}</span>
             <span className="text-xs text-slate-400">telemetry-cost spikes</span>
           </div>
-          <p className="mt-2 text-xs text-amber-300/80 flex items-center gap-1.5">
+          <p className="mt-2 text-xs text-slate-400 flex items-center gap-1.5">
             <TrendingUp className="w-3.5 h-3.5 text-amber-400" />
-            Peak attribution: NAT Gateway Egress (91%)
+            {(data?.correlations.length ?? 0) > 0 ? 'Cost spike correlations identified' : 'No surge anomalies detected'}
           </p>
         </div>
 
@@ -244,12 +264,12 @@ export default function CloudWatchPage() {
             <LineChart className="w-4 h-4 text-cyan-400" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-3xl font-bold text-cyan-400">{data?.metrics.length ?? 10}</span>
-            <span className="text-xs text-slate-400">across 5 AWS services</span>
+            <span className="text-3xl font-bold text-cyan-400">{data?.metrics.length ?? 0}</span>
+            <span className="text-xs text-slate-400">active metric streams</span>
           </div>
           <p className="mt-2 text-xs text-slate-400 flex items-center gap-1.5">
             <Radio className="w-3.5 h-3.5 text-cyan-400" />
-            EC2, RDS, Lambda, VPC NAT, S3
+            {(data as any)?.isLiveAws ? 'Live CloudWatch Telemetry' : 'AWS CloudWatch Stream'}
           </p>
         </div>
       </div>
@@ -348,109 +368,123 @@ export default function CloudWatchPage() {
           </div>
 
           {/* Metric Grid */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {data?.metrics.map((m) => (
-              <div
-                key={m.id}
-                className="p-5 rounded-2xl bg-slate-900/70 border border-slate-800/90 hover:border-slate-700/80 transition-all flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-start justify-between">
+          {!data?.metrics || data.metrics.length === 0 ? (
+            <div className="py-16 px-6 text-center rounded-2xl bg-slate-900/40 border border-slate-800">
+              <LineChart className="w-12 h-12 text-slate-500 mx-auto mb-3" />
+              <h3 className="text-base font-bold text-white">No CloudWatch Metrics Detected</h3>
+              <p className="text-xs text-slate-400 mt-1 max-w-md mx-auto">
+                {(data as any)?.isLiveAws
+                  ? serviceFilter !== 'all'
+                    ? `No active ${serviceFilter.toUpperCase()} resources or telemetry streams found in your connected AWS account.`
+                    : 'Your connected AWS account currently has no active EC2, RDS, or Lambda workloads emitting telemetry in this region. As workloads run in AWS, their live CloudWatch metrics will automatically stream here.'
+                  : 'Connect your AWS account to stream real-time CloudWatch metrics.'}
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {data.metrics.map((m) => (
+                <div
+                  key={m.id}
+                  className="p-5 rounded-2xl bg-slate-900/70 border border-slate-800/90 hover:border-slate-700/80 transition-all flex flex-col justify-between"
+                >
+                  <div>
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs px-2 py-0.5 rounded-md bg-slate-800 border border-slate-700 font-mono text-slate-300">
+                            {m.namespace}
+                          </span>
+                          <span className="text-xs text-slate-400 font-mono">
+                            {m.metricName}
+                          </span>
+                        </div>
+                        <h3 className="text-base font-semibold text-white mt-1.5">
+                          {m.displayName}
+                        </h3>
+                      </div>
+
+                      <div className="text-right">
+                        <span className="text-xl font-bold text-white">
+                          {m.current}
+                          <span className="text-xs text-slate-400 ml-1 font-normal">{m.unit}</span>
+                        </span>
+                        <div className={`text-xs font-medium ${m.change24hPercent >= 0 ? 'text-amber-400' : 'text-emerald-400'}`}>
+                          {m.change24hPercent >= 0 ? `+${m.change24hPercent}%` : `${m.change24hPercent}%`} vs prev
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Chart */}
+                    <div className="h-44 mt-4 w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <AreaChart data={m.datapoints} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                          <defs>
+                            <linearGradient id={`grad-${m.id}`} x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="5%" stopColor={m.color} stopOpacity={0.35} />
+                              <stop offset="95%" stopColor={m.color} stopOpacity={0.0} />
+                            </linearGradient>
+                          </defs>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+                          <XAxis
+                            dataKey="timestamp"
+                            stroke="#64748b"
+                            fontSize={11}
+                            tickLine={false}
+                            axisLine={false}
+                          />
+                          <YAxis
+                            stroke="#64748b"
+                            fontSize={11}
+                            tickLine={false}
+                            axisLine={false}
+                            domain={['auto', 'auto']}
+                          />
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: '#0f172a',
+                              border: '1px solid #334155',
+                              borderRadius: '8px',
+                              fontSize: '12px',
+                              color: '#f8fafc',
+                            }}
+                            formatter={(val: any) => [`${val} ${m.unit}`, m.displayName]}
+                          />
+                          <Area
+                            type="monotone"
+                            dataKey="value"
+                            stroke={m.color}
+                            strokeWidth={2}
+                            fillOpacity={1}
+                            fill={`url(#grad-${m.id})`}
+                          />
+                        </AreaChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+
+                  {/* Metric Summary Bar */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-4 mt-2 border-t border-slate-800/80 text-center text-xs">
                     <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs px-2 py-0.5 rounded-md bg-slate-800 border border-slate-700 font-mono text-slate-300">
-                          {m.namespace}
-                        </span>
-                        <span className="text-xs text-slate-400 font-mono">
-                          {m.metricName}
-                        </span>
-                      </div>
-                      <h3 className="text-base font-semibold text-white mt-1.5">
-                        {m.displayName}
-                      </h3>
+                      <span className="text-slate-500 block">Avg</span>
+                      <span className="font-semibold text-slate-300">{m.average} {m.unit}</span>
                     </div>
-
-                    <div className="text-right">
-                      <span className="text-xl font-bold text-white">
-                        {m.current}
-                        <span className="text-xs text-slate-400 ml-1 font-normal">{m.unit}</span>
-                      </span>
-                      <div className={`text-xs font-medium ${m.change24hPercent >= 0 ? 'text-amber-400' : 'text-emerald-400'}`}>
-                        {m.change24hPercent >= 0 ? `+${m.change24hPercent}%` : `${m.change24hPercent}%`} vs prev
-                      </div>
+                    <div>
+                      <span className="text-slate-500 block">Peak</span>
+                      <span className="font-semibold text-amber-400">{m.peak} {m.unit}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Min</span>
+                      <span className="font-semibold text-slate-300">{m.min} {m.unit}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Service</span>
+                      <span className="font-semibold text-slate-400">{m.serviceDisplayName}</span>
                     </div>
                   </div>
-
-                  {/* Chart */}
-                  <div className="h-44 mt-4 w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={m.datapoints} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                        <defs>
-                          <linearGradient id={`grad-${m.id}`} x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor={m.color} stopOpacity={0.35} />
-                            <stop offset="95%" stopColor={m.color} stopOpacity={0.0} />
-                          </linearGradient>
-                        </defs>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
-                        <XAxis
-                          dataKey="timestamp"
-                          stroke="#64748b"
-                          fontSize={11}
-                          tickLine={false}
-                          axisLine={false}
-                        />
-                        <YAxis
-                          stroke="#64748b"
-                          fontSize={11}
-                          tickLine={false}
-                          axisLine={false}
-                          domain={['auto', 'auto']}
-                        />
-                        <Tooltip
-                          contentStyle={{
-                            backgroundColor: '#0f172a',
-                            border: '1px solid #334155',
-                            borderRadius: '8px',
-                            fontSize: '12px',
-                            color: '#f8fafc',
-                          }}
-                          formatter={(val: any) => [`${val} ${m.unit}`, m.displayName]}
-                        />
-                        <Area
-                          type="monotone"
-                          dataKey="value"
-                          stroke={m.color}
-                          strokeWidth={2}
-                          fillOpacity={1}
-                          fill={`url(#grad-${m.id})`}
-                        />
-                      </AreaChart>
-                    </ResponsiveContainer>
-                  </div>
                 </div>
-
-                {/* Metric Summary Bar */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-4 mt-2 border-t border-slate-800/80 text-center text-xs">
-                  <div>
-                    <span className="text-slate-500 block">Avg</span>
-                    <span className="font-semibold text-slate-300">{m.average} {m.unit}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block">Peak</span>
-                    <span className="font-semibold text-amber-400">{m.peak} {m.unit}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block">Min</span>
-                    <span className="font-semibold text-slate-300">{m.min} {m.unit}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block">Service</span>
-                    <span className="font-semibold text-slate-400">{m.serviceDisplayName}</span>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -464,7 +498,16 @@ export default function CloudWatchPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {!data?.correlations || data.correlations.length === 0 ? (
+            <div className="py-16 px-6 text-center rounded-2xl bg-slate-900/40 border border-slate-800">
+              <Sparkles className="w-12 h-12 text-slate-500 mx-auto mb-3" />
+              <h3 className="text-base font-bold text-white">No Metric-to-Cost Spikes Detected</h3>
+              <p className="text-xs text-slate-400 mt-1 max-w-md mx-auto">
+                Statistical spike correlation evaluates when real CloudWatch usage surges alongside daily billing changes. No anomalies or runaway metric cost drivers detected.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {data?.correlations.map((c) => (
               <div
                 key={c.id}
@@ -525,6 +568,7 @@ export default function CloudWatchPage() {
               </div>
             ))}
           </div>
+          )}
         </div>
       )}
 
@@ -560,8 +604,19 @@ export default function CloudWatchPage() {
           </div>
 
           {/* Alarms Table */}
-          <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/60">
-            <table className="w-full text-left text-xs">
+          {filteredAlarms.length === 0 ? (
+            <div className="py-16 px-6 text-center rounded-2xl bg-slate-900/40 border border-slate-800">
+              <ShieldCheck className="w-12 h-12 text-emerald-400 mx-auto mb-3" />
+              <h3 className="text-base font-bold text-white">No CloudWatch Alarms Configured</h3>
+              <p className="text-xs text-slate-400 mt-1 max-w-md mx-auto">
+                {(data as any)?.isLiveAws
+                  ? 'Your connected AWS account currently has no active CloudWatch alarms in this region. You can generate and deploy recommended FinOps alarms using the IaC templates tab.'
+                  : 'Connect your AWS account to audit configured CloudWatch alarms.'}
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/60">
+              <table className="w-full text-left text-xs">
               <thead className="bg-slate-900/90 text-slate-400 border-b border-slate-800 font-medium uppercase tracking-wider">
                 <tr>
                   <th className="py-3.5 px-4">Alarm & Description</th>
@@ -631,6 +686,7 @@ export default function CloudWatchPage() {
               </tbody>
             </table>
           </div>
+          )}
         </div>
       )}
 
@@ -747,8 +803,19 @@ export default function CloudWatchPage() {
           </div>
 
           {/* Log Group Cards Grid */}
-          <div className="grid grid-cols-1 gap-4">
-            {(data?.logAttributions || []).map((group) => {
+          {!data?.logAttributions || data.logAttributions.length === 0 ? (
+            <div className="py-16 px-6 text-center rounded-2xl bg-slate-900/40 border border-slate-800">
+              <Flame className="w-12 h-12 text-slate-500 mx-auto mb-3" />
+              <h3 className="text-base font-bold text-white">No Unrotated Log Groups Detected</h3>
+              <p className="text-xs text-slate-400 mt-1 max-w-md mx-auto">
+                {(data as any)?.isLiveAws
+                  ? 'No high-ingestion or unrotated CloudWatch Log Groups detected in your connected account.'
+                  : 'Connect your AWS account to audit CloudWatch Log Group retention policies.'}
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4">
+              {(data?.logAttributions || []).map((group) => {
               const isSimulating = simulatingLogGroup === group.logGroupName;
 
               return (
@@ -898,6 +965,7 @@ export default function CloudWatchPage() {
               );
             })}
           </div>
+          )}
         </div>
       )}
 

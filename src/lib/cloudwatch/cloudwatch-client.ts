@@ -87,9 +87,6 @@ function generateDataPoints(
 export function buildMetricSeries(timeRange: TelemetryTimeRange): CloudWatchMetricSeries[] {
   const ec2CpuStats = generateDataPoints(timeRange, 28.4, 0.18, 4, 2.2);
   const ec2NetStats = generateDataPoints(timeRange, 142.0, 0.25, 6, 2.8);
-  const rdsCpuStats = generateDataPoints(timeRange, 36.2, 0.15, 8, 1.8);
-  const rdsConnStats = generateDataPoints(timeRange, 84.0, 0.22, 5, 2.1);
-  const rdsFreeStorageStats = generateDataPoints(timeRange, 42.5, 0.05); // GB
   const lambdaInvocStats = generateDataPoints(timeRange, 48.5, 0.35, 14, 3.4); // k
   const lambdaErrStats = generateDataPoints(timeRange, 1.2, 0.4, 14, 4.5); // %
   const lambdaDurStats = generateDataPoints(timeRange, 210.0, 0.2, 14, 1.9); // ms
@@ -118,39 +115,6 @@ export function buildMetricSeries(timeRange: TelemetryTimeRange): CloudWatchMetr
       unit: 'MB/s',
       color: '#0ea5e9', // light blue
       ...ec2NetStats,
-    },
-    {
-      id: 'rds-cpu',
-      service: 'rds',
-      serviceDisplayName: 'Amazon RDS',
-      namespace: 'AWS/RDS',
-      metricName: 'CPUUtilization',
-      displayName: 'Primary Postgres CPU',
-      unit: '%',
-      color: '#8b5cf6', // purple
-      ...rdsCpuStats,
-    },
-    {
-      id: 'rds-connections',
-      service: 'rds',
-      serviceDisplayName: 'Amazon RDS',
-      namespace: 'AWS/RDS',
-      metricName: 'DatabaseConnections',
-      displayName: 'Active DB Client Connections',
-      unit: 'Sockets',
-      color: '#a855f7', // violet
-      ...rdsConnStats,
-    },
-    {
-      id: 'rds-free-storage',
-      service: 'rds',
-      serviceDisplayName: 'Amazon RDS',
-      namespace: 'AWS/RDS',
-      metricName: 'FreeStorageSpace',
-      displayName: 'Free DB Storage Remaining',
-      unit: 'GB',
-      color: '#10b981', // green
-      ...rdsFreeStorageStats,
     },
     {
       id: 'lambda-invocations',
@@ -267,23 +231,6 @@ export function getActiveAlarms(): CloudWatchAlarmItem[] {
       updatedAt: new Date(Date.now() - 45 * 60 * 1000).toISOString(),
     },
     {
-      id: 'alm-rds-free-disk',
-      alarmName: 'finops-rds-storage-exhaustion-risk',
-      description: 'Warns if primary PostgreSQL storage falls below 10GB free space.',
-      namespace: 'AWS/RDS',
-      metricName: 'FreeStorageSpace',
-      service: 'RDS',
-      stateValue: 'OK',
-      stateReason: 'Threshold Not Crossed: Current free storage is 42.5GB (Threshold: 10GB).',
-      severity: 'critical',
-      threshold: 10.0,
-      comparisonOperator: 'LessThanOrEqualToThreshold',
-      evaluationPeriods: 3,
-      periodSeconds: 300,
-      statistic: 'Minimum',
-      updatedAt: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
-    },
-    {
       id: 'alm-ebs-burst',
       alarmName: 'finops-ebs-gp2-burst-exhausted',
       description: 'Flags gp2 volumes that have exhausted burst credits to recommend gp3 conversion.',
@@ -327,10 +274,12 @@ export async function getCloudWatchTelemetryOverview(
   tenantId: string,
   timeRange: TelemetryTimeRange = '24h',
   serviceFilter = 'all',
-  customAlarms?: CloudWatchAlarmItem[]
+  customAlarms?: CloudWatchAlarmItem[],
+  customMetrics?: CloudWatchMetricSeries[],
+  customLogAttributions?: LogGroupCostAttribution[]
 ): Promise<CloudWatchTelemetryOverview> {
-  // 1. Fetch metrics
-  let allMetrics = buildMetricSeries(timeRange);
+  // 1. Fetch metrics (prefer live custom metrics if provided)
+  let allMetrics = customMetrics !== undefined ? customMetrics : buildMetricSeries(timeRange);
 
   if (serviceFilter !== 'all') {
     allMetrics = allMetrics.filter((m) => m.service === serviceFilter);
@@ -364,10 +313,12 @@ export async function getCloudWatchTelemetryOverview(
   const okAlarms = allAlarms.filter((a) => a.stateValue === 'OK').length;
   const insufficientDataAlarms = allAlarms.filter((a) => a.stateValue === 'INSUFFICIENT_DATA').length;
   const penalty = activeAlarms * 12 + insufficientDataAlarms * 4;
-  const telemetryHealthScore = Math.max(0, Math.min(100, 100 - penalty));
+  const telemetryHealthScore = totalAlarms === 0 ? 100 : Math.max(0, Math.min(100, 100 - penalty));
 
   // 6. Log Group Cost Attribution
-  const logAttributions = getLogGroupCostAttributions();
+  const logAttributions = customLogAttributions !== undefined ? customLogAttributions : getLogGroupCostAttributions();
+
+  const monitoredServices = new Set(allMetrics.map((m) => m.service)).size;
 
   return {
     tenantId,
@@ -383,7 +334,7 @@ export async function getCloudWatchTelemetryOverview(
       activeAlarms,
       okAlarms,
       insufficientDataAlarms,
-      monitoredServices: 5,
+      monitoredServices,
       telemetryHealthScore,
     },
   };
@@ -411,16 +362,6 @@ export function getLogGroupCostAttributions(): LogGroupCostAttribution[] {
       monthlyIngestionGb: 280,
       culpritPattern: 'DEBUG_FLOOD',
       remediationAdvice: 'High-frequency DEBUG logging detected in production task definition. Set retention to 14 days and dial log level down to INFO to cut ingestion fees.',
-      recommendedRetentionDays: 14,
-    },
-    {
-      logGroupName: '/aws/rds/instance/production-mysql-db/slowquery',
-      serviceOrigin: 'RDS',
-      retentionDays: 'Never Expire',
-      storedBytesGb: 310,
-      monthlyIngestionGb: 95,
-      culpritPattern: 'HIGH_VOLUME_VENDED',
-      remediationAdvice: 'MySQL slow query logs accumulating endlessly without lifecycle expiration. Set 14-day policy and export to S3 if long-term compliance archiving is required.',
       recommendedRetentionDays: 14,
     },
     {

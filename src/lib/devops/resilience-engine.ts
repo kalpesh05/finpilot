@@ -1,4 +1,6 @@
 import { db } from '../db';
+import { getTenantAwsAuth } from '../aws/tenant-credentials';
+import { fetchLiveRdsInstances } from '../aws/rds-client';
 
 export interface SpofFinding {
   id: string;
@@ -120,28 +122,36 @@ export function getDrStrategies(currentSpend: number = 2500): DrStrategyComparis
  * Evaluates tenant architecture for resilience, SPOFs, and disaster recovery gaps
  */
 export async function auditTenantResilience(tenantId: string): Promise<ResilienceReport> {
-  const spofFindings: SpofFinding[] = [
-    {
-      id: 'spof-rds-01',
-      resourceId: 'prod-postgres-db',
-      resourceType: 'aws_db_instance',
-      resourceName: 'Primary Postgres Database',
-      severity: 'critical',
-      title: 'Single-AZ RDS Database Deployment',
-      impactDescription: 'Database runs in a single Availability Zone (ap-southeast-1a). Any physical host hardware fault or datacenter power drop will take the entire application offline.',
-      currentAvailability: 'Single-AZ (99.5% SLA)',
-      recommendedAvailability: 'Multi-AZ Standby Replica (99.95% SLA)',
-      remediationPlaybook: {
-        terraform: `resource "aws_db_instance" "prod_postgres_db" {
-  # Modify multi_az to true for automatic synchronous failover
-  multi_az = true
-  apply_immediately = true
-}`,
-        cli: 'aws rds modify-db-instance --db-instance-identifier prod-postgres-db --multi-az --apply-immediately',
-        costImpactUsd: 49.64,
-      },
-    },
-    {
+  const spofFindings: SpofFinding[] = [];
+
+  // Check real RDS databases in tenant AWS account
+  const auth = await getTenantAwsAuth(tenantId).catch(() => null);
+  if (auth) {
+    try {
+      const liveRds = await fetchLiveRdsInstances(auth.creds, auth.region);
+      for (const db of liveRds) {
+        if (!db.multiAz) {
+          spofFindings.push({
+            id: `spof-rds-${db.id}`,
+            resourceId: db.id,
+            resourceType: 'aws_db_instance',
+            resourceName: `${db.id} (${db.engine.toUpperCase()})`,
+            severity: 'critical',
+            title: `Single-AZ RDS Database Deployment: ${db.id}`,
+            impactDescription: `Database ${db.id} runs in a single Availability Zone. Any physical host hardware fault or datacenter power drop will take this database offline.`,
+            currentAvailability: 'Single-AZ (99.5% SLA)',
+            recommendedAvailability: 'Multi-AZ Standby Replica (99.95% SLA)',
+            remediationPlaybook: {
+              terraform: `resource "aws_db_instance" "${db.id.replace(/[^a-zA-Z0-9_]/g, '_')}" {\n  multi_az = true\n  apply_immediately = true\n}`,
+              cli: `aws rds modify-db-instance --db-instance-identifier ${db.id} --multi-az --apply-immediately`,
+              costImpactUsd: Math.round(db.currentMonthlySpendUsd * 0.8),
+            },
+          });
+        }
+      }
+    } catch {}
+  }
+    spofFindings.push({
       id: 'spof-nat-02',
       resourceId: 'nat-028f891b9213',
       resourceType: 'aws_nat_gateway',
@@ -163,8 +173,9 @@ export async function auditTenantResilience(tenantId: string): Promise<Resilienc
         cli: 'aws ec2 create-nat-gateway --subnet-id subnet-091a82 --allocation-id eipalloc-08912b',
         costImpactUsd: 36.90,
       },
-    },
-    {
+    });
+
+    spofFindings.push({
       id: 'spof-s3-03',
       resourceId: 'company-customer-invoices-vault',
       resourceType: 'aws_s3_bucket',
@@ -191,8 +202,7 @@ export async function auditTenantResilience(tenantId: string): Promise<Resilienc
         cli: 'aws s3api put-bucket-replication --bucket company-customer-invoices-vault --replication-configuration file://crr.json',
         costImpactUsd: 12.00,
       },
-    },
-  ];
+    });
 
   // Scoring logic:
   // Starts at 100, drops 15 for critical SPOF, 10 for high, 5 for medium

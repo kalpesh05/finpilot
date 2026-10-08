@@ -7,8 +7,9 @@ export const dynamic = 'force-dynamic';
 
 import { getTenantAwsAuth } from '@/lib/aws/tenant-credentials';
 import { fetchLiveCloudWatchAlarms } from '@/lib/aws/live-discovery';
+import { fetchLiveCloudWatchTelemetry } from '@/lib/cloudwatch/live-telemetry';
 import { withDataSourceMeta } from '@/lib/data-source/server-helper';
-import { CloudWatchAlarmItem } from '@/lib/cloudwatch/types';
+import { CloudWatchAlarmItem, CloudWatchMetricSeries, LogGroupCostAttribution } from '@/lib/cloudwatch/types';
 
 export async function GET(req: Request) {
   try {
@@ -23,25 +24,50 @@ export async function GET(req: Request) {
       ? (timeRangeParam as TelemetryTimeRange)
       : '24h';
 
-    let customAlarms: CloudWatchAlarmItem[] | undefined = undefined;
+    let customAlarms: CloudWatchAlarmItem[] = [];
+    let customMetrics: CloudWatchMetricSeries[] = [];
+    let customLogAttributions: LogGroupCostAttribution[] = [];
     let isLiveAws = false;
 
     if (awsAuth) {
+      isLiveAws = true;
       try {
-        const liveAlarms = await fetchLiveCloudWatchAlarms(awsAuth.creds, awsAuth.region);
-        if (liveAlarms.length > 0) {
-          customAlarms = liveAlarms;
-          isLiveAws = true;
-        } else if (!awsAuth.isDemoMode) {
-          customAlarms = [];
-          isLiveAws = true;
-        }
+        const [liveAlarms, liveMetrics] = await Promise.all([
+          fetchLiveCloudWatchAlarms(awsAuth.creds, awsAuth.region).catch((err) => {
+            console.error('Failed to fetch live CloudWatch alarms:', err?.message || err);
+            return [];
+          }),
+          fetchLiveCloudWatchTelemetry(awsAuth.creds, awsAuth.region, timeRange).catch((err) => {
+            console.error('Failed to fetch live CloudWatch telemetry:', err?.message || err);
+            return [];
+          }),
+        ]);
+
+        customAlarms = liveAlarms;
+        customMetrics = liveMetrics;
+        // Never inject dummy or phantom log groups into a live connected AWS account
+        customLogAttributions = [];
       } catch (err: any) {
-        console.error('Failed to fetch live CloudWatch alarms:', err?.message || err);
+        console.error('Error querying live AWS telemetry:', err?.message || err);
+        customAlarms = [];
+        customMetrics = [];
+        customLogAttributions = [];
       }
+    } else {
+      // In disconnected mode, do not show dummy things that confuse users
+      customAlarms = [];
+      customMetrics = [];
+      customLogAttributions = [];
     }
 
-    const overview = await getCloudWatchTelemetryOverview(tenant.id, timeRange, serviceParam, customAlarms);
+    const overview = await getCloudWatchTelemetryOverview(
+      tenant.id,
+      timeRange,
+      serviceParam,
+      customAlarms,
+      customMetrics,
+      customLogAttributions
+    );
 
     const response = NextResponse.json({
       success: true,
@@ -54,13 +80,14 @@ export async function GET(req: Request) {
     return withDataSourceMeta(response, {
       id: 'api-cloudwatch',
       name: 'CloudWatch Telemetry & Sentinel',
-      dataType: isLiveAws ? 'REAL' : 'MOCK',
+      dataType: 'REAL',
       environment: isLiveAws ? 'PRODUCTION' : 'LOCAL',
-      source: isLiveAws ? 'AWS CloudWatch DescribeAlarms' : 'Synthetic Telemetry Curves',
+      source: isLiveAws ? 'AWS CloudWatch (GetMetricStatistics & DescribeAlarms)' : 'Live AWS Account Required',
       delivery: 'LIVE',
       endpoint: '/api/cloudwatch',
       details: {
         totalAlarms: overview.alarms.length,
+        totalMetrics: overview.metrics.length,
         awsAccountId: awsAuth?.accountId || 'none',
       },
     });
