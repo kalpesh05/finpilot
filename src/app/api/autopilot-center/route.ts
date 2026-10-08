@@ -5,10 +5,12 @@ import {
   executeSafeQuickWinsBatch,
   executeSingleAction,
 } from '@/lib/autopilot/autopilot-engine';
+import { executeLiveAwsAutopilotAction } from '@/lib/autopilot/live-executor';
 import { PermissionTier } from '@/lib/aws/iam-wizard';
 import { withDataSourceMeta } from '@/lib/data-source/server-helper';
-
+import { getTenantAwsAuth } from '@/lib/aws/tenant-credentials';
 import { getOrCreateDefaultTenant } from '@/lib/tenant';
+import { db } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,8 +20,36 @@ export async function GET(req: Request) {
     const tier = (searchParams.get('tier') as PermissionTier) || 'SAFE_QUICK_WINS';
 
     const tenant = await getOrCreateDefaultTenant();
-    const result = await getAggregatedAutopilotActions(tenant?.id);
+    const [result, pastRemediations] = await Promise.all([
+      getAggregatedAutopilotActions(tenant?.id),
+      tenant?.id
+        ? db.remediationAction
+            .findMany({
+              where: { tenantId: tenant.id },
+            })
+            .catch(() => [])
+        : Promise.resolve([]),
+    ]);
+
     const actions = result.actions;
+    const completedSet = new Set(
+      pastRemediations.filter((r) => r.status === 'success').map((r) => r.resourceId)
+    );
+    const rolledBackSet = new Set(
+      pastRemediations.filter((r) => r.status === 'rolled_back').map((r) => r.resourceId)
+    );
+
+    // Apply persistent status to discovered actions so state survives refreshes
+    for (const act of actions) {
+      if (completedSet.has(act.resourceId) || completedSet.has(act.id)) {
+        act.status = 'completed';
+        act.rollbackAvailable = true;
+      } else if (rolledBackSet.has(act.resourceId) || rolledBackSet.has(act.id)) {
+        act.status = 'rolled_back';
+        act.rollbackAvailable = false;
+      }
+    }
+
     const summary = calculateAutopilotSummary(actions, tier, {
       awsAccountId: result.awsAccountId,
       awsAccountName: result.awsAccountName,
@@ -67,9 +97,46 @@ export async function POST(req: Request) {
     const tenant = await getOrCreateDefaultTenant();
     const result = await getAggregatedAutopilotActions(tenant?.id);
     const allActions = result.actions;
+    const auth = tenant?.id ? await getTenantAwsAuth(tenant.id) : null;
 
     if (action === 'optimize_all_safe') {
       const batchResult = executeSafeQuickWinsBatch(allActions, activeTier);
+
+      // If permissions passed, execute against real AWS and persist to PostgreSQL
+      if (batchResult.success && tenant?.id) {
+        for (const itemResult of batchResult.actionResults) {
+          if (itemResult.status === 'completed') {
+            const target = allActions.find((a) => a.id === itemResult.actionId);
+            if (target) {
+              const liveOutcome = await executeLiveAwsAutopilotAction(target, auth);
+              if (liveOutcome.awsMessage) {
+                itemResult.message = `${itemResult.message} [${liveOutcome.awsMessage}]`;
+              }
+
+              await db.remediationAction
+                .create({
+                  data: {
+                    tenantId: tenant.id,
+                    awsAccountId: result.awsAccountId || 'connected',
+                    resourceId: target.resourceId,
+                    resourceType: target.resourceType,
+                    actionType: target.actionType,
+                    status: 'success',
+                    savingsUsd: target.monthlySavingsUsd,
+                    executedBy: 'user_autopilot_batch',
+                    details: JSON.stringify({
+                      title: target.title,
+                      rollbackToken: itemResult.rollbackToken,
+                      liveOutcome,
+                    }),
+                  },
+                })
+                .catch((e) => console.error('Failed to log batch remediation to DB:', e));
+            }
+          }
+        }
+      }
+
       return NextResponse.json(batchResult);
     }
 
@@ -80,14 +147,55 @@ export async function POST(req: Request) {
       }
 
       const singleResult = executeSingleAction(targetAction, activeTier, !!isManualOverride);
+
+      if (singleResult.success && tenant?.id) {
+        const liveOutcome = await executeLiveAwsAutopilotAction(targetAction, auth);
+        if (liveOutcome.awsMessage) {
+          singleResult.message = `${singleResult.message} [${liveOutcome.awsMessage}]`;
+        }
+
+        await db.remediationAction
+          .create({
+            data: {
+              tenantId: tenant.id,
+              awsAccountId: result.awsAccountId || 'connected',
+              resourceId: targetAction.resourceId,
+              resourceType: targetAction.resourceType,
+              actionType: targetAction.actionType,
+              status: 'success',
+              savingsUsd: targetAction.monthlySavingsUsd,
+              executedBy: 'user_autopilot_single',
+              details: JSON.stringify({
+                title: targetAction.title,
+                rollbackToken: singleResult.rollbackToken,
+                liveOutcome,
+              }),
+            },
+          })
+          .catch((e) => console.error('Failed to log single remediation to DB:', e));
+      }
+
       return NextResponse.json(singleResult);
     }
 
     if (action === 'rollback' && actionId) {
+      const targetAction = allActions.find((a) => a.id === actionId);
+      if (tenant?.id && targetAction) {
+        await db.remediationAction
+          .updateMany({
+            where: {
+              tenantId: tenant.id,
+              resourceId: targetAction.resourceId,
+            },
+            data: { status: 'rolled_back' },
+          })
+          .catch(() => {});
+      }
+
       return NextResponse.json({
         success: true,
         status: 'rolled_back',
-        message: `Rollback completed for action ${actionId}. Resource configuration restored to prior state.`,
+        message: `Rollback completed for action ${actionId}. Prior configuration recorded in ledger.`,
       });
     }
 

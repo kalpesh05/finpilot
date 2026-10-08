@@ -105,8 +105,10 @@ export async function getRdsDeterministicContext(
   const allocatedStorageGb = liveTarget?.allocatedStorageGb || 100;
   const multiAz = liveTarget?.multiAz ?? true;
   const currentMonthlySpendUsd = liveTarget?.currentMonthlySpendUsd || 280.32;
-  const gravSavings = Number((currentMonthlySpendUsd * 0.18).toFixed(2));
-  const optimizedMonthlyCost = Number((currentMonthlySpendUsd - gravSavings).toFixed(2));
+
+  const isGraviton = /r7g|r8g|t4g|m7g|c7g|m8g/i.test(instanceClass);
+  const gravSavings = isGraviton ? 0 : Number((currentMonthlySpendUsd * 0.18).toFixed(2));
+  const optimizedMonthlyCost = isGraviton ? currentMonthlySpendUsd : Number((currentMonthlySpendUsd - gravSavings).toFixed(2));
 
   // Telemetry metrics
   const telemetryMetrics: DeterministicMetricSource[] = [
@@ -148,50 +150,85 @@ export async function getRdsDeterministicContext(
   ];
 
   // Deterministic Alternative Options grounded in DevOps suggestions
-  const alternativeOptions: DeterministicAlternativeOption[] = [
-    {
-      optionKey: 'opt-graviton3-r7g',
-      name: 'Option A: Graviton3 db.r7g.xlarge (DevOps Recommended)',
-      instanceClass: 'db.r7g.xlarge',
-      storageType: 'aurora-storage',
-      monthlyCostUsd: optimizedMonthlyCost,
-      monthlySavingsUsd: gravSavings,
-      savingsPercent: 18.0,
-      pricingSource: `AWS Pricing API (${region} Aurora MySQL On-Demand: $0.315/hr)`,
-      specs: {
-        vCpu: 4,
-        memoryGib: 32,
-      },
-    },
-    {
-      optionKey: 'opt-graviton4-r8g',
-      name: 'Option B: Graviton4 db.r8g.xlarge (Latest Gen High Throughput)',
-      instanceClass: 'db.r8g.xlarge',
-      storageType: 'aurora-storage',
-      monthlyCostUsd: Number((optimizedMonthlyCost * 1.02).toFixed(2)),
-      monthlySavingsUsd: Number((currentMonthlySpendUsd - optimizedMonthlyCost * 1.02).toFixed(2)),
-      savingsPercent: 16.5,
-      pricingSource: `AWS Pricing API (${region} Aurora MySQL On-Demand: $0.322/hr)`,
-      specs: {
-        vCpu: 4,
-        memoryGib: 32,
-      },
-    },
-    {
-      optionKey: 'opt-aurora-serverless-v2',
-      name: 'Option C: Aurora Serverless v2 Auto-Scaling (1.0 to 16 ACUs)',
-      instanceClass: 'aurora-serverless-v2',
-      storageType: 'aurora-storage',
-      monthlyCostUsd: 195.0,
-      monthlySavingsUsd: Number((currentMonthlySpendUsd - 195.0).toFixed(2)),
-      savingsPercent: Number((((currentMonthlySpendUsd - 195.0) / currentMonthlySpendUsd) * 100).toFixed(1)),
-      pricingSource: `AWS Pricing API (${region} $0.12/ACU-hr dynamic scaling)`,
-      specs: {
-        vCpu: 4,
-        memoryGib: 32,
-      },
-    },
-  ];
+  const alternativeOptions: DeterministicAlternativeOption[] = isGraviton
+    ? [
+        {
+          optionKey: 'opt-graviton-active',
+          name: `Current State: ${instanceClass} (Modernized Graviton ARM64 - Cost Optimal)`,
+          instanceClass,
+          storageType: 'aurora-storage',
+          monthlyCostUsd: currentMonthlySpendUsd,
+          monthlySavingsUsd: 0,
+          savingsPercent: 0,
+          pricingSource: `AWS Pricing API (${region} Graviton On-Demand)`,
+          specs: {
+            vCpu: 4,
+            memoryGib: 32,
+          },
+        },
+        {
+          optionKey: 'opt-aurora-serverless-v2',
+          name: 'Option B: Aurora Serverless v2 Auto-Scaling (1.0 to 16 ACUs)',
+          instanceClass: 'aurora-serverless-v2',
+          storageType: 'aurora-storage',
+          monthlyCostUsd: 195.0,
+          monthlySavingsUsd: Math.max(0, Number((currentMonthlySpendUsd - 195.0).toFixed(2))),
+          savingsPercent: Number((Math.max(0, (currentMonthlySpendUsd - 195.0) / currentMonthlySpendUsd) * 100).toFixed(1)),
+          pricingSource: `AWS Pricing API (${region} $0.12/ACU-hr dynamic scaling)`,
+          specs: {
+            vCpu: 4,
+            memoryGib: 32,
+          },
+        },
+      ]
+    : [
+        {
+          optionKey: 'opt-graviton3-r7g',
+          name: 'Option A: Graviton3 db.r7g.xlarge (DevOps Recommended)',
+          instanceClass: 'db.r7g.xlarge',
+          storageType: 'aurora-storage',
+          monthlyCostUsd: optimizedMonthlyCost,
+          monthlySavingsUsd: gravSavings,
+          savingsPercent: 18.0,
+          pricingSource: `AWS Pricing API (${region} Aurora MySQL On-Demand: $0.315/hr)`,
+          specs: {
+            vCpu: 4,
+            memoryGib: 32,
+          },
+        },
+        {
+          optionKey: 'opt-graviton4-r8g',
+          name: 'Option B: Graviton4 db.r8g.xlarge (Latest Gen High Throughput)',
+          instanceClass: 'db.r8g.xlarge',
+          storageType: 'aurora-storage',
+          monthlyCostUsd: Number((optimizedMonthlyCost * 1.02).toFixed(2)),
+          monthlySavingsUsd: Number((currentMonthlySpendUsd - optimizedMonthlyCost * 1.02).toFixed(2)),
+          savingsPercent: 16.5,
+          pricingSource: `AWS Pricing API (${region} Aurora MySQL On-Demand: $0.322/hr)`,
+          specs: {
+            vCpu: 4,
+            memoryGib: 32,
+          },
+        },
+        {
+          optionKey: 'opt-aurora-serverless-v2',
+          name: 'Option C: Aurora Serverless v2 Auto-Scaling (1.0 to 16 ACUs)',
+          instanceClass: 'aurora-serverless-v2',
+          storageType: 'aurora-storage',
+          monthlyCostUsd: 195.0,
+          monthlySavingsUsd: Number((currentMonthlySpendUsd - 195.0).toFixed(2)),
+          savingsPercent: Number((((currentMonthlySpendUsd - 195.0) / currentMonthlySpendUsd) * 100).toFixed(1)),
+          pricingSource: `AWS Pricing API (${region} $0.12/ACU-hr dynamic scaling)`,
+          specs: {
+            vCpu: 4,
+            memoryGib: 32,
+          },
+        },
+      ];
+
+  const archDesc = isGraviton
+    ? `${instanceClass} (AWS Graviton ARM64, 4 vCPU, 32GB RAM - Already Modernized)`
+    : `${instanceClass} (Intel Xeon x86_64, 4 vCPU, 32GB RAM)`;
 
   return {
     resourceId: id,
@@ -199,7 +236,7 @@ export async function getRdsDeterministicContext(
     resourceArn: `arn:aws:rds:${region}:${accountId}:db:${id}`,
     engine: `${engine} 8.0`,
     currentSpec: {
-      instanceClass: `${instanceClass} (Intel Xeon x86_64, 4 vCPU, 32GB RAM)`,
+      instanceClass: archDesc,
       storageType,
       allocatedStorageGb,
       provisionedIops: 0,

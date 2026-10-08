@@ -1,4 +1,4 @@
-export type WorkspaceLens = 'executive' | 'devops' | 'finops' | 'all';
+export type WorkspaceLens = 'my_footprint' | 'executive' | 'devops' | 'finops' | 'all';
 
 export type FeaturePackId =
   | 'core'
@@ -112,6 +112,17 @@ export const PACK_DEFINITIONS: Record<FeaturePackId, FeaturePackDefinition> = {
 };
 
 export const LENS_ROUTES: Record<WorkspaceLens, string[]> = {
+  my_footprint: [
+    '/',
+    '/autopilot',
+    '/copilot',
+    '/services',
+    '/anomalies',
+    '/docs',
+    '/connect',
+    '/settings',
+    '/billing',
+  ],
   executive: [
     '/',
     '/autopilot',
@@ -221,6 +232,14 @@ export const LENS_DEFINITIONS: Record<
     defaultToolCount: number;
   }
 > = {
+  my_footprint: {
+    label: 'My Footprint (Connected Stack)',
+    shortLabel: 'My Footprint',
+    description: 'Only services actively running or incurring spend in your connected AWS account.',
+    emoji: '⚡',
+    badgeColor: 'emerald',
+    defaultToolCount: 8,
+  },
   executive: {
     label: 'Executive & C-Suite',
     shortLabel: 'Exec',
@@ -255,8 +274,11 @@ export const LENS_DEFINITIONS: Record<
   },
 };
 
-export function isRouteInLens(route: string, lens: WorkspaceLens): boolean {
+export function isRouteInLens(route: string, lens: WorkspaceLens, customFootprintRoutes?: string[]): boolean {
   if (lens === 'all') return true;
+  if (lens === 'my_footprint' && customFootprintRoutes && customFootprintRoutes.length > 0) {
+    return customFootprintRoutes.some((prefix) => route === prefix || (prefix !== '/' && route.startsWith(prefix)));
+  }
   const allowed = LENS_ROUTES[lens];
   if (!allowed) return true;
   return allowed.some((prefix) => route === prefix || (prefix !== '/' && route.startsWith(prefix)));

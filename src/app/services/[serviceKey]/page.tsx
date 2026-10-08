@@ -42,13 +42,20 @@ export default async function ServiceDetailPage({ params }: ServicePageProps) {
     notFound();
   }
 
-  const tenant = await getOrCreateDefaultTenant();
-  const auth = await getTenantAwsAuth(tenant.id);
+  let allSnapshots: any[] = [];
+  let auth: any = null;
 
-  // Find snapshots matching this service
-  const allSnapshots = await db.costDailySnapshot.findMany({
-    where: { tenantId: tenant.id },
-  });
+  try {
+    const tenant = await getOrCreateDefaultTenant();
+    if (tenant?.id) {
+      auth = await getTenantAwsAuth(tenant.id).catch(() => null);
+      allSnapshots = await db.costDailySnapshot.findMany({
+        where: { tenantId: tenant.id },
+      });
+    }
+  } catch (err) {
+    console.error('Error fetching service details:', err);
+  }
 
   const matchingSnapshots = allSnapshots.filter((s) => {
     const lower = s.serviceName.toLowerCase();

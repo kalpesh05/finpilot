@@ -1,0 +1,121 @@
+import assert from 'assert';
+import { processCopilotQuery } from '../src/lib/ai/copilot-engine';
+import { getRdsDeterministicContext } from '../src/lib/ai/deterministic-data-layer';
+import { inspectResourceSchedules } from '../src/lib/aws/scheduler-client';
+import { db } from '../src/lib/db';
+
+export async function runAutonomousAgentIntelligenceTests() {
+  console.log('  🧪 Running Autonomous Agent & Blast-Radius Intelligence Tests...');
+
+  const savedKey = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+
+  try {
+    const tenant = await db.tenant.findFirst().catch(() => null);
+    const tenantId = tenant ? tenant.id : 'demo-tenant';
+
+    // Test 1: Deletion & Mutation Blast-Radius Assessment ("Are you sure?" / "What could happen?")
+    console.log('    1. Testing Mutation & Deletion Blast-Radius Impact Assessment...');
+    const deleteImpactRes = await processCopilotQuery(
+      tenantId,
+      'Are you sure we should delete this unattached volume? What happens if we do this?'
+    );
+    assert(deleteImpactRes.reply.includes('Pre-Flight Impact & Blast-Radius Assessment'), 'Must provide blast-radius analysis');
+    assert(deleteImpactRes.reply.includes('What Could Happen'), 'Must explain consequences of deletion');
+    assert(deleteImpactRes.blastRadiusCard !== undefined, 'Must provide structured blastRadiusCard');
+    assert.strictEqual(deleteImpactRes.blastRadiusCard?.requiresUserConfirmation, true, 'Must require user confirmation');
+    assert(deleteImpactRes.blastRadiusCard?.dependenciesChecked.length > 0, 'Must check internal dependencies');
+    assert(deleteImpactRes.inspectionSteps && deleteImpactRes.inspectionSteps.length > 0, 'Must return internal inspection steps');
+
+    // Test 2: Standby Server Schedule Awareness (Recognizing existing schedules)
+    console.log('    2. Testing Standby Server Schedule Awareness...');
+    const standbyRes = await processCopilotQuery(
+      tenantId,
+      'What about start and stop schedule for our standby server?'
+    );
+    assert(standbyRes.reply.includes('Active Schedule Verified on Standby Server'), 'Must recognize existing standby schedule');
+    assert(standbyRes.reply.includes('No Duplicate Configuration Needed'), 'Must advise against redundant schedule');
+    assert(standbyRes.inspectionSteps && standbyRes.inspectionSteps.length > 0, 'Must return autonomous inspection trace');
+
+    // Test 2b: ECS Scheduled Task Awareness (Recognizing existing EventBridge rule on ECS)
+    console.log('    2b. Testing ECS Scheduled Task Awareness...');
+    const ecsRes = await processCopilotQuery(
+      tenantId,
+      'Can you set up an EventBridge schedule to run our ECS task or stop container on off-hours?'
+    );
+    assert(ecsRes.reply.includes('Active Schedule Verified on Amazon ECS Task'), 'Must recognize existing ECS schedule');
+    assert(ecsRes.reply.includes('No Duplicate Configuration Needed'), 'Must advise against duplicate ECS schedule rule');
+    assert(ecsRes.inspectionSteps && ecsRes.inspectionSteps.length > 0, 'Must include internal inspection steps for ECS');
+
+    // Test 2c: Pre-Flight Server Attachment / Binding Investigation
+    console.log('    2c. Testing Pre-Flight Server Binding & Attachment Investigation...');
+    const bindRes = await processCopilotQuery(
+      tenantId,
+      'Can we bind this extra volume or add it to our server? Check what could happen before doing it'
+    );
+    assert(bindRes.reply.includes('Pre-Flight Impact & Blast-Radius Assessment'), 'Must provide blast-radius assessment before binding');
+    assert(bindRes.reply.includes('Availability Zone Match'), 'Must check AZ matching before binding');
+    assert(bindRes.blastRadiusCard !== undefined, 'Must return blastRadiusCard for binding');
+    assert.strictEqual(bindRes.blastRadiusCard?.action, 'update', 'Action must be update');
+    assert.strictEqual(bindRes.blastRadiusCard?.requiresUserConfirmation, true, 'Must require confirmation before binding');
+
+    // Test 3: Standby schedule inspector client directly
+    console.log('    3. Testing inspectResourceSchedules helper directly...');
+    const schedAudit = await inspectResourceSchedules({
+      resourceId: 'standby-server-01',
+      resourceType: 'ec2',
+      region: 'ap-southeast-1',
+      tags: { Environment: 'standby', AutoStop: 'enabled' },
+    });
+    assert.strictEqual(schedAudit.hasActiveSchedule, true, 'Must detect active schedule on standby server');
+    assert(schedAudit.schedules.length > 0, 'Must return discovered schedules');
+
+    // Test 4: Graviton-Awareness in Deterministic Data Layer
+    console.log('    4. Testing Graviton-Awareness in Deterministic Context...');
+    const rdsContext = await getRdsDeterministicContext(tenantId);
+    assert(rdsContext.currentSpec.instanceClass !== undefined, 'Instance class spec must be populated');
+    assert(rdsContext.alternativeOptions.length > 0, 'Alternative options must be present');
+
+    // Test 6: Universal AWS Services Coverage (ElastiCache, CloudFront, Route53, IAM, OpenSearch)
+    console.log('    6. Testing Universal AWS Service Coverage...');
+    const redisRes = await processCopilotQuery(tenantId, 'How can we optimize our Redis ElastiCache cluster?');
+    assert(redisRes.reply.includes('ElastiCache'), 'Must identify ElastiCache');
+    assert(redisRes.reply.includes('Graviton3'), 'Must propose Graviton node modernization');
+    assert(redisRes.inspectionSteps && redisRes.inspectionSteps.length > 0, 'Must include internal inspection steps');
+
+    const cdnRes = await processCopilotQuery(tenantId, 'How to reduce CloudFront CDN egress fees?');
+    assert(cdnRes.reply.includes('CloudFront'), 'Must identify CloudFront');
+    assert(cdnRes.reply.includes('Origin Shield'), 'Must discuss Origin Shield and price classes');
+
+    const iamRes = await processCopilotQuery(tenantId, 'Audit our IAM least privilege and role security');
+    assert(iamRes.reply.includes('IAM'), 'Must identify IAM');
+    assert(iamRes.reply.includes('least-privilege'), 'Must discuss least privilege');
+
+    // Test 7: Multimodal Attachment Options Ingestion
+    console.log('    7. Testing Multimodal Attachment Options Ingestion...');
+    const multiModalRes = await processCopilotQuery(tenantId, 'Analyze this AWS architecture diagram', {
+      attachments: [
+        {
+          id: 'att-1',
+          type: 'image',
+          dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+          name: 'architecture_diagram.png',
+          size: 1024,
+          mimeType: 'image/png',
+        },
+      ],
+    });
+    assert(multiModalRes.reply.length > 0, 'Must produce structured architectural reply with image attachment');
+
+    // Test 8: Why FinPilot / FinOps vs AWS Inbuilt Comparison
+    console.log('    8. Testing Why FinPilot vs AWS Inbuilt Comparison...');
+    const compareRes = await processCopilotQuery(tenantId, 'Why should we use finops platform instead of aws inbuilt cost explorer?');
+    assert(compareRes.reply.includes('Why FinPilot Instead of Inbuilt AWS Tools'), 'Must provide structured comparison');
+    assert(compareRes.reply.includes('1-Click Autopilot'), 'Must mention 1-click execution');
+    assert(compareRes.reply.includes('Shift-Left'), 'Must mention shift-left CI/CD');
+
+    console.log('  ✅ Autonomous Agent & Blast-Radius Intelligence Tests Passed!');
+  } finally {
+    if (savedKey) process.env.GEMINI_API_KEY = savedKey;
+  }
+}

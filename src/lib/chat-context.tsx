@@ -2,11 +2,34 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 
+export interface BlastRadiusCard {
+  targetResourceId: string;
+  targetResourceType: string;
+  region: string;
+  action: 'delete' | 'stop' | 'resize' | 'schedule' | 'update';
+  riskLevel: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  potentialImpact: string[];
+  dependenciesChecked: string[];
+  rollbackPlan: string;
+  requiresUserConfirmation: boolean;
+  confirmationPrompt: string;
+}
+
+export interface ChatAttachment {
+  id: string;
+  type: 'image' | 'file';
+  dataUrl: string; // base64 data url or object url
+  name: string;
+  size?: number; // in bytes
+  mimeType?: string;
+}
+
 export interface ChatMessage {
   id: string;
   sender: 'user' | 'assistant';
   text: string;
   timestamp: string;
+  attachments?: ChatAttachment[];
   codeSnippet?: {
     language: string;
     title: string;
@@ -21,6 +44,8 @@ export interface ChatMessage {
     sourceApi: string;
   }>;
   loggedToolCalls?: string[];
+  inspectionSteps?: string[];
+  blastRadiusCard?: BlastRadiusCard;
 }
 
 export interface ChatSession {
@@ -38,12 +63,13 @@ interface ChatContextType {
   currentSession: ChatSession;
   messages: ChatMessage[];
   loading: boolean;
+  agentActivityStatus: string;
   error: string | null;
   createNewSession: (initialPrompt?: string, routeTitle?: string) => string;
   switchSession: (sessionId: string) => void;
   deleteSession: (sessionId: string) => void;
   clearAllSessions: () => void;
-  sendMessage: (promptText: string, currentRoute?: string) => Promise<void>;
+  sendMessage: (promptText: string, currentRoute?: string, attachments?: ChatAttachment[]) => Promise<void>;
   renameSession: (sessionId: string, newTitle: string) => void;
 }
 
@@ -98,6 +124,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const [sessions, setSessions] = useState<ChatSession[]>(() => [createInitialSession()]);
   const [activeSessionId, setActiveSessionId] = useState<string>(() => sessions[0]?.id || 'default');
   const [loading, setLoading] = useState<boolean>(false);
+  const [agentActivityStatus, setAgentActivityStatus] = useState<string>('Analyzing live cloud telemetry and architecture...');
   const [error, setError] = useState<string | null>(null);
   const [isHydrated, setIsHydrated] = useState<boolean>(false);
 
@@ -300,14 +327,15 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   }, [activeSessionId, persistSessions]);
 
   // Send a message in the active session
-  const sendMessage = useCallback(async (promptText: string, currentRoute?: string) => {
-    if (!promptText.trim() || loading) return;
+  const sendMessage = useCallback(async (promptText: string, currentRoute?: string, attachments?: ChatAttachment[]) => {
+    if ((!promptText.trim() && (!attachments || attachments.length === 0)) || loading) return;
 
     const userMsg: ChatMessage = {
       id: `user-${Date.now()}`,
       sender: 'user',
       text: promptText.trim(),
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      attachments: attachments && attachments.length > 0 ? attachments : undefined,
     };
 
     const targetSessionId = activeSessionId;
@@ -317,9 +345,10 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       const targetSession = prev.find((s) => s.id === targetSessionId) || prev[0];
       if (!targetSession) return prev;
 
+      const fallbackTitle = attachments && attachments.length > 0 ? `Analysis: ${attachments[0].name}` : 'New Conversation';
       const updatedTitle =
         targetSession.title === 'New Conversation' || targetSession.title === 'Conversational Cloud Intelligence'
-          ? generateSessionTitle(promptText)
+          ? (promptText.trim() ? generateSessionTitle(promptText) : fallbackTitle)
           : targetSession.title;
 
       const updatedSession: ChatSession = {
@@ -338,6 +367,19 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     setLoading(true);
     setError(null);
 
+    const statusSteps = [
+      '🔍 Connecting to AWS & inspecting live infrastructure...',
+      '⚙️ Auditing active EventBridge rules & start/stop schedules...',
+      '🛡️ Evaluating dependencies & blast-radius risk impact...',
+      '💬 Synthesizing human-language operational intelligence...',
+    ];
+    let stepIdx = 0;
+    setAgentActivityStatus(statusSteps[0]);
+    const statusInterval = setInterval(() => {
+      stepIdx = (stepIdx + 1) % statusSteps.length;
+      setAgentActivityStatus(statusSteps[stepIdx]);
+    }, 1100);
+
     try {
       const existingMsgs = currentSession?.messages || messages;
       const historyContext = existingMsgs
@@ -349,9 +391,10 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           sessionId: targetSessionId,
-          message: promptText.trim(),
+          message: promptText.trim() || (attachments && attachments.length > 0 ? `Please analyze the attached ${attachments.map(a => a.name).join(', ')}` : ''),
           route: currentRoute || currentSession?.route || '/copilot',
           history: historyContext,
+          attachments: attachments && attachments.length > 0 ? attachments : undefined,
         }),
       });
 
@@ -369,6 +412,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
           provider: data.provider,
           verifiedFacts: data.verifiedFacts,
           loggedToolCalls: data.loggedToolCalls,
+          inspectionSteps: data.inspectionSteps,
+          blastRadiusCard: data.blastRadiusCard,
         };
 
         setSessions((prev) => {
@@ -412,7 +457,9 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       });
       setError(err.message || 'Connection failed');
     } finally {
+      clearInterval(statusInterval);
       setLoading(false);
+      setAgentActivityStatus('Analyzing live cloud telemetry and architecture...');
     }
   }, [activeSessionId, currentSession, loading, messages, persistSessions]);
 
@@ -423,6 +470,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       currentSession,
       messages,
       loading,
+      agentActivityStatus,
       error,
       createNewSession,
       switchSession,
@@ -437,6 +485,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       currentSession,
       messages,
       loading,
+      agentActivityStatus,
       error,
       createNewSession,
       switchSession,

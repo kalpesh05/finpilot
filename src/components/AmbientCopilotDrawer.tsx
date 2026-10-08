@@ -29,12 +29,19 @@ import {
   ShieldCheck,
   CheckCircle2,
   FileCode,
-  Sparkle
+  Sparkle,
+  AlertTriangle,
+  Activity,
+  ShieldAlert,
+  ChevronDown,
+  Paperclip,
+  Image as ImageIcon,
+  FileText
 } from 'lucide-react';
 import { CLOUD_GLOSSARY } from '@/lib/cloud-glossary';
 import { TAB_GUIDES } from '@/lib/tab-guides';
 import MarkdownViewer from '@/components/MarkdownViewer';
-import { useChat, ChatMessage } from '@/lib/chat-context';
+import { useChat, ChatMessage, ChatAttachment } from '@/lib/chat-context';
 
 export default function AmbientCopilotDrawer() {
   const pathname = usePathname();
@@ -42,6 +49,7 @@ export default function AmbientCopilotDrawer() {
   const [isOpen, setIsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'chat' | 'glossary'>('chat');
   const [showHistory, setShowHistory] = useState(false);
+  const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
 
   // Chat state from persistent context
   const {
@@ -50,6 +58,7 @@ export default function AmbientCopilotDrawer() {
     currentSession,
     messages,
     loading,
+    agentActivityStatus,
     sendMessage,
     createNewSession,
     switchSession,
@@ -57,9 +66,12 @@ export default function AmbientCopilotDrawer() {
   } = useChat();
 
   const [inputPrompt, setInputPrompt] = useState('');
+  const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [copiedTextId, setCopiedTextId] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // Glossary state
   const [searchQuery, setSearchQuery] = useState('');
@@ -67,6 +79,64 @@ export default function AmbientCopilotDrawer() {
   const [expandedGlossaryId, setExpandedGlossaryId] = useState<string | null>(null);
 
   const currentGuide = TAB_GUIDES[pathname];
+
+  // Auto-resize textarea as user types
+  useEffect(() => {
+    if (textareaRef.current) {
+      textareaRef.current.style.height = 'auto';
+      textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 140)}px`;
+    }
+  }, [inputPrompt]);
+
+  // Handle image pasting from clipboard (e.g. Cmd+V / Ctrl+V)
+  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = e.clipboardData.items;
+    if (!items) return;
+
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (item.type.indexOf('image') !== -1) {
+        e.preventDefault();
+        const file = item.getAsFile();
+        if (file) {
+          processFile(file);
+        }
+      }
+    }
+  };
+
+  const processFile = (file: File) => {
+    const isImage = file.type.startsWith('image/');
+    const reader = new FileReader();
+    reader.onload = (loadEvent) => {
+      const dataUrl = loadEvent.target?.result as string;
+      if (dataUrl) {
+        const newAttachment: ChatAttachment = {
+          id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          type: isImage ? 'image' : 'file',
+          dataUrl,
+          name: file.name || `Pasted_Image_${Date.now().toString().slice(-4)}.png`,
+          size: file.size,
+          mimeType: file.type,
+        };
+        setAttachments((prev) => [...prev, newAttachment]);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    Array.from(files).forEach((file) => processFile(file));
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
+  const removeAttachment = (id: string) => {
+    setAttachments((prev) => prev.filter((a) => a.id !== id));
+  };
 
   // Listen for global open events from Header, QuickWins, or other components
   useEffect(() => {
@@ -140,11 +210,13 @@ export default function AmbientCopilotDrawer() {
   // Handle send message
   const handleSend = async (customPrompt?: string) => {
     const promptToSend = customPrompt || inputPrompt;
-    if (!promptToSend.trim() || loading) return;
+    if ((!promptToSend.trim() && attachments.length === 0) || loading) return;
 
+    const currentAttachments = [...attachments];
     setInputPrompt('');
+    setAttachments([]);
     setShowHistory(false);
-    await sendMessage(promptToSend, pathname);
+    await sendMessage(promptToSend, pathname, currentAttachments);
   };
 
   const handleCopyText = (text: string, id: string) => {
@@ -501,7 +573,29 @@ export default function AmbientCopilotDrawer() {
                           `}
                         >
                           {msg.sender === 'user' ? (
-                            <div className="whitespace-pre-wrap font-medium">{msg.text}</div>
+                            <div className="space-y-2">
+                              {msg.attachments && msg.attachments.length > 0 && (
+                                <div className="flex flex-wrap gap-2 mb-1.5">
+                                  {msg.attachments.map((att) => (
+                                    <div key={att.id} className="rounded-xl overflow-hidden border border-white/20 bg-black/20 p-1 max-w-[200px]">
+                                      {att.type === 'image' ? (
+                                        <img
+                                          src={att.dataUrl}
+                                          alt={att.name}
+                                          className="max-h-36 max-w-full rounded-lg object-contain"
+                                        />
+                                      ) : (
+                                        <div className="flex items-center gap-1.5 p-1 text-[11px] text-white">
+                                          <FileText className="w-4 h-4 text-cyan-300 shrink-0" />
+                                          <span className="truncate">{att.name}</span>
+                                        </div>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                              {msg.text && <div className="whitespace-pre-wrap font-medium">{msg.text}</div>}
+                            </div>
                           ) : (
                             <>
                               {/* Zero-Hallucination Grounded Provenance Card */}
@@ -536,6 +630,79 @@ export default function AmbientCopilotDrawer() {
                                       <span className="text-[9px] text-slate-500">Tamper-Proof Audit</span>
                                     </div>
                                   )}
+                                </div>
+                              )}
+
+                              {/* Autonomous Tool Execution Trace */}
+                              {msg.inspectionSteps && msg.inspectionSteps.length > 0 && (
+                                <div className="mb-2.5 rounded-lg border border-slate-800/80 bg-slate-950/60 overflow-hidden text-[10.5px]">
+                                  <button
+                                    type="button"
+                                    onClick={() => setExpandedTraces((prev) => ({ ...prev, [msg.id]: !prev[msg.id] }))}
+                                    className="w-full flex items-center justify-between px-2.5 py-1.5 text-slate-400 hover:text-slate-200 hover:bg-slate-900/60 transition-colors"
+                                  >
+                                    <span className="flex items-center gap-1.5 text-[10px] font-mono text-blue-400">
+                                      <Activity className="w-3 h-3 text-blue-400" />
+                                      <span>Autonomous Execution Trace ({msg.inspectionSteps.length} internal checks executed)</span>
+                                    </span>
+                                    <ChevronDown className={`w-3 h-3 text-slate-500 transition-transform ${expandedTraces[msg.id] ? 'rotate-180' : ''}`} />
+                                  </button>
+                                  {expandedTraces[msg.id] && (
+                                    <div className="p-2.5 pt-1 space-y-1 border-t border-slate-800/60 bg-slate-950/90 font-mono text-[10px]">
+                                      {msg.inspectionSteps.map((step, sIdx) => (
+                                        <div key={sIdx} className="flex items-center gap-1.5 text-slate-300">
+                                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                                          <span>{step}</span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+
+                              {/* Pre-Flight Blast-Radius & Impact Assessment Card */}
+                              {msg.blastRadiusCard && (
+                                <div className="mb-3 p-3 rounded-xl border border-amber-500/40 bg-gradient-to-br from-amber-950/40 via-slate-900/80 to-slate-950 text-xs shadow-md">
+                                  <div className="flex items-center justify-between pb-2 border-b border-amber-500/20 mb-2.5">
+                                    <div className="flex items-center gap-1.5 text-amber-300 font-bold text-[11px]">
+                                      <ShieldAlert className="w-4 h-4 text-amber-400" />
+                                      <span>Pre-Flight Blast-Radius & Impact Assessment</span>
+                                    </div>
+                                    <span className="text-[9px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-semibold border border-amber-500/30 uppercase tracking-wider">
+                                      {msg.blastRadiusCard.action} &bull; {msg.blastRadiusCard.riskLevel} RISK
+                                    </span>
+                                  </div>
+
+                                  <div className="space-y-2 text-[11px]">
+                                    <div className="bg-slate-950/80 rounded-lg p-2.5 border border-slate-800/80">
+                                      <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block mb-1">Dependencies Checked Internally:</span>
+                                      <ul className="space-y-1 text-slate-300">
+                                        {msg.blastRadiusCard.dependenciesChecked.map((dep, dIdx) => (
+                                          <li key={dIdx} className="flex items-start gap-1.5 text-[10.5px]">
+                                            <Check className="w-3 h-3 text-emerald-400 shrink-0 mt-0.5" />
+                                            <span>{dep}</span>
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    </div>
+
+                                    <div className="bg-amber-950/30 rounded-lg p-2.5 border border-amber-900/40">
+                                      <span className="text-[10px] font-semibold text-amber-300 uppercase tracking-wider block mb-1">What Could Happen If We Proceed:</span>
+                                      <ul className="space-y-1 text-slate-200">
+                                        {msg.blastRadiusCard.potentialImpact.map((imp, iIdx) => (
+                                          <li key={iIdx} className="flex items-start gap-1.5 text-[10.5px]">
+                                            <AlertTriangle className="w-3 h-3 text-amber-400 shrink-0 mt-0.5" />
+                                            <span>{imp}</span>
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    </div>
+
+                                    <div className="p-2 rounded-lg bg-emerald-950/30 border border-emerald-800/40 text-[10px] text-emerald-300 flex items-center gap-1.5">
+                                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                      <span>Safety Guarantee: {msg.blastRadiusCard.rollbackPlan}</span>
+                                    </div>
+                                  </div>
                                 </div>
                               )}
 
@@ -610,9 +777,20 @@ export default function AmbientCopilotDrawer() {
                     ))}
 
                     {loading && (
-                      <div className="flex items-center gap-2 text-slate-400 text-xs py-2 bg-slate-900/60 border border-slate-800/80 px-3.5 py-2.5 rounded-2xl w-fit animate-pulse">
-                        <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
-                        <span>Analyzing live cloud telemetry and architecture...</span>
+                      <div className="flex items-center gap-2.5 text-slate-300 text-xs py-2 bg-gradient-to-r from-slate-900/95 via-slate-900/80 to-blue-950/40 border border-blue-500/30 px-3.5 py-2.5 rounded-2xl w-fit shadow-lg shadow-blue-950/20">
+                        <div className="relative flex items-center justify-center shrink-0">
+                          <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
+                          <span className="absolute w-2 h-2 rounded-full bg-blue-400 animate-ping opacity-75" />
+                        </div>
+                        <div className="flex flex-col gap-0.5">
+                          <div className="flex items-center gap-1.5">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                            <span className="font-semibold text-white text-[11px] tracking-tight">FinPilot Agent Active</span>
+                          </div>
+                          <span className="text-[11px] text-blue-200 font-mono tracking-tight animate-pulse">
+                            {agentActivityStatus || 'Analyzing live cloud telemetry and architecture...'}
+                          </span>
+                        </div>
                       </div>
                     )}
                     <div ref={messagesEndRef} />
@@ -650,30 +828,102 @@ export default function AmbientCopilotDrawer() {
                   </div>
 
                   {/* Prompt Input Box */}
-                  <div className="p-3 border-t border-slate-800 bg-slate-900/70">
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        handleSend();
-                      }}
-                      className="relative flex items-center"
-                    >
-                      <input
-                        type="text"
+                  <div className="p-3 border-t border-slate-800 bg-slate-900/90 flex flex-col gap-2">
+                    {/* Attachment Previews */}
+                    {attachments.length > 0 && (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {attachments.map((att) => (
+                          <div
+                            key={att.id}
+                            className="relative group rounded-xl border border-slate-700 bg-slate-950 p-1.5 flex items-center gap-2 max-w-[200px] shadow-md"
+                          >
+                            {att.type === 'image' ? (
+                              <img
+                                src={att.dataUrl}
+                                alt={att.name}
+                                className="w-9 h-9 rounded-lg object-cover border border-slate-800"
+                              />
+                            ) : (
+                              <div className="w-9 h-9 rounded-lg bg-blue-950/60 border border-blue-800/40 flex items-center justify-center shrink-0">
+                                <FileText className="w-4 h-4 text-blue-400" />
+                              </div>
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <span className="text-[11px] font-medium text-slate-200 truncate block">
+                                {att.name}
+                              </span>
+                              <span className="text-[9px] text-slate-500 font-mono">
+                                {att.size ? `${Math.round(att.size / 1024)} KB` : 'Attached'}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => removeAttachment(att.id)}
+                              className="p-1 rounded-full bg-slate-800 hover:bg-rose-600/80 text-slate-400 hover:text-white transition-colors"
+                              title="Remove attachment"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Hidden Native File Input */}
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      multiple
+                      accept="image/*,.json,.yaml,.yml,.tf,.txt,.csv,.log"
+                      onChange={handleFileSelect}
+                      className="hidden"
+                    />
+
+                    {/* Textarea Form */}
+                    <div className="relative flex items-end gap-1.5 bg-[#060a14] border border-slate-700/80 rounded-2xl p-1.5 shadow-inner focus-within:border-blue-500 transition-colors">
+                      {/* Attach Button */}
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        title="Attach image or config file (or paste directly)"
+                        className="p-2 text-slate-400 hover:text-blue-400 hover:bg-slate-800/60 rounded-xl transition-colors shrink-0 mb-0.5"
+                      >
+                        <Paperclip className="w-4 h-4" />
+                      </button>
+
+                      {/* Multi-line Auto-Expanding Textarea */}
+                      <textarea
+                        ref={textareaRef}
+                        rows={1}
                         value={inputPrompt}
                         onChange={(e) => setInputPrompt(e.target.value)}
-                        placeholder="Ask about this tab, RDS & ECS, cost spikes, or architecture..."
-                        className="w-full bg-[#060a14] border border-slate-700/80 rounded-xl pl-3.5 pr-10 py-2.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500 transition-colors shadow-inner"
+                        onPaste={handlePaste}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.shiftKey && !e.altKey) {
+                            e.preventDefault();
+                            handleSend();
+                          }
+                        }}
+                        placeholder="Ask about this tab, paste an image/architecture diagram, or press Alt+Enter for a new line..."
+                        className="w-full bg-transparent resize-none py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none max-h-36 min-h-[28px] leading-relaxed scrollbar-thin"
                       />
+
+                      {/* Send Button */}
                       <button
-                        type="submit"
-                        disabled={!inputPrompt.trim() || loading}
+                        type="button"
+                        onClick={() => handleSend()}
+                        disabled={(!inputPrompt.trim() && attachments.length === 0) || loading}
                         aria-label="Send message"
-                        className="absolute right-2 text-blue-400 hover:text-blue-300 disabled:text-slate-600 transition-colors p-1"
+                        className="p-2 text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:bg-slate-800 rounded-xl transition-all shrink-0 mb-0.5 shadow-sm"
                       >
-                        <Send className="w-4 h-4" />
+                        <Send className="w-3.5 h-3.5" />
                       </button>
-                    </form>
+                    </div>
+
+                    <div className="flex items-center justify-between px-1 text-[9px] text-slate-500">
+                      <span>Tip: Press <b>Enter</b> to send &bull; <b>Shift/Alt+Enter</b> for new line</span>
+                      <span>Paste screenshot directly</span>
+                    </div>
                   </div>
                 </div>
               )}

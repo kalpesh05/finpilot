@@ -24,20 +24,28 @@ import { getAwsServiceOriginInventory } from '@/lib/aws/service-inventory';
 export const revalidate = 0;
 
 export default async function DevOpsHubPage() {
-  const tenant = await getOrCreateDefaultTenant();
+  let tenantId = 'default-tenant';
+  let recommendations: any[] = [];
 
-  // Load active recommendations and the full service origin inventory
-  let recommendations = await db.computeRecommendation.findMany({
-    where: { tenantId: tenant.id, isActive: true },
-    orderBy: { estimatedMonthlySavingsUsd: 'desc' },
-  });
+  try {
+    const tenant = await getOrCreateDefaultTenant();
+    if (tenant?.id) {
+      tenantId = tenant.id;
+      recommendations = await db.computeRecommendation.findMany({
+        where: { tenantId: tenant.id, isActive: true },
+        orderBy: { estimatedMonthlySavingsUsd: 'desc' },
+      });
+    }
+  } catch (err) {
+    console.error('Error fetching recommendations in DevOpsHubPage:', err);
+  }
 
   // If DB has no recommendations yet, load from comprehensive inventory engine
-  const inventory = await getAwsServiceOriginInventory(tenant.id);
+  const inventory = await getAwsServiceOriginInventory(tenantId);
   if (recommendations.length === 0 && inventory.devopsInsights.length > 0) {
     recommendations = inventory.devopsInsights.map((ins) => ({
       id: ins.id,
-      tenantId: tenant.id,
+      tenantId,
       awsAccountId: inventory.summary.accountIdentifier,
       resourceType: ins.resourceType,
       resourceArn: `arn:aws:ec2:${inventory.summary.regionsUsed[0] || 'us-east-1'}:${inventory.summary.accountIdentifier}:resource/${ins.resourceId}`,

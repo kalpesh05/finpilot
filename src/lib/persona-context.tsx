@@ -10,7 +10,7 @@ import {
   LENS_DEFINITIONS,
 } from '@/lib/packaging/types';
 
-export type PersonaLens = 'executive' | 'devops' | 'finops' | 'all' | 'developer';
+export type PersonaLens = 'my_footprint' | 'executive' | 'devops' | 'finops' | 'all' | 'developer';
 
 export interface PersonaMetadata {
   id: PersonaLens;
@@ -24,6 +24,16 @@ export interface PersonaMetadata {
 }
 
 export const PERSONA_METADATA: Record<PersonaLens, PersonaMetadata> = {
+  my_footprint: {
+    id: 'my_footprint',
+    label: 'My Footprint (Discovered Stack)',
+    shortLabel: 'My Footprint',
+    tagline: 'Only services actively running or incurring spend in your connected AWS account',
+    targetRole: 'Engineers & Architects',
+    icon: '⚡',
+    badgeColor: 'emerald',
+    defaultToolCount: 8,
+  },
   executive: {
     id: 'executive',
     label: 'Executive & Finance',
@@ -99,6 +109,11 @@ interface PersonaContextType {
   showDataProvenance: boolean;
   toggleShowDataProvenance: () => void;
 
+  // Active AWS Footprint (Discovered Services)
+  footprintRoutes: string[] | null;
+  detectedServicesCount: number;
+  isFootprintLoading: boolean;
+
   // Progressive Disclosure: Simple vs Expert Mode
   viewMode: ViewMode;
   setViewMode: (mode: ViewMode) => void;
@@ -130,7 +145,10 @@ const LOCAL_STORAGE_VIEW_MODE_KEY = 'finpilot_view_mode';
 const LOCAL_STORAGE_EXECUTION_MODE_KEY = 'finpilot_execution_mode';
 
 export function PersonaProvider({ children }: { children: React.ReactNode }) {
-  const [activeLens, setActiveLensState] = useState<PersonaLens>('all');
+  const [activeLens, setActiveLensState] = useState<PersonaLens>('my_footprint');
+  const [footprintRoutes, setFootprintRoutes] = useState<string[] | null>(null);
+  const [detectedServicesCount, setDetectedServicesCount] = useState<number>(0);
+  const [isFootprintLoading, setIsFootprintLoading] = useState<boolean>(true);
   const [showAllRoutes, setShowAllRoutes] = useState<boolean>(false);
   const [hasSelectedPersona, setHasSelectedPersona] = useState<boolean>(true);
   const [showDataProvenance, setShowDataProvenance] = useState<boolean>(true);
@@ -140,6 +158,29 @@ export function PersonaProvider({ children }: { children: React.ReactNode }) {
   const [executionMode, setExecutionModeState] = useState<ExecutionMode>('auditor');
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [isHydrated, setIsHydrated] = useState<boolean>(false);
+
+  // Fetch live footprint from backend
+  useEffect(() => {
+    let isMounted = true;
+    async function loadFootprint() {
+      try {
+        const res = await fetch('/api/services/footprint');
+        const data = await res.json();
+        if (isMounted && data.activeRoutes) {
+          setFootprintRoutes(data.activeRoutes);
+          setDetectedServicesCount(data.detectedServices?.length || 0);
+        }
+      } catch (err) {
+        console.error('Failed to load active footprint:', err);
+      } finally {
+        if (isMounted) setIsFootprintLoading(false);
+      }
+    }
+    loadFootprint();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   // Rehydrate on client
   useEffect(() => {
@@ -152,8 +193,10 @@ export function PersonaProvider({ children }: { children: React.ReactNode }) {
       const storedViewMode = localStorage.getItem(LOCAL_STORAGE_VIEW_MODE_KEY) as ViewMode | null;
       const storedExecutionMode = localStorage.getItem(LOCAL_STORAGE_EXECUTION_MODE_KEY) as ExecutionMode | null;
 
-      if (storedLens && ['executive', 'devops', 'finops', 'all', 'developer'].includes(storedLens)) {
+      if (storedLens && ['my_footprint', 'executive', 'devops', 'finops', 'all', 'developer'].includes(storedLens)) {
         setActiveLensState(storedLens === 'developer' ? 'devops' : storedLens);
+      } else {
+        setActiveLensState('my_footprint');
       }
       setHasSelectedPersona(storedHasChosen === 'true');
       if (storedDataTags !== null) {
@@ -283,7 +326,7 @@ export function PersonaProvider({ children }: { children: React.ReactNode }) {
   const isRouteVisible = useCallback(
     (route: string): boolean => {
       const targetLens = showAllRoutes ? 'all' : (activeLens === 'developer' ? 'devops' : activeLens);
-      if (!isRouteInLens(route, targetLens as any)) {
+      if (!isRouteInLens(route, targetLens as any, footprintRoutes || undefined)) {
         return false;
       }
       if (!isRouteInActivePacks(route, activePacks)) {
@@ -291,7 +334,7 @@ export function PersonaProvider({ children }: { children: React.ReactNode }) {
       }
       return true;
     },
-    [activeLens, showAllRoutes, activePacks]
+    [activeLens, showAllRoutes, activePacks, footprintRoutes]
   );
 
   return (
@@ -306,6 +349,9 @@ export function PersonaProvider({ children }: { children: React.ReactNode }) {
         dismissFirstRunModal,
         showDataProvenance,
         toggleShowDataProvenance,
+        footprintRoutes,
+        detectedServicesCount,
+        isFootprintLoading,
         viewMode,
         setViewMode,
         toggleViewMode,

@@ -858,6 +858,22 @@ export default function DocsPage() {
               </p>
             </div>
           </div>
+
+          {/* Why FinPilot vs AWS Inbuilt Tools Callout */}
+          <div className="mt-4 pt-4 border-t border-slate-800/80 p-4 rounded-xl bg-slate-950/70 border border-slate-800 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+                Why FinPilot vs. Inbuilt AWS Tools (Cost Explorer, Compute Optimizer)?
+              </span>
+              <span className="text-[10px] px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 font-mono">
+                Active Prevention vs Retrospective Bills
+              </span>
+            </div>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              AWS Cost Explorer is a retrospective reporting dashboard with a 24-to-48 hour delay. It cannot stop costly code from merging, cannot automate zero-downtime fixes, does not scan 17+ regions simultaneously, does not attribute Kubernetes per-pod economics, and provides zero pre-flight blast-radius protection when deleting resources. FinPilot adds the missing <strong>action and governance layer</strong>: 1-click SDK remediations, shift-left Terraform pull request cost blocking, automated pre-deletion snapshots, and conversational live agent intelligence.
+            </p>
+          </div>
         </div>
 
         {/* ── Search and Filter Controls ─────────────────────────────────────── */}

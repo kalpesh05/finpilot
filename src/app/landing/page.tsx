@@ -26,7 +26,9 @@ import {
   Building2,
   Users,
   Globe,
-  HelpCircle
+  HelpCircle,
+  AlertTriangle,
+  XCircle
 } from 'lucide-react';
 
 export default function LandingPage() {
@@ -175,6 +177,10 @@ export default function LandingPage() {
       a: 'Instantly. Upon connecting your account or loading demo data, the engine audits your infrastructure for Quick Wins (e.g. converting legacy gp2 disks to gp3, terminating unattached zombie volumes, and right-sizing overprovisioned instances), generating savings within the first 5 minutes.',
     },
     {
+      q: 'Why should we use FinPilot if AWS already has Cost Explorer and Compute Optimizer for free?',
+      a: 'AWS native tools are fundamentally retrospective reporting dashboards with a 24–48 hour delay. They do not execute fixes, do not scan multi-region zombie assets simultaneously, do not understand Kubernetes pod economics, have zero pull request (shift-left) visibility, and offer zero pre-flight blast-radius protection. FinPilot provides 1-click zero-downtime automated fixes, safeguards mutations with automated backup snapshots, catches runaway anomalies before the bill arrives, and embeds directly into your developers’ GitHub PRs.',
+    },
+    {
       q: 'Is there a free trial or demo mode?',
       a: 'Yes! You can explore the entire platform right now using the built-in Interactive Demo Mode without connecting any AWS credentials or entering a credit card.',
     },
@@ -211,6 +217,7 @@ export default function LandingPage() {
 
           <div className="hidden md:flex items-center space-x-6 text-xs font-medium text-slate-300">
             <a href="#features" className="hover:text-white transition-colors">Features</a>
+            <a href="#vs-aws" className="text-cyan-400 hover:text-cyan-300 font-semibold transition-colors">Why FinPilot vs AWS?</a>
             <a href="#calculator" className="hover:text-white transition-colors">ROI Calculator</a>
             <a href="#pricing" className="hover:text-white transition-colors">Pricing</a>
             <a href="#security" className="hover:text-white transition-colors">Security</a>
@@ -420,6 +427,206 @@ export default function LandingPage() {
                 </div>
               );
             })}
+          </div>
+        </div>
+      </section>
+
+      {/* ── WHY FINPILOT VS AWS INBUILT TOOLS COMPARISON ────────────────────── */}
+      <section id="vs-aws" className="py-20 bg-gradient-to-b from-slate-950 via-slate-900/40 to-slate-950 border-b border-slate-800/60">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
+          <div className="text-center space-y-3 max-w-3xl mx-auto">
+            <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 text-xs font-semibold">
+              <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+              <span>The Architectural Reality</span>
+            </div>
+            <h2 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">
+              Why FinPilot Instead of Inbuilt AWS Tools?
+            </h2>
+            <p className="text-sm text-slate-400 leading-relaxed">
+              AWS native tools (Cost Explorer, Trusted Advisor, Compute Optimizer) are designed for <strong className="text-slate-200">reporting retrospective cloud spend</strong>. FinPilot is designed for <strong className="text-cyan-400">active prevention, pre-flight safety, and automated remediation</strong>.
+            </p>
+          </div>
+
+          {/* Key Differentiator Summary Cards */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 space-y-3 relative overflow-hidden">
+              <div className="w-10 h-10 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <h3 className="text-base font-bold text-white">AWS Shows You After the Bill Arrives</h3>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                AWS Cost Explorer lags by 24–48 hours. By the time a NAT Gateway loop or runaway batch task appears on your chart, the financial damage is already done. FinPilot detects statistical spikes in real-time.
+              </p>
+            </div>
+
+            <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 space-y-3 relative overflow-hidden">
+              <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
+                <ShieldCheck className="w-5 h-5" />
+              </div>
+              <h3 className="text-base font-bold text-white">Zero Pre-Flight Blast-Radius Safety</h3>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                AWS Console lets engineers delete unattached volumes or re-bind IPs with zero automated dependency analysis. FinPilot audits 14-day I/O, AZ matches, mount slots, and creates automatic rollback snapshots.
+              </p>
+            </div>
+
+            <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 space-y-3 relative overflow-hidden">
+              <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400">
+                <FileCode className="w-5 h-5" />
+              </div>
+              <h3 className="text-base font-bold text-white">Shift-Left Before You Deploy</h3>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                AWS has zero visibility into your Terraform code before it reaches production. FinPilot blocks expensive mistakes directly in GitHub PRs before a single dollar is billed.
+              </p>
+            </div>
+          </div>
+
+          {/* Deep Feature-by-Feature Comparison Table */}
+          <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-950/70 shadow-2xl">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-slate-800 bg-slate-900/80 text-slate-300">
+                  <th className="py-4 px-6 font-bold text-slate-200">Capability & Operational Feature</th>
+                  <th className="py-4 px-6 font-semibold text-slate-400 w-1/3">Inbuilt AWS Tools (Cost Explorer, Optimizer)</th>
+                  <th className="py-4 px-6 font-bold text-cyan-400 bg-cyan-950/20 border-l border-r border-cyan-500/20 w-1/3">
+                    FinPilot FinOps Platform
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/60 text-slate-300">
+                <tr className="hover:bg-slate-900/40 transition-colors">
+                  <td className="py-4 px-6 font-medium text-white">
+                    <span className="block font-semibold">1-Click Automated Remediation</span>
+                    <span className="text-[11px] text-slate-400">Execute zero-downtime fixes (gp2 ➔ gp3, zombie volumes)</span>
+                  </td>
+                  <td className="py-4 px-6 text-slate-400">
+                    <span className="inline-flex items-center gap-1.5 text-rose-400">
+                      <XCircle className="w-4 h-4 shrink-0" />
+                      <span>None. Suggests you manually configure in Console</span>
+                    </span>
+                  </td>
+                  <td className="py-4 px-6 font-medium text-emerald-300 bg-cyan-950/10 border-l border-r border-cyan-500/20">
+                    <span className="inline-flex items-center gap-1.5 text-emerald-400">
+                      <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+                      <span>1-Click Zero-Downtime AWS SDK execution</span>
+                    </span>
+                  </td>
+                </tr>
+
+                <tr className="hover:bg-slate-900/40 transition-colors">
+                  <td className="py-4 px-6 font-medium text-white">
+                    <span className="block font-semibold">Pre-Flight Blast-Radius Assessment</span>
+                    <span className="text-[11px] text-slate-400">Investigate "What could happen?" before deleting or binding</span>
+                  </td>
+                  <td className="py-4 px-6 text-slate-400">
+                    <span className="inline-flex items-center gap-1.5 text-rose-400">
+                      <XCircle className="w-4 h-4 shrink-0" />
+                      <span>None. Blindly executes deletions without safety nets</span>
+                    </span>
+                  </td>
+                  <td className="py-4 px-6 font-medium text-cyan-300 bg-cyan-950/10 border-l border-r border-cyan-500/20">
+                    <span className="inline-flex items-center gap-1.5 text-cyan-400">
+                      <CheckCircle2 className="w-4 h-4 shrink-0 text-cyan-400" />
+                      <span>Audits I/O, AZ matches, mount slots + auto-backup</span>
+                    </span>
+                  </td>
+                </tr>
+
+                <tr className="hover:bg-slate-900/40 transition-colors">
+                  <td className="py-4 px-6 font-medium text-white">
+                    <span className="block font-semibold">Shift-Left PR Cost Guard</span>
+                    <span className="text-[11px] text-slate-400">GitHub Actions comment card on Terraform pull requests</span>
+                  </td>
+                  <td className="py-4 px-6 text-slate-400">
+                    <span className="inline-flex items-center gap-1.5 text-rose-400">
+                      <XCircle className="w-4 h-4 shrink-0" />
+                      <span>Zero CI/CD pull request integration</span>
+                    </span>
+                  </td>
+                  <td className="py-4 px-6 font-medium text-emerald-300 bg-cyan-950/10 border-l border-r border-cyan-500/20">
+                    <span className="inline-flex items-center gap-1.5 text-emerald-400">
+                      <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+                      <span>Automated PR dollar diff + policy blocking</span>
+                    </span>
+                  </td>
+                </tr>
+
+                <tr className="hover:bg-slate-900/40 transition-colors">
+                  <td className="py-4 px-6 font-medium text-white">
+                    <span className="block font-semibold">Multi-Region Ghost/Zombie Asset Scanner</span>
+                    <span className="text-[11px] text-slate-400">Cross-region audit across all 17+ commercial AWS regions</span>
+                  </td>
+                  <td className="py-4 px-6 text-slate-400">
+                    <span className="inline-flex items-center gap-1.5 text-rose-400">
+                      <XCircle className="w-4 h-4 shrink-0" />
+                      <span>Must switch region dropdown 1-by-1 manually</span>
+                    </span>
+                  </td>
+                  <td className="py-4 px-6 font-medium text-cyan-300 bg-cyan-950/10 border-l border-r border-cyan-500/20">
+                    <span className="inline-flex items-center gap-1.5 text-cyan-400">
+                      <CheckCircle2 className="w-4 h-4 shrink-0 text-cyan-400" />
+                      <span>Simultaneous cross-region scan in 1 click</span>
+                    </span>
+                  </td>
+                </tr>
+
+                <tr className="hover:bg-slate-900/40 transition-colors">
+                  <td className="py-4 px-6 font-medium text-white">
+                    <span className="block font-semibold">Conversational AI Copilot with Real Execution</span>
+                    <span className="text-[11px] text-slate-400">Ask questions in plain English, paste architecture diagrams</span>
+                  </td>
+                  <td className="py-4 px-6 text-slate-400">
+                    <span className="inline-flex items-center gap-1.5 text-rose-400">
+                      <XCircle className="w-4 h-4 shrink-0" />
+                      <span>Q Developer is generic; doesn't audit live account drift</span>
+                    </span>
+                  </td>
+                  <td className="py-4 px-6 font-medium text-cyan-300 bg-cyan-950/10 border-l border-r border-cyan-500/20">
+                    <span className="inline-flex items-center gap-1.5 text-cyan-400">
+                      <CheckCircle2 className="w-4 h-4 shrink-0 text-cyan-400" />
+                      <span>Multimodal chat, verified live data, internal queries</span>
+                    </span>
+                  </td>
+                </tr>
+
+                <tr className="hover:bg-slate-900/40 transition-colors">
+                  <td className="py-4 px-6 font-medium text-white">
+                    <span className="block font-semibold">Kubernetes Pod Economics (EKS / GKE)</span>
+                    <span className="text-[11px] text-slate-400">Per-namespace and per-pod memory/CPU dollar attribution</span>
+                  </td>
+                  <td className="py-4 px-6 text-slate-400">
+                    <span className="inline-flex items-center gap-1.5 text-rose-400">
+                      <XCircle className="w-4 h-4 shrink-0" />
+                      <span>Only shows monolithic EC2 instance node charges</span>
+                    </span>
+                  </td>
+                  <td className="py-4 px-6 font-medium text-cyan-300 bg-cyan-950/10 border-l border-r border-cyan-500/20">
+                    <span className="inline-flex items-center gap-1.5 text-cyan-400">
+                      <CheckCircle2 className="w-4 h-4 shrink-0 text-cyan-400" />
+                      <span>Granular namespace cost breakdown & Karpenter tuning</span>
+                    </span>
+                  </td>
+                </tr>
+
+                <tr className="hover:bg-slate-900/40 transition-colors">
+                  <td className="py-4 px-6 font-medium text-white">
+                    <span className="block font-semibold">Automated Schedule & Redundancy Recognition</span>
+                    <span className="text-[11px] text-slate-400">Discovers existing EventBridge/tags before proposing changes</span>
+                  </td>
+                  <td className="py-4 px-6 text-slate-400">
+                    <span className="inline-flex items-center gap-1.5 text-rose-400">
+                      <XCircle className="w-4 h-4 shrink-0" />
+                      <span>No awareness; blindly suggests duplicate schedules</span>
+                    </span>
+                  </td>
+                  <td className="py-4 px-6 font-medium text-cyan-300 bg-cyan-950/10 border-l border-r border-cyan-500/20">
+                    <span className="inline-flex items-center gap-1.5 text-cyan-400">
+                      <CheckCircle2 className="w-4 h-4 shrink-0 text-cyan-400" />
+                      <span>Detects standby & ECS schedules; avoids duplication</span>
+                    </span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
       </section>

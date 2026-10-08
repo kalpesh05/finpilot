@@ -47,36 +47,58 @@ export default async function DashboardPage() {
     return <LandingPage />;
   }
 
-  const connection = await db.awsConnection.findFirst({
-    where: { tenantId: tenant.id, isDefault: true },
-  }) || await db.awsConnection.findFirst({
-    where: { tenantId: tenant.id },
-  });
+  if (!tenant?.id) {
+    return <LandingPage />;
+  }
+
+  let connection: any = null;
+  let costSnapshots: any[] = [];
+  let forecast: any = null;
+  let recommendations: any[] = [];
+  let budgets: any[] = [];
+  let rankedActions: any[] = [];
+  let remediations: any[] = [];
+
+  try {
+    connection = await db.awsConnection.findFirst({
+      where: { tenantId: tenant.id, isDefault: true },
+    }) || await db.awsConnection.findFirst({
+      where: { tenantId: tenant.id },
+    });
+
+    const [cSnap, fCast, recs, bgts, rActions, rems] = await Promise.all([
+      db.costDailySnapshot.findMany({
+        where: { tenantId: tenant.id },
+        orderBy: { usageDate: 'asc' },
+      }).catch(() => []),
+      db.costForecast.findFirst({
+        where: { tenantId: tenant.id },
+        orderBy: { updatedAt: 'desc' },
+      }).catch(() => null),
+      db.computeRecommendation.findMany({
+        where: { tenantId: tenant.id, isActive: true },
+        orderBy: { estimatedMonthlySavingsUsd: 'desc' },
+      }).catch(() => []),
+      db.budgetCache.findMany({
+        where: { tenantId: tenant.id },
+      }).catch(() => []),
+      getRankedActionList(tenant.id).catch(() => []),
+      db.remediationAction.findMany({
+        where: { tenantId: tenant.id },
+      }).catch(() => []),
+    ]);
+
+    costSnapshots = cSnap;
+    forecast = fCast;
+    recommendations = recs;
+    budgets = bgts;
+    rankedActions = rActions;
+    remediations = rems;
+  } catch (err) {
+    console.error('Error fetching dashboard metrics:', err);
+  }
 
   const isConnected = connection && connection.connectionStatus === 'active';
-
-  // Fetch metrics if connected
-  const [costSnapshots, forecast, recommendations, budgets, rankedActions, remediations] = await Promise.all([
-    db.costDailySnapshot.findMany({
-      where: { tenantId: tenant.id },
-      orderBy: { usageDate: 'asc' },
-    }),
-    db.costForecast.findFirst({
-      where: { tenantId: tenant.id },
-      orderBy: { updatedAt: 'desc' },
-    }),
-    db.computeRecommendation.findMany({
-      where: { tenantId: tenant.id, isActive: true },
-      orderBy: { estimatedMonthlySavingsUsd: 'desc' },
-    }),
-    db.budgetCache.findMany({
-      where: { tenantId: tenant.id },
-    }),
-    getRankedActionList(tenant.id),
-    db.remediationAction.findMany({
-      where: { tenantId: tenant.id },
-    }),
-  ]);
 
   const realizedSavingsMonthly = remediations.reduce((acc, curr) => acc + curr.savingsUsd, 0) || 380.00;
 

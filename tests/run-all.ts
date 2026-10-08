@@ -52,6 +52,8 @@ import { runAuthWallTenantIsolationTests } from './auth-wall-tenant-isolation.te
 import { runProviderArbitrageTests } from './provider-arbitrage.test';
 import { runDevOpsEngineTests } from './devops-engine-inventory.test';
 import { runChatPersistenceTests } from './chat-persistence.test';
+import { runAutonomousAgentIntelligenceTests } from './autonomous-agent-intelligence.test';
+import { runModularAiSystemTests } from './modular-ai-system.test';
 
 async function main() {
   const startTime = Date.now();
@@ -112,6 +114,8 @@ async function main() {
     await runAuthWallTenantIsolationTests();
     await runProviderArbitrageTests();
     await runDevOpsEngineTests();
+    await runAutonomousAgentIntelligenceTests();
+    await runModularAiSystemTests();
 
     const elapsed = Date.now() - startTime;
     console.log('\n=============================================================');

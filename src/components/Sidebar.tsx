@@ -156,7 +156,7 @@ const BADGE_STYLES: Record<string, string> = {
   indigo: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30',
 };
 
-const LENSES: PersonaLens[] = ['executive', 'devops', 'finops', 'all'];
+const LENSES: PersonaLens[] = ['my_footprint', 'finops', 'devops', 'executive', 'all'];
 
 export default function Sidebar({
   connectionStatus = 'disconnected',
@@ -267,8 +267,8 @@ export default function Sidebar({
             <span className="text-slate-500 font-mono lowercase">{totalVisibleCount} tools</span>
           </div>
 
-          {/* 4 Segmented Buttons */}
-          <div className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-slate-900 border border-slate-800 shadow-inner">
+          {/* 5 Segmented Buttons */}
+          <div className="grid grid-cols-5 gap-0.5 p-0.5 rounded-lg bg-slate-900 border border-slate-800 shadow-inner">
             {LENSES.map((lens) => {
               const meta = PERSONA_METADATA[lens];
               const isSelected = activeLens === lens;
@@ -424,6 +424,26 @@ export default function Sidebar({
 
       {/* ── Footer ────────────────────────────────────────────────────────── */}
       <div className="shrink-0 border-t border-slate-800/80 p-2 space-y-1.5">
+        {/* Footprint Copilot Navigator Callout */}
+        {activeLens === 'my_footprint' && !isCollapsed && (
+          <div className="p-2.5 rounded-lg bg-gradient-to-r from-indigo-950/40 to-blue-950/40 border border-indigo-500/30 text-[11px] space-y-1.5 shadow-sm">
+            <div className="flex items-center space-x-1.5 text-indigo-300 font-semibold text-[10px]">
+              <Bot className="w-3.5 h-3.5 text-indigo-400" />
+              <span>Explore Unlisted Services?</span>
+            </div>
+            <p className="text-[10px] text-slate-400 leading-tight">
+              Only active services for your account are shown. Ask AI Copilot to size, architect, or navigate to new AWS services.
+            </p>
+            <Link
+              href="/copilot"
+              className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-400 hover:text-indigo-300 transition-colors"
+            >
+              <span>Ask Copilot Navigator</span>
+              <span>&rarr;</span>
+            </Link>
+          </div>
+        )}
+
         {/* Persona quick status */}
         {!isCollapsed && (
           <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-slate-900/60 border border-slate-800 text-[10px] text-slate-400">

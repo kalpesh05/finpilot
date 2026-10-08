@@ -49,6 +49,7 @@ export default function AutopilotActionCenterPage() {
   const [expandedActionId, setExpandedActionId] = useState<string | null>(null);
   const [executingSingleId, setExecutingSingleId] = useState<string | null>(null);
   const [prodConfirmed, setProdConfirmed] = useState<Record<string, boolean>>({});
+  const [feedbackMsg, setFeedbackMsg] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
 
   // IAM Permission Sentinel
   const [permissionTier, setPermissionTier] = useState<PermissionTier>('SAFE_QUICK_WINS');
@@ -74,6 +75,7 @@ export default function AutopilotActionCenterPage() {
   // Master "1-Click Optimize All Safe Wins"
   const handleBatchOptimize = async () => {
     setIsBatchRunning(true);
+    setFeedbackMsg(null);
     setBatchProgress(15);
     setBatchMessage('Running Pre-Flight Permission Sentinel on all safe targets...');
 
@@ -120,15 +122,24 @@ export default function AutopilotActionCenterPage() {
         });
       }
 
+      setFeedbackMsg({
+        type: 'success',
+        text: `Batch Optimization Succeeded: ${result.executedCount} action(s) executed and saved to ledger (+$${result.monthlySavingsUnlockedUsd.toFixed(2)}/mo unlocked).`,
+      });
+
       setTimeout(() => {
         setIsBatchRunning(false);
         setBatchProgress(0);
         setBatchMessage('');
       }, 3500);
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
       setIsBatchRunning(false);
       setBatchMessage('Failed to execute batch run.');
+      setFeedbackMsg({
+        type: 'error',
+        text: err.message || 'Batch execution encountered an error.',
+      });
     }
   };
 
@@ -136,6 +147,18 @@ export default function AutopilotActionCenterPage() {
   const handleExecuteSingle = async (action: AutopilotAction) => {
     setExecutingSingleId(action.id);
     setBlockedActionCheck(null);
+    setFeedbackMsg(null);
+
+    // Blast-Radius Guardrail: Require manual confirmation for production resources
+    if (action.isProduction && !prodConfirmed[action.id]) {
+      setExpandedActionId(action.id);
+      setFeedbackMsg({
+        type: 'error',
+        text: `Production Safety Guardrail: "${action.title}" is a production-tagged workload. Please inspect the playbook below and tick the blast-radius confirmation checkbox before executing.`,
+      });
+      setExecutingSingleId(null);
+      return;
+    }
 
     // Pre-flight permission test
     const permCheck = verifyPermissionForAction(action.actionType, permissionTier, action.resourceArn);
@@ -169,11 +192,24 @@ export default function AutopilotActionCenterPage() {
             realizedMonthlySavingsUsd: summary.realizedMonthlySavingsUsd + action.monthlySavingsUsd,
           });
         }
+        setFeedbackMsg({
+          type: 'success',
+          text: data.message || `Successfully executed ${action.title}! Action recorded with 72-hour rollback hold.`,
+        });
       } else if (data.status === 'permission_blocked') {
         setBlockedActionCheck(permCheck);
+      } else {
+        setFeedbackMsg({
+          type: 'error',
+          text: data.message || data.error || 'Execution halted due to safety constraint violation.',
+        });
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      setFeedbackMsg({
+        type: 'error',
+        text: err.message || 'Failed to execute action due to a network error.',
+      });
     } finally {
       setExecutingSingleId(null);
     }
@@ -365,6 +401,34 @@ export default function AutopilotActionCenterPage() {
               setBlockedActionCheck(null);
             }}
           />
+        </div>
+      )}
+
+      {/* Action Execution Feedback Alert Banner */}
+      {feedbackMsg && (
+        <div
+          className={`p-4 rounded-xl border flex items-start justify-between gap-3 animate-in fade-in zoom-in-95 duration-200 ${
+            feedbackMsg.type === 'success'
+              ? 'bg-emerald-950/30 border-emerald-500/40 text-emerald-200'
+              : 'bg-amber-950/30 border-amber-500/40 text-amber-200'
+          }`}
+        >
+          <div className="flex items-start gap-2.5">
+            {feedbackMsg.type === 'success' ? (
+              <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+            ) : (
+              <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+            )}
+            <div className="text-xs leading-relaxed font-medium">
+              {feedbackMsg.text}
+            </div>
+          </div>
+          <button
+            onClick={() => setFeedbackMsg(null)}
+            className="text-slate-400 hover:text-white text-xs shrink-0 px-2 py-0.5 rounded hover:bg-slate-800/60"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 

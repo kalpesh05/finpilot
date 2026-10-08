@@ -25,10 +25,17 @@ import {
   MessageSquare,
   ChevronLeft,
   ChevronRight,
-  Search
+  Search,
+  Activity,
+  ShieldAlert,
+  ChevronDown,
+  Paperclip,
+  Image as ImageIcon,
+  FileText,
+  X
 } from 'lucide-react';
 import MarkdownViewer from '@/components/MarkdownViewer';
-import { useChat, ChatMessage } from '@/lib/chat-context';
+import { useChat, ChatMessage, ChatAttachment } from '@/lib/chat-context';
 
 const STARTER_PROMPTS = [
   { label: 'Why did NAT Gateway spike?', icon: AlertTriangle },
@@ -45,6 +52,7 @@ export default function CopilotPage() {
     currentSession,
     messages,
     loading,
+    agentActivityStatus,
     sendMessage,
     createNewSession,
     switchSession,
@@ -52,26 +60,91 @@ export default function CopilotPage() {
   } = useChat();
 
   const [inputPrompt, setInputPrompt] = useState('');
+  const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showSidebar, setShowSidebar] = useState(true);
   const [sessionSearch, setSessionSearch] = useState('');
+  const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
   const chatEndRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, loading]);
 
+  // Auto-resize textarea as user types
+  useEffect(() => {
+    if (textareaRef.current) {
+      textareaRef.current.style.height = 'auto';
+      textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 160)}px`;
+    }
+  }, [inputPrompt]);
+
+  // Handle clipboard paste of images
+  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = e.clipboardData.items;
+    if (!items) return;
+
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (item.type.indexOf('image') !== -1) {
+        e.preventDefault();
+        const file = item.getAsFile();
+        if (file) {
+          processFile(file);
+        }
+      }
+    }
+  };
+
+  const processFile = (file: File) => {
+    const isImage = file.type.startsWith('image/');
+    const reader = new FileReader();
+    reader.onload = (loadEvent) => {
+      const dataUrl = loadEvent.target?.result as string;
+      if (dataUrl) {
+        const newAttachment: ChatAttachment = {
+          id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          type: isImage ? 'image' : 'file',
+          dataUrl,
+          name: file.name || `Pasted_Image_${Date.now().toString().slice(-4)}.png`,
+          size: file.size,
+          mimeType: file.type,
+        };
+        setAttachments((prev) => [...prev, newAttachment]);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    Array.from(files).forEach((file) => processFile(file));
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
+  const removeAttachment = (id: string) => {
+    setAttachments((prev) => prev.filter((a) => a.id !== id));
+  };
+
   const handleSend = async (messageText?: string) => {
     const textToSend = messageText || inputPrompt;
-    if (!textToSend.trim() || loading) return;
+    if ((!textToSend.trim() && attachments.length === 0) || loading) return;
 
+    const currentAttachments = [...attachments];
     setInputPrompt('');
-    await sendMessage(textToSend, '/copilot');
+    setAttachments([]);
+    await sendMessage(textToSend, '/copilot', currentAttachments);
   };
 
   const handleNewChat = () => {
     createNewSession();
     setInputPrompt('');
+    setAttachments([]);
   };
 
   const handleCopy = (id: string, code: string) => {
@@ -329,9 +402,104 @@ export default function CopilotPage() {
                   </div>
                 )}
 
+                {/* Autonomous Tool Execution Trace */}
+                {msg.inspectionSteps && msg.inspectionSteps.length > 0 && (
+                  <div className="mb-3 rounded-lg border border-slate-800/80 bg-slate-900/60 overflow-hidden text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setExpandedTraces((prev) => ({ ...prev, [msg.id]: !prev[msg.id] }))}
+                      className="w-full flex items-center justify-between px-3 py-2 text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 transition-colors"
+                    >
+                      <span className="flex items-center gap-2 font-mono text-[11px] text-blue-400">
+                        <Activity className="w-3.5 h-3.5 text-blue-400" />
+                        <span>Autonomous Execution Trace ({msg.inspectionSteps.length} internal checks executed)</span>
+                      </span>
+                      <ChevronDown className={`w-3.5 h-3.5 text-slate-500 transition-transform ${expandedTraces[msg.id] ? 'rotate-180' : ''}`} />
+                    </button>
+                    {expandedTraces[msg.id] && (
+                      <div className="p-3 pt-1 space-y-1.5 border-t border-slate-800/60 bg-slate-950 font-mono text-[10.5px]">
+                        {msg.inspectionSteps.map((step, sIdx) => (
+                          <div key={sIdx} className="flex items-center gap-2 text-slate-300">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                            <span>{step}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Pre-Flight Blast-Radius & Impact Assessment Card */}
+                {msg.blastRadiusCard && (
+                  <div className="mb-3 p-3.5 rounded-xl border border-amber-500/40 bg-gradient-to-br from-amber-950/40 via-slate-900/80 to-slate-950 text-xs shadow-md">
+                    <div className="flex items-center justify-between pb-2 border-b border-amber-500/20 mb-2.5">
+                      <div className="flex items-center gap-2 text-amber-300 font-bold text-xs">
+                        <ShieldAlert className="w-4 h-4 text-amber-400" />
+                        <span>Pre-Flight Blast-Radius & Impact Assessment</span>
+                      </div>
+                      <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-semibold border border-amber-500/30 uppercase tracking-wider">
+                        {msg.blastRadiusCard.action} &bull; {msg.blastRadiusCard.riskLevel} RISK
+                      </span>
+                    </div>
+
+                    <div className="space-y-2 text-xs">
+                      <div className="bg-slate-950/80 rounded-lg p-2.5 border border-slate-800/80">
+                        <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block mb-1">Dependencies Checked Internally:</span>
+                        <ul className="space-y-1 text-slate-300">
+                          {msg.blastRadiusCard.dependenciesChecked.map((dep, dIdx) => (
+                            <li key={dIdx} className="flex items-start gap-1.5 text-[11px]">
+                              <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                              <span>{dep}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+
+                      <div className="bg-amber-950/30 rounded-lg p-2.5 border border-amber-900/40">
+                        <span className="text-[10px] font-semibold text-amber-300 uppercase tracking-wider block mb-1">What Could Happen If We Proceed:</span>
+                        <ul className="space-y-1 text-slate-200">
+                          {msg.blastRadiusCard.potentialImpact.map((imp, iIdx) => (
+                            <li key={iIdx} className="flex items-start gap-1.5 text-[11px]">
+                              <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                              <span>{imp}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+
+                      <div className="p-2.5 rounded-lg bg-emerald-950/30 border border-emerald-800/40 text-[11px] text-emerald-300 flex items-center gap-2">
+                        <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                        <span>Safety Guarantee: {msg.blastRadiusCard.rollbackPlan}</span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 {/* Message text formatted with MarkdownViewer */}
                 {msg.sender === 'user' ? (
-                  <div className="whitespace-pre-wrap font-medium">{msg.text}</div>
+                  <div className="space-y-2">
+                    {msg.attachments && msg.attachments.length > 0 && (
+                      <div className="flex flex-wrap gap-2 mb-1.5">
+                        {msg.attachments.map((att) => (
+                          <div key={att.id} className="rounded-xl overflow-hidden border border-white/20 bg-black/20 p-1.5 max-w-[240px]">
+                            {att.type === 'image' ? (
+                              <img
+                                src={att.dataUrl}
+                                alt={att.name}
+                                className="max-h-48 max-w-full rounded-lg object-contain"
+                              />
+                            ) : (
+                              <div className="flex items-center gap-2 p-1 text-xs text-white">
+                                <FileText className="w-4 h-4 text-cyan-300 shrink-0" />
+                                <span className="truncate">{att.name}</span>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {msg.text && <div className="whitespace-pre-wrap font-medium">{msg.text}</div>}
+                  </div>
                 ) : (
                   <MarkdownViewer content={msg.text} />
                 )}
@@ -403,11 +571,22 @@ export default function CopilotPage() {
             </div>
           ))}
 
-          {/* Loading Bubble */}
+          {/* Dynamic Agent Activity Status Tracker */}
           {loading && (
-            <div className="flex items-center space-x-2 text-xs text-slate-400 bg-slate-950 border border-slate-800 px-4 py-3 rounded-2xl w-fit">
-              <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
-              <span>AI Copilot is analyzing live database cost snapshots & playbooks...</span>
+            <div className="flex items-center gap-3 text-xs text-slate-300 bg-gradient-to-r from-slate-950 via-slate-900 to-blue-950/40 border border-blue-500/30 px-4 py-3 rounded-2xl w-fit shadow-lg shadow-blue-950/20">
+              <div className="relative flex items-center justify-center shrink-0">
+                <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
+                <span className="absolute w-2 h-2 rounded-full bg-blue-400 animate-ping opacity-75" />
+              </div>
+              <div className="flex flex-col gap-0.5">
+                <div className="flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  <span className="font-semibold text-white text-xs">FinPilot Agent Active</span>
+                </div>
+                <span className="text-xs text-blue-200 font-mono animate-pulse">
+                  {agentActivityStatus || 'Analyzing live cloud telemetry and architecture...'}
+                </span>
+              </div>
             </div>
           )}
 
@@ -415,37 +594,110 @@ export default function CopilotPage() {
         </div>
 
         {/* Query Input Box (Pinned to bottom) */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            handleSend();
-          }}
-          className="shrink-0 relative flex items-center pt-1"
-        >
+        <div className="shrink-0 flex flex-col gap-2 pt-1">
+          {/* Attachment Previews */}
+          {attachments.length > 0 && (
+            <div className="flex flex-wrap gap-2 px-1">
+              {attachments.map((att) => (
+                <div
+                  key={att.id}
+                  className="relative group rounded-xl border border-slate-700 bg-slate-900/90 p-2 flex items-center gap-2.5 max-w-[240px] shadow-md"
+                >
+                  {att.type === 'image' ? (
+                    <img
+                      src={att.dataUrl}
+                      alt={att.name}
+                      className="w-10 h-10 rounded-lg object-cover border border-slate-800"
+                    />
+                  ) : (
+                    <div className="w-10 h-10 rounded-lg bg-blue-950/60 border border-blue-800/40 flex items-center justify-center shrink-0">
+                      <FileText className="w-5 h-5 text-blue-400" />
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <span className="text-xs font-semibold text-slate-200 truncate block">
+                      {att.name}
+                    </span>
+                    <span className="text-[10px] text-slate-500 font-mono">
+                      {att.size ? `${Math.round(att.size / 1024)} KB` : 'Attached'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => removeAttachment(att.id)}
+                    className="p-1 rounded-full bg-slate-800 hover:bg-rose-600/80 text-slate-400 hover:text-white transition-colors"
+                    title="Remove attachment"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Hidden File Picker Input */}
           <input
-            type="text"
-            value={inputPrompt}
-            onChange={(e) => setInputPrompt(e.target.value)}
-            placeholder="Ask a question about your AWS costs, anomalies, or architecture..."
-            disabled={loading}
-            className="w-full bg-slate-900 border border-slate-800 focus:border-blue-500 rounded-2xl px-4 py-3.5 pr-24 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none shadow-lg"
+            ref={fileInputRef}
+            type="file"
+            multiple
+            accept="image/*,.json,.yaml,.yml,.tf,.txt,.csv,.log"
+            onChange={handleFileSelect}
+            className="hidden"
           />
 
-          <button
-            type="submit"
-            disabled={!inputPrompt.trim() || loading}
-            className="absolute right-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white font-semibold text-xs flex items-center space-x-1.5 shadow transition-all"
-          >
-            {loading ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <>
-                <span>Ask</span>
-                <Send className="w-3.5 h-3.5" />
-              </>
-            )}
-          </button>
-        </form>
+          {/* Input Box Card */}
+          <div className="relative flex items-end gap-2 bg-slate-900 border border-slate-800 focus-within:border-blue-500 rounded-2xl p-2 shadow-lg transition-colors">
+            {/* Attach Button */}
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              title="Attach diagram screenshot or config file (or paste with Cmd+V / Ctrl+V)"
+              className="p-2.5 text-slate-400 hover:text-blue-400 hover:bg-slate-800/80 rounded-xl transition-colors shrink-0 mb-0.5"
+            >
+              <Paperclip className="w-4 h-4" />
+            </button>
+
+            {/* Multi-line Auto-Expanding Textarea */}
+            <textarea
+              ref={textareaRef}
+              rows={1}
+              value={inputPrompt}
+              onChange={(e) => setInputPrompt(e.target.value)}
+              onPaste={handlePaste}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.altKey) {
+                  e.preventDefault();
+                  handleSend();
+                }
+              }}
+              placeholder="Ask about costs, anomalies, or architecture (paste diagram or press Alt+Enter for new line)..."
+              disabled={loading}
+              className="w-full bg-transparent resize-none py-2 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none max-h-40 min-h-[36px] leading-relaxed scrollbar-thin"
+            />
+
+            {/* Send Button */}
+            <button
+              type="button"
+              onClick={() => handleSend()}
+              disabled={(!inputPrompt.trim() && attachments.length === 0) || loading}
+              className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:bg-slate-800 text-white font-semibold text-xs flex items-center space-x-1.5 shadow transition-all shrink-0 mb-0.5"
+            >
+              {loading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <>
+                  <span>Ask</span>
+                  <Send className="w-3.5 h-3.5" />
+                </>
+              )}
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between px-2 text-[10px] text-slate-500">
+            <span>Press <b>Enter</b> to send &bull; <b>Shift+Enter</b> or <b>Alt+Enter</b> for new line</span>
+            <span>Attach or paste image / architecture diagrams</span>
+          </div>
+        </div>
       </div>
     </div>
   );

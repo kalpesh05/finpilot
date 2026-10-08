@@ -33,6 +33,7 @@ import {
   CommitmentTerm,
   HourlyComputePoint,
 } from '@/lib/sp-autopilot/types';
+import { simulateSavingsPlans } from '@/lib/sp-autopilot/commitment-engine';
 import SubNavTabs from '@/components/SubNavTabs';
 
 const COMMITMENTS_SUB_TABS = [
@@ -41,8 +42,8 @@ const COMMITMENTS_SUB_TABS = [
 ];
 
 export default function SpAutopilotPage() {
-  const [data, setData] = useState<SpSimulationResult | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<SpSimulationResult>(() => simulateSavingsPlans('balanced', '1yr_partial_upfront'));
+  const [loading, setLoading] = useState(false);
   const [strategy, setStrategy] = useState<CommitmentStrategyType>('balanced');
   const [term, setTerm] = useState<CommitmentTerm>('1yr_partial_upfront');
   const [activeTab, setActiveTab] = useState<'profile' | 'downside' | 'ladder' | 'iac'>('profile');

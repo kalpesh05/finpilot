@@ -11,16 +11,22 @@ export async function POST(req: Request) {
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized: Session required' }, { status: 401 });
     }
-    const { message, route, history, sessionId } = await req.json();
+    const { message, route, history, sessionId, attachments } = await req.json();
 
-    if (!message || typeof message !== 'string') {
-      return NextResponse.json({ error: 'Valid message prompt is required' }, { status: 400 });
+    if ((!message || typeof message !== 'string') && (!attachments || !Array.isArray(attachments) || attachments.length === 0)) {
+      return NextResponse.json({ error: 'Valid message prompt or attachment is required' }, { status: 400 });
     }
+
+    const effectiveMessage = (message && typeof message === 'string' && message.trim())
+      ? message.trim()
+      : (Array.isArray(attachments) && attachments.length > 0
+          ? `Please analyze the attached file(s): ${attachments.map((a: any) => a.name || 'file').join(', ')}`
+          : 'Explain current AWS architecture');
 
     // If sessionId provided, record user message in database
     if (sessionId && typeof sessionId === 'string') {
       try {
-        const titleSnippet = message.slice(0, 42).trim();
+        const titleSnippet = effectiveMessage.slice(0, 42).trim();
         await db.copilotChatSession.upsert({
           where: { id: sessionId },
           create: {
@@ -40,7 +46,7 @@ export async function POST(req: Request) {
           data: {
             sessionId,
             sender: 'user',
-            text: message,
+            text: effectiveMessage,
             timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           },
         });
@@ -49,9 +55,10 @@ export async function POST(req: Request) {
       }
     }
 
-    const response = await processCopilotQuery(session.tenantId, message, {
+    const response = await processCopilotQuery(session.tenantId, effectiveMessage, {
       route: typeof route === 'string' ? route : undefined,
       history: Array.isArray(history) ? history : undefined,
+      attachments: Array.isArray(attachments) ? attachments : undefined,
     });
 
     // Save assistant reply to database

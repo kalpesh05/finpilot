@@ -13,7 +13,7 @@ export default function PersonaLensSwitcher() {
     toggleShowDataProvenance,
   } = usePersona();
 
-  const lenses: PersonaLens[] = ['executive', 'devops', 'finops', 'all'];
+  const lenses: PersonaLens[] = ['my_footprint', 'finops', 'devops', 'executive', 'all'];
 
   return (
     <div className="flex items-center gap-1.5" aria-label="Perspective view switcher">
