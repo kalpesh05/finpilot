@@ -508,10 +508,15 @@ export default function CopilotPage() {
                 {msg.codeSnippet && (
                   <div className="mt-3 space-y-1.5 border border-slate-800 rounded-xl overflow-hidden bg-slate-900">
                     <div className="bg-slate-950 px-3 py-2 border-b border-slate-800 flex items-center justify-between text-[11px]">
-                      <span className="font-mono text-slate-400 flex items-center space-x-1.5">
-                        <Terminal className="w-3.5 h-3.5 text-blue-400" />
-                        <span>{msg.codeSnippet.title}</span>
-                      </span>
+                      <div className="flex items-center space-x-2">
+                        <span className="font-mono text-slate-400 flex items-center space-x-1.5">
+                          <Terminal className="w-3.5 h-3.5 text-blue-400" />
+                          <span>{msg.codeSnippet.title}</span>
+                        </span>
+                        <span className="hidden sm:inline-block text-[9.5px] px-1.5 py-0.2 rounded bg-slate-800 text-slate-400 border border-slate-700 font-sans">
+                          Optional Manual CLI &bull; 1-Click Action in Table
+                        </span>
+                      </div>
                       <button
                         onClick={() => handleCopy(msg.id, msg.codeSnippet!.code)}
                         className="flex items-center space-x-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors text-[10px]"
