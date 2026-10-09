@@ -62,6 +62,7 @@ export async function GET() {
           } : undefined,
           s3Bucket: liveS3[0] ? { name: liveS3[0].bucketName, region: liveS3[0].region } : undefined,
           lambdaFunction: liveLambda[0] ? { name: liveLambda[0].functionName, runtime: liveLambda[0].runtime } : undefined,
+          isLiveAws: true,
         };
         isLiveAws = true;
       } catch (err: any) {

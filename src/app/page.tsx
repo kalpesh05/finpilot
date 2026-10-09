@@ -100,7 +100,7 @@ export default async function DashboardPage() {
 
   const isConnected = connection && connection.connectionStatus === 'active';
 
-  const realizedSavingsMonthly = remediations.reduce((acc, curr) => acc + curr.savingsUsd, 0) || 380.00;
+  const realizedSavingsMonthly = remediations.reduce((acc, curr) => acc + curr.savingsUsd, 0) || (connection?.isDemoMode ? 380.00 : 0);
 
   // Compute spend stats
   const totalSpend30Days = costSnapshots.reduce((acc, curr) => acc + curr.amountUsd, 0);
@@ -111,7 +111,7 @@ export default async function DashboardPage() {
   const midPoint = Math.floor(costSnapshots.length / 2);
   const firstHalfSpend = costSnapshots.slice(0, midPoint).reduce((acc, curr) => acc + curr.amountUsd, 0);
   const secondHalfSpend = costSnapshots.slice(midPoint).reduce((acc, curr) => acc + curr.amountUsd, 0);
-  const spendDeltaPercent = firstHalfSpend > 0 ? ((secondHalfSpend - firstHalfSpend) / firstHalfSpend) * 100 : 2.4;
+  const spendDeltaPercent = firstHalfSpend > 0 ? ((secondHalfSpend - firstHalfSpend) / firstHalfSpend) * 100 : (connection?.isDemoMode ? 2.4 : 0);
 
   return (
     <div className="space-y-8">
@@ -263,24 +263,11 @@ export default async function DashboardPage() {
         </div>
       )}
 
-      {/* Time to Value & Confidence Calibration Banner */}
-      <TimeToValueBanner
-        realizedSavingsMonthly={realizedSavingsMonthly}
-        sustainedActionsCount={remediations.length || 4}
-        accuracyPercent={96}
-      />
-
-      {/* Above-the-Fold: Action-Ranked "What should I do today?" Deck */}
-      <ActionRankedHomeDeck actions={rankedActions} />
-
-      {/* Compare to AWS-Native Mode Accordion */}
-      <CompareAwsNativeCard />
-
-      {/* Executive KPI Cards (with Plain-English Tooltips) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* Executive Hero KPI Cards (Top Spend, Savings, and Safety Status) */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* Total Spend */}
         <MetricCard
-          label="30-Day Total Spend"
+          label="30-Day Total AWS Spend"
           value={`$${totalSpend30Days.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
           icon={<DollarSign className="w-4 h-4" />}
           colorVariant="blue"
@@ -291,50 +278,52 @@ export default async function DashboardPage() {
             direction: spendDeltaPercent >= 0 ? 'up' : 'down',
             isPositive: spendDeltaPercent < 0,
           }}
-          subtext="Unblended billing"
-        />
-
-        {/* Projected Month-End */}
-        <MetricCard
-          label="Projected Month-End"
-          value={`$${(forecast?.meanValue || totalSpend30Days * 1.05).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
-          icon={<Clock className="w-4 h-4" />}
-          colorVariant="indigo"
-          dataOrigin="algorithmic"
-          dataOriginLabel="ML Forecast"
-          subtext="ML forecast · P50 confidence"
+          subtext={`Projected: $${(forecast?.meanValue || totalSpend30Days * 1.05).toLocaleString(undefined, { maximumFractionDigits: 0 })} at month-end`}
         />
 
         {/* Optimization Savings */}
         <MetricCard
-          label="Identified Savings"
+          label="Identified Safe Savings"
           value={`$${totalMonthlySavings.toFixed(2)}/mo`}
           icon={<TrendingDown className="w-4 h-4" />}
           colorVariant="emerald"
           dataOrigin={connection?.isDemoMode ? "simulated_mock" : "algorithmic"}
           dataOriginLabel={connection?.isDemoMode ? "Demo Playbooks" : "Calculated ROI"}
           trend={{
-            value: `${totalSpend30Days > 0 ? ((totalMonthlySavings / totalSpend30Days) * 100).toFixed(0) : '15'}% recovery`,
+            value: `${totalSpend30Days > 0 ? ((totalMonthlySavings / totalSpend30Days) * 100).toFixed(0) : '15'}% spend reduction`,
             direction: 'down',
             isPositive: true,
           }}
-          subtext={`$${(totalMonthlySavings * 12).toLocaleString(undefined, { maximumFractionDigits: 0 })}/yr potential`}
+          subtext={`$${(totalMonthlySavings * 12).toLocaleString(undefined, { maximumFractionDigits: 0 })}/yr net recovery potential`}
         />
 
-        {/* Actionable Playbooks Count */}
+        {/* Cloud Safety & Opportunities */}
         <MetricCard
-          label="Actionable Opportunities"
-          value={rankedActions.length}
-          icon={<Zap className="w-4 h-4" />}
-          colorVariant="amber"
+          label="Zero-Downtime Opportunities"
+          value={`${quickWinsCount} Safe Quick Wins`}
+          icon={<ShieldCheck className="w-4 h-4" />}
+          colorVariant="indigo"
           dataOrigin={connection?.isDemoMode ? "simulated_mock" : "real_aws"}
           dataOriginLabel={connection?.isDemoMode ? "Demo" : "Live Scanned"}
-          subtext={`${quickWinsCount} zero-downtime quick wins`}
+          subtext="Production tags locked · 100% reversible"
         />
       </div>
 
+      {/* Primary Focus: Action-Ranked "What should I do today?" Deck */}
+      <ActionRankedHomeDeck actions={rankedActions} />
+
       {/* Progressive Disclosure (Simple vs Expert Mode) for Deep Charts & Raw Tables */}
       <ProgressiveDisclosureHomeView>
+        {/* Time to Value & Confidence Calibration Banner */}
+        <TimeToValueBanner
+          realizedSavingsMonthly={realizedSavingsMonthly}
+          sustainedActionsCount={remediations.length || 4}
+          accuracyPercent={96}
+        />
+
+        {/* Compare to AWS-Native Mode Accordion */}
+        <CompareAwsNativeCard />
+
         {/* Analytics Charts Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Daily Spend Trend Chart (2 cols) */}

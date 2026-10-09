@@ -440,9 +440,12 @@ export const REGIONAL_STATUS_GRID: RegionalStatusItem[] = [
 export function getHealthEventsSummary(
   tier: SupportTier = 'business_enterprise',
   liveFleet?: any[],
-  accountContext?: { accountId?: string; accountName?: string }
+  accountContext?: { accountId?: string; accountName?: string },
+  customEvents?: AwsHealthEvent[]
 ): HealthEventsSummary {
-  const events: AwsHealthEvent[] = JSON.parse(JSON.stringify(MOCK_HEALTH_EVENTS));
+  const events: AwsHealthEvent[] = customEvents !== undefined
+    ? customEvents
+    : JSON.parse(JSON.stringify(MOCK_HEALTH_EVENTS));
 
   // If live fleet instances discovered, link the retirement event directly to a real EC2 instance
   if (liveFleet && liveFleet.length > 0) {

@@ -435,11 +435,11 @@ export function runDatabaseTunerSimulation(
   };
 
   const gravitonFactor = activeConfig.gravitonAdoptionPct / 100;
-  const isCustomRds = !!(inputRdsInstances && inputRdsInstances.length > 0);
-  const isCustomDynamo = !!(inputDynamoTables && inputDynamoTables.length > 0);
+  const isCustomRds = inputRdsInstances !== undefined;
+  const isCustomDynamo = inputDynamoTables !== undefined;
 
-  const baseRds = isCustomRds ? inputRdsInstances! : INITIAL_RDS_INSTANCES;
-  const baseDynamo = isCustomDynamo ? inputDynamoTables! : INITIAL_DYNAMO_TABLES;
+  const baseRds = isCustomRds ? inputRdsInstances : INITIAL_RDS_INSTANCES;
+  const baseDynamo = isCustomDynamo ? inputDynamoTables : INITIAL_DYNAMO_TABLES;
 
   // Process RDS instances
   const rdsInstances = baseRds.map((inst) => {
@@ -553,11 +553,29 @@ export function runDatabaseTunerSimulation(
   const savingsPercentage = Number(((netMonthlySavings / currentMonthlySpend) * 100).toFixed(1));
   const annualizedSavings = Number((netMonthlySavings * 12).toFixed(2));
 
-  const iopsWasteSavings = activeConfig.convertIoToGp3 ? BASELINE_IOPS_SAVINGS_USD : 0;
-  const devMultiAzWasteSavings = activeConfig.disableDevMultiAz ? BASELINE_DEV_MULTIAZ_SAVINGS_USD : 0;
-  const gravitonUpgradeSavings = Number((BASELINE_GRAVITON_SAVINGS_USD * gravitonFactor).toFixed(2));
-  const dynamoOnDemandSavings = activeConfig.optimizeDynamoMode ? BASELINE_DYNAMO_ON_DEMAND_SAVINGS_USD : 0;
-  const dynamoGsiWasteSavings = activeConfig.pruneUnusedGsi ? BASELINE_DYNAMO_GSI_SAVINGS_USD : 0;
+  const iopsWasteSavings = activeConfig.convertIoToGp3
+    ? (isCustomRds
+        ? Number(rdsInstances.reduce((acc, i) => acc + ((i.storageType === 'io1' || i.storageType === 'io2') ? i.monthlySavingsUsd : 0), 0).toFixed(2))
+        : BASELINE_IOPS_SAVINGS_USD)
+    : 0;
+  const devMultiAzWasteSavings = activeConfig.disableDevMultiAz
+    ? (isCustomRds
+        ? Number(rdsInstances.reduce((acc, i) => acc + (i.multiAz && i.environment !== 'production' ? i.monthlySavingsUsd : 0), 0).toFixed(2))
+        : BASELINE_DEV_MULTIAZ_SAVINGS_USD)
+    : 0;
+  const gravitonUpgradeSavings = isCustomRds
+    ? Number(rdsInstances.reduce((acc, i) => acc + (!i.instanceClass?.includes('g') ? i.monthlySavingsUsd : 0), 0).toFixed(2))
+    : Number((BASELINE_GRAVITON_SAVINGS_USD * gravitonFactor).toFixed(2));
+  const dynamoOnDemandSavings = activeConfig.optimizeDynamoMode
+    ? (isCustomDynamo
+        ? Number(dynamoTables.reduce((acc, t) => acc + (t.billingMode === 'PROVISIONED' ? t.monthlySavingsUsd : 0), 0).toFixed(2))
+        : BASELINE_DYNAMO_ON_DEMAND_SAVINGS_USD)
+    : 0;
+  const dynamoGsiWasteSavings = activeConfig.pruneUnusedGsi
+    ? (isCustomDynamo
+        ? Number(dynamoTables.reduce((acc, t) => acc + ((t.unusedGsiCount || 0) > 0 ? t.monthlySavingsUsd : 0), 0).toFixed(2))
+        : BASELINE_DYNAMO_GSI_SAVINGS_USD)
+    : 0;
 
   return {
     totalDatabasesCount: rdsInstances.length + dynamoTables.length,

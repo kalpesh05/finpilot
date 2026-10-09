@@ -71,19 +71,22 @@ export function buildArchitectureTopology(
     s3Bucket?: { name: string; region: string };
     lambdaFunction?: { name: string; runtime: string };
     region?: string;
+    isLiveAws?: boolean;
   }
 ): ArchitectureTopology {
   const currentRegion = customContext?.region || 'ap-southeast-1';
-  // Service costs with sensible defaults if DB has partial ingest
-  const ec2Cost = serviceCostMap['EC2'] || 480.0;
-  const ebsCost = serviceCostMap['EBS'] || 38.4;
-  const rdsCost = serviceCostMap['RDS'] || 240.0;
-  const s3Cost = serviceCostMap['S3'] || 34.8;
-  const cfCost = serviceCostMap['CloudFront'] || 45.2;
-  const r53Cost = serviceCostMap['Route 53'] || 1.5;
-  const vpcCost = serviceCostMap['VPC'] || 68.4; // NAT Gateway
-  const lambdaCost = serviceCostMap['Lambda'] || 12.6;
-  const albCost = 28.5;
+  const isLive = customContext?.isLiveAws ?? false;
+
+  // Use real ingested service spend; do not inject phantom costs for live connected accounts
+  const ec2Cost = serviceCostMap['EC2'] ?? (isLive ? 0 : 480.0);
+  const ebsCost = serviceCostMap['EBS'] ?? (isLive ? 0 : 38.4);
+  const rdsCost = serviceCostMap['RDS'] ?? (isLive ? 0 : 240.0);
+  const s3Cost = serviceCostMap['S3'] ?? (isLive ? 0 : 34.8);
+  const cfCost = serviceCostMap['CloudFront'] ?? (isLive ? 0 : 45.2);
+  const r53Cost = serviceCostMap['Route 53'] ?? (isLive ? 0 : 1.5);
+  const vpcCost = serviceCostMap['VPC'] ?? (isLive ? 0 : 68.4);
+  const lambdaCost = serviceCostMap['Lambda'] ?? (isLive ? 0 : 12.6);
+  const albCost = isLive ? (serviceCostMap['ALB'] ?? 0) : 28.5;
 
   const nodes: TopologyNode[] = [
     // 1. Edge Layer

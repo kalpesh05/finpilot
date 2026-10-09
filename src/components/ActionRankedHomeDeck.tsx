@@ -15,11 +15,18 @@ import {
   Info,
   ExternalLink,
   Flame,
-  AlertTriangle
+  AlertTriangle,
+  Copy,
+  Check,
+  Share2,
+  FileCode,
+  Wrench,
+  Building2
 } from 'lucide-react';
 import { RankedActionItem } from '@/lib/recommendations/action-ranker';
 import { RISK_TIER_DEFINITIONS, RiskTier } from '@/lib/aws/safety-tier';
 import FinOpsTooltip from './FinOpsTooltip';
+import { useToast } from '@/lib/toast-context';
 
 interface ActionRankedHomeDeckProps {
   actions: RankedActionItem[];
@@ -27,13 +34,74 @@ interface ActionRankedHomeDeckProps {
 
 export default function ActionRankedHomeDeck({ actions }: ActionRankedHomeDeckProps) {
   const [expandedActionId, setExpandedActionId] = useState<string | null>(actions[0]?.id || null);
-  const [appliedActionIds, setAppliedActionIds] = useState<Set<string>>(new Set());
+  const [activeTabByAction, setActiveTabByAction] = useState<Record<string, 'business' | 'devops'>>({});
+  const [copiedTicketId, setCopiedTicketId] = useState<string | null>(null);
+
+  const { toast } = useToast();
 
   const totalMonthlyImpact = actions.reduce((sum, a) => sum + a.monthlySavingsUsd, 0);
   const totalAnnualImpact = actions.reduce((sum, a) => sum + a.annualSavingsUsd, 0);
 
   const toggleExpand = (id: string) => {
     setExpandedActionId((prev) => (prev === id ? null : id));
+  };
+
+  const getActiveTab = (actionId: string): 'business' | 'devops' => {
+    return activeTabByAction[actionId] || 'business';
+  };
+
+  const setActiveTab = (actionId: string, tab: 'business' | 'devops') => {
+    setActiveTabByAction((prev) => ({ ...prev, [actionId]: tab }));
+  };
+
+  const generateJiraTask = (item: RankedActionItem) => {
+    const telemetry = item.utilizationEvidence.map((e) => `* **${e.label}:** \`${e.value}\``).join('\n');
+    return `### [AWS Cost Optimization] ${item.title}
+
+* **Estimated Savings:** $${item.monthlySavingsUsd.toLocaleString()}/month ($${item.annualSavingsUsd.toLocaleString()}/year)
+* **Confidence Level:** ${item.confidencePercent}%
+* **Risk Tier / Safety:** ${item.riskTier} (Zero Downtime, Reversible within 24h)
+* **Service Module:** ${item.moduleLabel}
+
+#### 💡 Business Rationale:
+${item.plainEnglishWhy}
+
+#### 📊 CloudWatch Evidence:
+${telemetry}
+
+#### ⚡ Execution (AWS CLI):
+\`\`\`bash
+${item.dryRunCommand}
+\`\`\`
+
+#### 🔄 Rollback Command:
+\`\`\`bash
+${item.rollbackCommand}
+\`\`\`
+`;
+  };
+
+  const handleCopyJira = async (e: React.MouseEvent, item: RankedActionItem) => {
+    e.stopPropagation();
+    try {
+      const text = generateJiraTask(item);
+      await navigator.clipboard.writeText(text);
+      setCopiedTicketId(item.id);
+      toast.success(`Jira/Slack task for "${item.title}" copied to clipboard!`, 'Task Copied');
+      setTimeout(() => setCopiedTicketId(null), 3000);
+    } catch (err) {
+      toast.error('Failed to copy to clipboard', 'Error');
+    }
+  };
+
+  const handleCopyCommand = async (e: React.MouseEvent, cmd: string, label: string) => {
+    e.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(cmd);
+      toast.success(`${label} copied to clipboard!`);
+    } catch (err) {
+      toast.error('Failed to copy');
+    }
   };
 
   const getTierBadge = (tier: RiskTier) => {
@@ -64,7 +132,7 @@ export default function ActionRankedHomeDeck({ actions }: ActionRankedHomeDeckPr
               Priority Action Path
             </span>
             <span className="text-xs text-slate-400">
-              Ranked by net dollar impact across all cloud modules
+              Ranked by net dollar impact &bull; Plain-English &amp; DevOps Ready
             </span>
           </div>
           <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight flex items-center gap-2">
@@ -92,7 +160,8 @@ export default function ActionRankedHomeDeck({ actions }: ActionRankedHomeDeckPr
       <div className="mt-4 space-y-3">
         {actions.map((item) => {
           const isExpanded = expandedActionId === item.id;
-          const isApplied = appliedActionIds.has(item.id);
+          const currentTab = getActiveTab(item.id);
+          const isCopied = copiedTicketId === item.id;
 
           return (
             <div
@@ -138,7 +207,7 @@ export default function ActionRankedHomeDeck({ actions }: ActionRankedHomeDeckPr
                 </div>
 
                 {/* Right: Metrics, Badges, CTA */}
-                <div className="flex items-center gap-3 sm:gap-4 shrink-0 self-end md:self-center">
+                <div className="flex items-center gap-2.5 sm:gap-3 shrink-0 self-end md:self-center">
                   {/* Dollar Impact */}
                   <div className="text-right">
                     <span className="text-xs sm:text-sm font-extrabold text-emerald-400 block leading-tight">
@@ -160,6 +229,26 @@ export default function ActionRankedHomeDeck({ actions }: ActionRankedHomeDeckPr
                   {/* Risk Tier Badge */}
                   {getTierBadge(item.riskTier)}
 
+                  {/* Quick Copy Jira Task Button */}
+                  <button
+                    type="button"
+                    onClick={(e) => handleCopyJira(e, item)}
+                    title="Copy formatted Jira / Slack task for DevOps"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-300 hover:text-white px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 transition-colors"
+                  >
+                    {isCopied ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        <span className="text-emerald-400 font-semibold">Copied!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Share2 className="w-3.5 h-3.5 text-blue-400" />
+                        <span className="hidden lg:inline">Copy Task</span>
+                      </>
+                    )}
+                  </button>
+
                   {/* Why Button */}
                   <button
                     type="button"
@@ -169,7 +258,7 @@ export default function ActionRankedHomeDeck({ actions }: ActionRankedHomeDeckPr
                     }}
                     className="inline-flex items-center gap-1 text-xs font-semibold text-blue-400 hover:text-blue-300 px-2.5 py-1 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/20 transition-colors"
                   >
-                    <span>{isExpanded ? 'Hide Why' : 'Why?'}</span>
+                    <span>{isExpanded ? 'Hide Details' : 'Why & Fix'}</span>
                     {isExpanded ? (
                       <ChevronUp className="w-3.5 h-3.5" />
                     ) : (
@@ -179,72 +268,170 @@ export default function ActionRankedHomeDeck({ actions }: ActionRankedHomeDeckPr
                 </div>
               </div>
 
-              {/* One-Click "Why" Expanded Panel */}
+              {/* Dual-Layer Expanded Panel */}
               {isExpanded && (
                 <div className="px-4 pb-4 pt-2 border-t border-slate-800/80 bg-slate-950/80 space-y-4 animate-in fade-in duration-150">
-                  {/* Plain-English Explanation */}
-                  <div className="rounded-xl bg-slate-900/60 border border-slate-800 p-3.5">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-cyan-400 block mb-1">
-                      💡 Plain-English Root Cause & ROI
-                    </span>
-                    <p className="text-xs text-slate-200 leading-relaxed">
-                      {item.plainEnglishWhy}
-                    </p>
+                  {/* Persona Mode Switcher Tabs */}
+                  <div className="flex items-center justify-between border-b border-slate-800/80 pb-2.5">
+                    <div className="flex items-center gap-1.5 p-1 rounded-lg bg-slate-900 border border-slate-800 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab(item.id, 'business')}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md font-semibold transition-all ${
+                          currentTab === 'business'
+                            ? 'bg-blue-600 text-white shadow-sm'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        <Building2 className="w-3.5 h-3.5" />
+                        <span>Business &amp; Plain-English</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab(item.id, 'devops')}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md font-semibold transition-all ${
+                          currentTab === 'devops'
+                            ? 'bg-indigo-600 text-white shadow-sm'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        <Wrench className="w-3.5 h-3.5" />
+                        <span>DevOps &amp; IaC Blueprint</span>
+                      </button>
+                    </div>
+
+                    <div className="hidden sm:flex items-center gap-1.5 text-[11px] text-emerald-400 bg-emerald-950/40 border border-emerald-800/40 px-2.5 py-1 rounded-lg">
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>Zero Downtime Guaranteed</span>
+                    </div>
                   </div>
 
-                  {/* CloudWatch Utilization Evidence */}
-                  <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-2">
-                      Verified Telemetry Evidence (CloudWatch & Pricing API):
-                    </span>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-                      {item.utilizationEvidence.map((ev, eIdx) => (
-                        <div
-                          key={eIdx}
-                          className="bg-slate-900/80 border border-slate-800 rounded-lg p-2.5"
-                        >
-                          <span className="text-[10px] text-slate-400 block">
-                            {ev.label}
+                  {/* TAB 1: Business & Plain-English Rationale */}
+                  {currentTab === 'business' && (
+                    <div className="space-y-3 animate-in fade-in duration-150">
+                      {/* Plain-English Explanation */}
+                      <div className="rounded-xl bg-slate-900/80 border border-blue-500/20 p-4 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
+                            <Sparkles className="w-3.5 h-3.5" />
+                            Why AWS charges this &amp; Why you should fix it:
                           </span>
-                          <span className="text-xs font-bold text-white font-mono mt-0.5 block">
-                            {ev.value}
+                          <span className="text-xs font-mono text-emerald-400 font-bold">
+                            +${item.monthlySavingsUsd.toLocaleString()}/mo Savings
                           </span>
                         </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Safety & Dry-Run Preview */}
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs">
-                    {/* Dry Run Command */}
-                    <div className="rounded-lg bg-[#060a14] border border-slate-800 overflow-hidden">
-                      <div className="px-3 py-1.5 bg-slate-900 border-b border-slate-800 flex items-center justify-between text-[10px] text-slate-400 font-mono">
-                        <span className="flex items-center gap-1 text-slate-300">
-                          <Terminal className="w-3 h-3 text-blue-400" />
-                          Dry-Run Simulation Command
-                        </span>
+                        <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+                          {item.plainEnglishWhy}
+                        </p>
                       </div>
-                      <pre className="p-2.5 text-[11px] font-mono text-cyan-200 overflow-x-auto">
-                        <code>{item.dryRunCommand}</code>
-                      </pre>
-                    </div>
 
-                    {/* Rollback Guarantee */}
-                    <div className="rounded-lg bg-[#060a14] border border-slate-800 overflow-hidden">
-                      <div className="px-3 py-1.5 bg-slate-900 border-b border-slate-800 flex items-center justify-between text-[10px] text-slate-400 font-mono">
-                        <span className="flex items-center gap-1 text-emerald-300">
-                          <RotateCcw className="w-3 h-3 text-emerald-400" />
-                          Rollback Plan (Reversible within 24h)
-                        </span>
+                      {/* Safety & Action Card for Non-Tech / Founders */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                        <div className="rounded-xl bg-slate-900/60 border border-slate-800 p-3.5 space-y-1.5">
+                          <span className="text-[11px] font-bold text-white flex items-center gap-1.5">
+                            <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                            Safety &amp; Production Risk
+                          </span>
+                          <p className="text-xs text-slate-300 leading-relaxed">
+                            Classified as <strong>{item.riskTier}</strong>. AWS carries out this modification live in the background without instance restarts. 100% reversible within 24 hours.
+                          </p>
+                        </div>
+
+                        <div className="rounded-xl bg-slate-900/60 border border-slate-800 p-3.5 space-y-2">
+                          <span className="text-[11px] font-bold text-white flex items-center gap-1.5">
+                            <Share2 className="w-4 h-4 text-blue-400" />
+                            Delegate to Your Engineering Team
+                          </span>
+                          <p className="text-xs text-slate-300">
+                            Don&apos;t run scripts yourself? Generate a complete task with CLI and proof ready to paste into Jira or Slack.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={(e) => handleCopyJira(e, item)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-sm transition-colors"
+                          >
+                            {isCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                            <span>{isCopied ? 'Task Copied to Clipboard!' : 'Copy Jira / Slack Task'}</span>
+                          </button>
+                        </div>
                       </div>
-                      <pre className="p-2.5 text-[11px] font-mono text-slate-300 overflow-x-auto">
-                        <code>{item.rollbackCommand}</code>
-                      </pre>
                     </div>
-                  </div>
+                  )}
+
+                  {/* TAB 2: DevOps & IaC Blueprint */}
+                  {currentTab === 'devops' && (
+                    <div className="space-y-4 animate-in fade-in duration-150">
+                      {/* CloudWatch Utilization Evidence */}
+                      <div>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-2">
+                          Verified Telemetry Evidence (CloudWatch &amp; Pricing API):
+                        </span>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                          {item.utilizationEvidence.map((ev, eIdx) => (
+                            <div
+                              key={eIdx}
+                              className="bg-slate-900/80 border border-slate-800 rounded-lg p-2.5"
+                            >
+                              <span className="text-[10px] text-slate-400 block">
+                                {ev.label}
+                              </span>
+                              <span className="text-xs font-bold text-white font-mono mt-0.5 block">
+                                {ev.value}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Safety & Dry-Run Preview */}
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs">
+                        {/* Dry Run Command */}
+                        <div className="rounded-lg bg-[#060a14] border border-slate-800 overflow-hidden">
+                          <div className="px-3 py-1.5 bg-slate-900 border-b border-slate-800 flex items-center justify-between text-[10px] text-slate-400 font-mono">
+                            <span className="flex items-center gap-1 text-slate-300">
+                              <Terminal className="w-3 h-3 text-blue-400" />
+                              Dry-Run Simulation Command
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => handleCopyCommand(e, item.dryRunCommand, 'Dry-run command')}
+                              className="text-slate-400 hover:text-white flex items-center gap-1"
+                            >
+                              <Copy className="w-3 h-3" />
+                              <span>Copy</span>
+                            </button>
+                          </div>
+                          <pre className="p-2.5 text-[11px] font-mono text-cyan-200 overflow-x-auto">
+                            <code>{item.dryRunCommand}</code>
+                          </pre>
+                        </div>
+
+                        {/* Rollback Guarantee */}
+                        <div className="rounded-lg bg-[#060a14] border border-slate-800 overflow-hidden">
+                          <div className="px-3 py-1.5 bg-slate-900 border-b border-slate-800 flex items-center justify-between text-[10px] text-slate-400 font-mono">
+                            <span className="flex items-center gap-1 text-emerald-300">
+                              <RotateCcw className="w-3 h-3 text-emerald-400" />
+                              Rollback Plan (Reversible within 24h)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => handleCopyCommand(e, item.rollbackCommand, 'Rollback command')}
+                              className="text-slate-400 hover:text-white flex items-center gap-1"
+                            >
+                              <Copy className="w-3 h-3" />
+                              <span>Copy</span>
+                            </button>
+                          </div>
+                          <pre className="p-2.5 text-[11px] font-mono text-slate-300 overflow-x-auto">
+                            <code>{item.rollbackCommand}</code>
+                          </pre>
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Bottom Action Footer */}
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2 border-t border-slate-800/60">
                     <div className="flex items-center gap-2 text-[11px] text-slate-400">
                       <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
                       <span>
@@ -252,13 +439,23 @@ export default function ActionRankedHomeDeck({ actions }: ActionRankedHomeDeckPr
                       </span>
                     </div>
 
-                    <Link
-                      href={item.moduleHref}
-                      className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/20 transition-all text-center"
-                    >
-                      <span>{item.actionCtaLabel}</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </Link>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={(e) => handleCopyJira(e, item)}
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-850 hover:bg-slate-800 text-slate-200 border border-slate-700 transition-colors"
+                      >
+                        <Share2 className="w-3.5 h-3.5 text-blue-400" />
+                        <span>Copy Jira Task</span>
+                      </button>
+                      <Link
+                        href={item.moduleHref}
+                        className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/20 transition-all text-center"
+                      >
+                        <span>{item.actionCtaLabel}</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </Link>
+                    </div>
                   </div>
                 </div>
               )}

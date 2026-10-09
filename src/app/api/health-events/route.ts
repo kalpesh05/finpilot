@@ -41,10 +41,18 @@ export async function GET(req: Request) {
       }
     }
 
-    const summary = getHealthEventsSummary(tierParam, liveFleet, {
-      accountId: auth?.accountId,
-      accountName: auth?.accountName,
-    });
+    const isLiveAws = Boolean(auth && !auth.isDemoMode);
+    const customEvents = isLiveAws ? [] : undefined;
+
+    const summary = getHealthEventsSummary(
+      tierParam,
+      isLiveAws ? [] : liveFleet,
+      {
+        accountId: auth?.accountId,
+        accountName: auth?.accountName,
+      },
+      customEvents
+    );
 
     let events = summary.events;
     if (urgency || category || service) {

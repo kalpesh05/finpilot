@@ -21,9 +21,15 @@ export async function GET(req: Request) {
     const minCostStr = url.searchParams.get('minCost');
     const minCost = minCostStr ? parseFloat(minCostStr) : undefined;
 
+    const isLiveAws = Boolean(auth && !auth.isDemoMode);
+    const customFlows = isLiveAws ? [] : undefined;
+    const customTopTalkers = isLiveAws ? [] : undefined;
+
     const summary = getDataTransferSummary({
       accountId: auth?.accountNumber,
       accountName: auth?.accountName,
+      customFlows,
+      customTopTalkers,
     });
 
     let flows = summary.flows;

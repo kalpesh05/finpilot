@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getOrCreateDefaultTenant } from '@/lib/tenant';
-import { getCleanupScanSummary } from '@/lib/cleanup/scanner';
+import { getCleanupScanSummary, scanCloudWasteInventory } from '@/lib/cleanup/scanner';
 import { executeSafeCleanupSimulation } from '@/lib/cleanup/executor';
 
 import { getTenantAwsAuth } from '@/lib/aws/tenant-credentials';
@@ -18,20 +18,24 @@ export async function GET(req: Request) {
     const tenant = await getOrCreateDefaultTenant();
     const awsAuth = await getTenantAwsAuth(tenant.id);
 
-    let items: CloudWasteItem[] | undefined = undefined;
+    let items: CloudWasteItem[] = [];
     let isLiveAws = false;
 
     if (awsAuth) {
-      try {
-        const liveWaste = await fetchLiveCloudWaste(awsAuth.creds, awsAuth.region, multiRegion);
-        items = liveWaste;
-        isLiveAws = true;
-      } catch (err: any) {
-        console.error('Failed to scan live cloud waste:', err?.message || err);
+      if (awsAuth.isDemoMode) {
+        items = scanCloudWasteInventory();
+      } else {
+        try {
+          const liveWaste = await fetchLiveCloudWaste(awsAuth.creds, awsAuth.region, multiRegion);
+          items = liveWaste;
+          isLiveAws = true;
+        } catch (err: any) {
+          console.error('Failed to scan live cloud waste:', err?.message || err);
+          items = [];
+        }
       }
-    } else if (multiRegion) {
-      const demoResult = await scanMultiRegionZombieAssets(undefined, 'ap-southeast-1');
-      items = demoResult.items;
+    } else {
+      items = [];
     }
 
     const summary = getCleanupScanSummary(tenant.id, items);

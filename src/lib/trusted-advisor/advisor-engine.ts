@@ -396,9 +396,47 @@ export function getTrustedAdvisorSummary(
     liveS3?: any[];
     accountId?: string;
     accountName?: string;
+    isLiveAws?: boolean;
   }
 ): TrustedAdvisorSummary & { awsAccountId?: string; awsAccountName?: string } {
   const checks: TrustedAdvisorCheck[] = JSON.parse(JSON.stringify(MOCK_TRUSTED_ADVISOR_CHECKS));
+
+  if (liveData?.isLiveAws) {
+    if (!liveData.liveFleet || liveData.liveFleet.length === 0) {
+      const ec2Check = checks.find((c) => c.id === 'ta-cost-ec2-idle');
+      if (ec2Check) {
+        ec2Check.resourcesSummary = { flagged: 0, ignored: 0, suppressed: 0, total: 0 };
+        ec2Check.flaggedResources = [];
+        ec2Check.status = 'ok';
+        ec2Check.estimatedMonthlySavingsUsd = 0;
+      }
+    }
+    if (!liveData.liveWaste?.detachedVolumes || liveData.liveWaste.detachedVolumes.length === 0) {
+      const ebsCheck = checks.find((c) => c.id === 'ta-cost-ebs-underutilized');
+      if (ebsCheck) {
+        ebsCheck.resourcesSummary = { flagged: 0, ignored: 0, suppressed: 0, total: 0 };
+        ebsCheck.flaggedResources = [];
+        ebsCheck.status = 'ok';
+        ebsCheck.estimatedMonthlySavingsUsd = 0;
+      }
+    }
+    if (!liveData.liveWaste?.unassociatedIps || liveData.liveWaste.unassociatedIps.length === 0) {
+      const eipCheck = checks.find((c) => c.id === 'ta-cost-eip-unattached');
+      if (eipCheck) {
+        eipCheck.resourcesSummary = { flagged: 0, ignored: 0, suppressed: 0, total: 0 };
+        eipCheck.flaggedResources = [];
+        eipCheck.status = 'ok';
+        eipCheck.estimatedMonthlySavingsUsd = 0;
+      }
+    }
+    const rdsCheck = checks.find((c) => c.id === 'ta-cost-rds-idle');
+    if (rdsCheck) {
+      rdsCheck.resourcesSummary = { flagged: 0, ignored: 0, suppressed: 0, total: 0 };
+      rdsCheck.flaggedResources = [];
+      rdsCheck.status = 'ok';
+      rdsCheck.estimatedMonthlySavingsUsd = 0;
+    }
+  }
 
   // Overlay live discovered resources if available
   if (liveData?.liveFleet && liveData.liveFleet.length > 0) {

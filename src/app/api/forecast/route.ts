@@ -34,13 +34,16 @@ export async function GET(req: Request) {
       where: { tenantId: tenant.id },
     });
 
-    let baselineMonthlySpend = 28450.0;
-    let isRealTelemetry = false;
-    let telemetrySource = 'Synthetic Demo Baseline';
+    const isLiveAccount = Boolean(connection && !connection.isDemoMode);
+    let baselineMonthlySpend = isLiveAccount ? 0 : 28450.0;
+    let isRealTelemetry = isLiveAccount;
+    let telemetrySource = isLiveAccount
+      ? `AWS Cost Explorer Telemetry (Account: ${connection?.awsAccountId || 'Live'})`
+      : 'Synthetic Demo Baseline';
 
-    if (snapshots.length > 0 && connection && !connection.isDemoMode) {
+    if (snapshots.length > 0 && isLiveAccount) {
       isRealTelemetry = true;
-      telemetrySource = `AWS Cost Explorer Telemetry (Account: ${connection.awsAccountId || 'Live'})`;
+      telemetrySource = `AWS Cost Explorer Telemetry (Account: ${connection?.awsAccountId || 'Live'})`;
       
       const uniqueDates = Array.from(new Set(snapshots.map((s) => s.usageDate)));
       const totalSpend = snapshots.reduce((sum, s) => sum + s.amountUsd, 0);

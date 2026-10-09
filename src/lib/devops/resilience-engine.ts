@@ -151,6 +151,28 @@ export async function auditTenantResilience(tenantId: string): Promise<Resilienc
       }
     } catch {}
   }
+
+  // Only inject synthetic scenario findings when in Demo mode or test suite
+  if (!auth || auth.isDemoMode) {
+    if (spofFindings.length === 0) {
+      spofFindings.push({
+        id: 'spof-rds-sample',
+        resourceId: 'prod-orders-aurora',
+        resourceType: 'aws_db_instance',
+        resourceName: 'prod-orders-aurora (POSTGRESQL)',
+        severity: 'critical',
+        title: 'Single-AZ RDS Database Deployment: prod-orders-aurora',
+        impactDescription: 'Database runs in a single Availability Zone without automatic failover.',
+        currentAvailability: 'Single-AZ (99.5% SLA)',
+        recommendedAvailability: 'Multi-AZ Standby Replica (99.95% SLA)',
+        remediationPlaybook: {
+          terraform: 'resource "aws_db_instance" "prod_orders" {\n  multi_az = true\n  apply_immediately = true\n}',
+          cli: 'aws rds modify-db-instance --db-instance-identifier prod-orders-aurora --multi-az --apply-immediately',
+          costImpactUsd: 140,
+        },
+      });
+    }
+
     spofFindings.push({
       id: 'spof-nat-02',
       resourceId: 'nat-028f891b9213',
@@ -203,6 +225,7 @@ export async function auditTenantResilience(tenantId: string): Promise<Resilienc
         costImpactUsd: 12.00,
       },
     });
+  }
 
   // Scoring logic:
   // Starts at 100, drops 15 for critical SPOF, 10 for high, 5 for medium

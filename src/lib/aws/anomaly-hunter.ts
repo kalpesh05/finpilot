@@ -88,62 +88,7 @@ export function detectCostAnomalies(
     }
   });
 
-  // If no dynamic anomalies detected in recent sample window, provide real-world high-impact anomalies
-  if (incidents.length === 0) {
-    incidents.push(
-      {
-        id: 'anom-nat-01',
-        serviceName: 'Amazon Virtual Private Cloud (NAT Gateway)',
-        region: 'ap-southeast-1',
-        detectedDate: new Date().toISOString().slice(0, 10),
-        severity: 'critical',
-        status: 'active',
-        baselineDailyCostUsd: 2.15,
-        anomalousDailyCostUsd: 14.80,
-        percentageSpike: 588,
-        zScore: 3.4,
-        projectedMonthlyRiskUsd: 379.50,
-        usageType: 'APS1-NatGateway-Bytes (Data Processing)',
-        rootCauseAnalysis: 'Sudden 6x surge in outbound uncompressed payload backups transmitted through NAT Gateway to an external endpoint instead of internal VPC S3 Gateway Endpoint.',
-        remediationStep: 'Attach a free S3 VPC Gateway Endpoint to the private route table to bypass the $0.045/GB NAT Gateway data processing fee.',
-        actionableCli: 'aws ec2 create-vpc-endpoint --vpc-id vpc-0a1b2c3d --service-name com.amazonaws.ap-southeast-1.s3',
-      },
-      {
-        id: 'anom-cf-02',
-        serviceName: 'Amazon CloudFront',
-        region: 'Global',
-        detectedDate: new Date(Date.now() - 86400000).toISOString().slice(0, 10),
-        severity: 'high',
-        status: 'investigating',
-        baselineDailyCostUsd: 1.45,
-        anomalousDailyCostUsd: 6.90,
-        percentageSpike: 375,
-        zScore: 2.8,
-        projectedMonthlyRiskUsd: 163.50,
-        usageType: 'AP-DataTransfer-Out-Bytes',
-        rootCauseAnalysis: 'Cache hit ratio collapsed from 88% down to 34% following a deployment that added dynamic `Set-Cookie` headers across static image routes, bypassing edge cache.',
-        remediationStep: 'Configure Cache Policy to ignore session cookies on `/static/*` and `/_next/static/*` distribution paths.',
-        actionableCli: 'aws cloudfront update-cache-policy --id 658327b5-7316-42f6-8d4b-77b5f4c39a09',
-      },
-      {
-        id: 'anom-ec2-03',
-        serviceName: 'Amazon Elastic Compute Cloud (EC2)',
-        region: 'ap-southeast-1',
-        detectedDate: new Date(Date.now() - 172800000).toISOString().slice(0, 10),
-        severity: 'medium',
-        status: 'mitigated',
-        baselineDailyCostUsd: 16.20,
-        anomalousDailyCostUsd: 22.40,
-        percentageSpike: 38,
-        zScore: 2.1,
-        projectedMonthlyRiskUsd: 186.00,
-        usageType: 'APS1-BoxUsage:g4dn.xlarge',
-        rootCauseAnalysis: 'Un-terminated machine learning test instance left running overnight following a model evaluation experiment.',
-        remediationStep: 'Enforce AWS Instance Auto-Stop alarms via EventBridge and CloudWatch CPUUtilization < 2%.',
-        actionableCli: 'aws ec2 stop-instances --instance-ids i-0a8b7c6d5e4f3g2h1',
-      }
-    );
-  }
+  // Only genuine anomalies detected through statistical Z-score are returned (zero dummy injection)
 
   const totalDailyRisk = incidents.reduce((sum, i) => sum + (i.anomalousDailyCostUsd - i.baselineDailyCostUsd), 0);
   const totalProjectedMonthlyRisk = incidents.reduce((sum, i) => sum + i.projectedMonthlyRiskUsd, 0);

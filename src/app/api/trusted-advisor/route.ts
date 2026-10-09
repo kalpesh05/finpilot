@@ -46,12 +46,15 @@ export async function GET(req: Request) {
       }
     }
 
+    const isLiveAws = Boolean(auth && !auth.isDemoMode);
+
     const summary = getTrustedAdvisorSummary(tierParam, {
       liveFleet,
       liveWaste,
       liveS3,
       accountId: auth?.accountNumber,
       accountName: auth?.accountName,
+      isLiveAws,
     });
 
     let checks = summary.checks;

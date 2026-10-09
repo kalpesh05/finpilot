@@ -19,22 +19,24 @@ export async function GET() {
     const tenant = await getOrCreateDefaultTenant();
     const awsAuth = tenant?.id ? await getTenantAwsAuth(tenant.id).catch(() => null) : null;
 
-    let fleet = getSampleEc2Fleet();
+    let fleet: any[] = [];
     let isLiveAws = false;
 
     if (awsAuth) {
-      try {
-        const liveInstances = await fetchLiveEc2Fleet(awsAuth.creds, awsAuth.region);
-        if (liveInstances.length > 0) {
+      if (awsAuth.isDemoMode) {
+        fleet = getSampleEc2Fleet();
+      } else {
+        try {
+          const liveInstances = await fetchLiveEc2Fleet(awsAuth.creds, awsAuth.region);
           fleet = liveInstances;
           isLiveAws = true;
-        } else if (!awsAuth.isDemoMode) {
+        } catch (err: any) {
+          console.error('Failed to fetch live EC2 fleet:', err?.message || err);
           fleet = [];
-          isLiveAws = true;
         }
-      } catch (err: any) {
-        console.error('Failed to fetch live EC2 fleet:', err?.message || err);
       }
+    } else {
+      fleet = [];
     }
 
     const analyzedFleet = fleet.map((inst) => {

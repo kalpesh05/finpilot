@@ -25,6 +25,7 @@ import {
   Settings,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Sparkles,
   LayoutDashboard,
   ShieldCheck,
@@ -71,14 +72,20 @@ interface SidebarProps {
   onToggleCollapse: () => void;
 }
 
-// ─── Navigation Structure ─────────────────────────────────────────────────────
-const NAV_SECTIONS: NavSection[] = [
+// ─── Primary Navigation (Default Focused View) ────────────────────────────────
+const PRIMARY_NAV_ITEMS: NavItem[] = [
+  { href: '/', label: 'Overview', icon: LayoutDashboard },
+  { href: '/autopilot', label: 'Action Center', icon: Zap, badge: '1-Click', badgeColor: 'emerald' },
+  { href: '/services', label: 'Spend & Services', icon: Layers },
+  { href: '/copilot', label: 'AI Copilot', icon: Bot, badge: 'AI', badgeColor: 'indigo' },
+  { href: '/connect', label: 'Cloud Connections', icon: KeyRound },
+];
+
+// ─── Advanced Cloud Modules (Collapsible) ─────────────────────────────────────
+const ADVANCED_NAV_SECTIONS: NavSection[] = [
   {
-    title: 'Core Platform',
+    title: 'Core & Migration',
     items: [
-      { href: '/', label: 'Overview', icon: LayoutDashboard },
-      { href: '/autopilot', label: 'Autopilot Action Center', icon: Zap, badge: '1-Click', badgeColor: 'emerald' },
-      { href: '/copilot', label: 'AI Copilot', icon: Bot, badge: 'AI', badgeColor: 'indigo' },
       { href: '/docs', label: 'Documentation', icon: BookOpen, badge: 'Guide', badgeColor: 'blue' },
       { href: '/multicloud', label: 'Multi-Cloud Hub', icon: Cloud },
       { href: '/migration', label: 'Migration & TCO', icon: ArrowLeftRight },
@@ -87,7 +94,6 @@ const NAV_SECTIONS: NavSection[] = [
   {
     title: 'Cost Intelligence',
     items: [
-      { href: '/services', label: 'Services Spend', icon: Layers },
       { href: '/tags', label: 'Tags & Allocation', icon: Tags },
       { href: '/tag-enforcer', label: 'Tag Enforcer', icon: Tag, badge: 'PR Bot', badgeColor: 'indigo' },
       { href: '/anomalies', label: 'Cost Anomalies', icon: AlertTriangle },
@@ -140,7 +146,6 @@ const NAV_SECTIONS: NavSection[] = [
       { href: '/reports', label: 'Executive Reports', icon: FileText },
       { href: '/digest', label: 'Scheduled Digest', icon: Mail },
       { href: '/billing', label: 'Customer Billing', icon: CreditCard },
-      { href: '/connect', label: 'Cloud Connections', icon: KeyRound },
       { href: '/settings', label: 'Platform Settings', icon: Settings },
       { href: '/admin', label: 'Platform & Users Admin', icon: ShieldAlert, badge: 'Admin', badgeColor: 'rose' },
     ],
@@ -191,11 +196,27 @@ export default function Sidebar({
       .catch(() => {});
   }, []);
 
-  // Filter sections dynamically based on active persona lens, active packs, and search term
-  const visibleSections = React.useMemo(() => {
+  // Check if current route is an advanced module (outside primary items)
+  const isCurrentRouteAdvanced = React.useMemo(() => {
+    return !PRIMARY_NAV_ITEMS.some((p) => {
+      if (p.href === '/') return pathname === '/';
+      return pathname === p.href || pathname.startsWith(p.href + '/');
+    });
+  }, [pathname]);
+
+  const [showAdvanced, setShowAdvanced] = React.useState<boolean>(isCurrentRouteAdvanced);
+
+  React.useEffect(() => {
+    if (isCurrentRouteAdvanced) {
+      setShowAdvanced(true);
+    }
+  }, [isCurrentRouteAdvanced]);
+
+  // Filter advanced sections dynamically based on active persona lens, active packs, and search term
+  const visibleAdvancedSections = React.useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
 
-    return NAV_SECTIONS.map((section) => {
+    return ADVANCED_NAV_SECTIONS.map((section) => {
       const filteredItems = section.items.filter((item) => {
         // 0. Hide Admin item for non-admin roles
         if (item.href === '/admin' && currentUserRole && currentUserRole !== 'admin') {
@@ -220,11 +241,13 @@ export default function Sidebar({
         items: filteredItems,
       };
     }).filter((section) => section.items.length > 0);
-  }, [isRouteVisible, searchTerm]);
+  }, [currentUserRole, isRouteVisible, searchTerm]);
 
-  const totalVisibleCount = React.useMemo(() => {
-    return visibleSections.reduce((acc, s) => acc + s.items.length, 0);
-  }, [visibleSections]);
+  const totalVisibleAdvancedCount = React.useMemo(() => {
+    return visibleAdvancedSections.reduce((acc, s) => acc + s.items.length, 0);
+  }, [visibleAdvancedSections]);
+
+  const totalVisibleCount = PRIMARY_NAV_ITEMS.length + totalVisibleAdvancedCount;
 
   const isActive = (href: string) => {
     if (href === '/') return pathname === '/';
@@ -251,7 +274,7 @@ export default function Sidebar({
               <div className="flex items-center space-x-1.5">
                 <span className="font-bold text-sm text-white tracking-tight leading-none">FinPilot</span>
                 <span className="text-[9px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-400 border border-blue-500/25 leading-none">
-                  FinOps
+                  Beta
                 </span>
               </div>
               <span className="text-[10px] text-slate-500 mt-0.5 truncate">Don&apos;t just see costs. Fix them.</span>
@@ -260,185 +283,266 @@ export default function Sidebar({
         </Link>
       </div>
 
-      {/* ── Persona Lens Switcher & Search (Header of Sidebar) ─────────────── */}
-      {!isCollapsed ? (
-        <div className="px-3 pt-3 pb-2.5 border-b border-slate-800/80 space-y-2 shrink-0 bg-slate-950/30">
-          <div className="flex items-center justify-between text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-            <span>Workspace Lens</span>
-            <span className="text-slate-500 font-mono lowercase">{totalVisibleCount} tools</span>
-          </div>
+      {/* ── Navigation List ────────────────────────────────────────────────── */}
+      <nav className="flex-1 overflow-y-auto overflow-x-hidden py-3 px-2 space-y-4">
+        {/* 1. Core Primary Navigation (Always Visible) */}
+        <div className="space-y-0.5">
+          {!isCollapsed && (
+            <p className="px-2.5 pb-1 text-[10px] uppercase font-bold tracking-widest text-slate-500">
+              Core Platform
+            </p>
+          )}
+          {PRIMARY_NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = isActive(item.href);
 
-          {/* 5 Segmented Buttons */}
-          <div className="grid grid-cols-5 gap-1 p-1 rounded-lg bg-slate-900 border border-slate-800 shadow-inner">
-            {LENSES.map((lens) => {
-              const meta = PERSONA_METADATA[lens];
-              const isSelected = activeLens === lens;
-
-              return (
-                <button
-                  key={lens}
-                  type="button"
-                  onClick={() => setActiveLens(lens)}
-                  onMouseEnter={() => setHoveredLens(lens)}
-                  onMouseLeave={() => setHoveredLens(null)}
-                  title={`${meta.label}: ${meta.tagline}`}
-                  aria-label={meta.label}
-                  className={`
-                    flex items-center justify-center h-8 rounded-md transition-all duration-150
-                    ${isSelected
-                      ? 'bg-blue-600/25 text-blue-300 border border-blue-500/50 shadow-sm shadow-blue-500/10'
-                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 border border-transparent'
-                    }
-                  `}
-                >
-                  <span className="text-sm leading-none select-none">{meta.icon}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Active / Preview Lens Pill */}
-          {(() => {
-            const currentMeta = PERSONA_METADATA[hoveredLens || activeLens];
             return (
-              <div className="flex items-center justify-between px-2 py-1.5 rounded-md bg-slate-900/60 border border-slate-800/80 text-[11px]">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="text-xs leading-none shrink-0">{currentMeta.icon}</span>
-                  <span className="text-slate-200 font-medium truncate">{currentMeta.shortLabel}</span>
-                </div>
-                <span className="text-[10px] text-slate-500 font-mono shrink-0 ml-1.5">
-                  {hoveredLens ? 'switch' : `${currentMeta.defaultToolCount} default`}
-                </span>
-              </div>
-            );
-          })()}
-
-          {/* Search Bar */}
-          <div className="relative">
-            <Search className="w-3 h-3 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Filter active tools..."
-              className="w-full bg-slate-900/80 border border-slate-800 rounded-lg pl-7 pr-7 py-1 text-[11px] text-slate-200 placeholder-slate-500 focus:outline-none focus:border-blue-500/50 focus:ring-1 focus:ring-blue-500/50 transition-colors"
-            />
-            {searchTerm && (
-              <button
-                onClick={() => setSearchTerm('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300"
+              <Link
+                key={item.href}
+                href={item.href}
+                title={isCollapsed ? item.label : undefined}
+                aria-current={active ? 'page' : undefined}
+                className={`
+                  group relative flex items-center rounded-lg text-xs font-medium transition-all duration-150
+                  ${isCollapsed ? 'justify-center h-9 w-full' : 'space-x-2.5 px-2.5 py-2'}
+                  ${active
+                    ? 'bg-blue-600/15 text-blue-300 font-semibold shadow-sm'
+                    : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
+                  }
+                `}
               >
-                <X className="w-3 h-3" />
-              </button>
-            )}
-          </div>
-        </div>
-      ) : (
-        /* Collapsed Mode Lens Indicator */
-        <div className="py-2.5 flex justify-center border-b border-slate-800/80 shrink-0">
-          <button
-            onClick={() => {
-              const nextIdx = (LENSES.indexOf(activeLens) + 1) % LENSES.length;
-              setActiveLens(LENSES[nextIdx]);
-            }}
-            title={`Current: ${PERSONA_METADATA[activeLens].label} (Click to switch)`}
-            className="w-8 h-8 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-center text-sm hover:border-slate-700 transition-colors"
-          >
-            {PERSONA_METADATA[activeLens].icon}
-          </button>
-        </div>
-      )}
+                {active && (
+                  <span className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-4 bg-blue-400 rounded-r-full" />
+                )}
 
-      {/* ── Nav Sections ──────────────────────────────────────────────────── */}
-      <nav className="flex-1 overflow-y-auto overflow-x-hidden py-3 px-2 space-y-5">
-        {visibleSections.length === 0 ? (
-          <div className="py-6 px-3 text-center text-xs text-slate-500">
-            <p>No tools match &quot;{searchTerm}&quot;</p>
-            <button
-              onClick={() => setSearchTerm('')}
-              className="mt-2 text-[11px] text-blue-400 hover:underline"
-            >
-              Clear filter
-            </button>
-          </div>
-        ) : (
-          visibleSections.map((section) => (
-            <div key={section.title} className="space-y-0.5">
-              {/* Section header — hidden when collapsed */}
-              {!isCollapsed && (
-                <p className="px-2.5 pb-1 text-[10px] uppercase font-bold tracking-widest text-slate-500">
-                  {section.title}
-                </p>
-              )}
-              {/* Section divider when collapsed */}
-              {isCollapsed && (
-                <div className="border-t border-slate-800/60 mx-1 mb-1.5" />
-              )}
+                <Icon
+                  className={`shrink-0 w-4 h-4 transition-colors ${
+                    active ? 'text-blue-400' : 'text-slate-400 group-hover:text-slate-200'
+                  }`}
+                />
 
-              {section.items.map((item) => {
-                const Icon = item.icon;
-                const active = isActive(item.href);
-
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    title={isCollapsed ? item.label : undefined}
-                    aria-current={active ? 'page' : undefined}
-                    className={`
-                      group relative flex items-center rounded-lg text-xs font-medium transition-all duration-150
-                      ${isCollapsed ? 'justify-center h-9 w-full' : 'space-x-2.5 px-2.5 py-2'}
-                      ${active
-                        ? 'bg-blue-600/12 text-blue-400'
-                        : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50'
-                      }
-                    `}
-                  >
-                    {/* Active indicator bar */}
-                    {active && (
-                      <span className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-4 bg-blue-400 rounded-r-full" />
-                    )}
-
-                    <Icon
-                      className={`shrink-0 w-4 h-4 transition-colors ${
-                        active ? 'text-blue-400' : 'text-slate-500 group-hover:text-slate-300'
-                      }`}
-                    />
-
-                    {!isCollapsed && (
-                      <>
-                        <span className="flex-1 truncate">{item.label}</span>
-                        {item.badge && (
-                          <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border leading-none ${BADGE_STYLES[item.badgeColor ?? 'blue']}`}>
-                            {item.badge}
-                          </span>
-                        )}
-                      </>
-                    )}
-
-                    {/* Tooltip for collapsed mode */}
-                    {isCollapsed && (
-                      <span className="
-                        absolute left-full ml-2.5 px-2.5 py-1.5 rounded-lg
-                        bg-slate-900 border border-slate-700 text-slate-100
-                        text-xs font-medium whitespace-nowrap
-                        opacity-0 group-hover:opacity-100 pointer-events-none
-                        transition-opacity duration-150 z-50 shadow-xl
-                      ">
-                        {item.label}
-                        {item.badge && (
-                          <span className={`ml-1.5 text-[9px] font-bold px-1 py-0.5 rounded border ${BADGE_STYLES[item.badgeColor ?? 'blue']}`}>
-                            {item.badge}
-                          </span>
-                        )}
+                {!isCollapsed && (
+                  <>
+                    <span className="flex-1 truncate">{item.label}</span>
+                    {item.badge && (
+                      <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border leading-none ${BADGE_STYLES[item.badgeColor ?? 'blue']}`}>
+                        {item.badge}
                       </span>
                     )}
-                  </Link>
-                );
-              })}
+                  </>
+                )}
+
+                {isCollapsed && (
+                  <span className="
+                    absolute left-full ml-2.5 px-2.5 py-1.5 rounded-lg
+                    bg-slate-900 border border-slate-700 text-slate-100
+                    text-xs font-medium whitespace-nowrap
+                    opacity-0 group-hover:opacity-100 pointer-events-none
+                    transition-opacity duration-150 z-50 shadow-xl
+                  ">
+                    {item.label}
+                    {item.badge && (
+                      <span className={`ml-1.5 text-[9px] font-bold px-1 py-0.5 rounded border ${BADGE_STYLES[item.badgeColor ?? 'blue']}`}>
+                        {item.badge}
+                      </span>
+                    )}
+                  </span>
+                )}
+              </Link>
+            );
+          })}
+        </div>
+
+        {/* 2. Advanced Cloud Modules Toggle Accordion */}
+        <div className="pt-2 border-t border-slate-800/80 space-y-2">
+          {!isCollapsed ? (
+            <button
+              type="button"
+              onClick={() => setShowAdvanced((prev) => !prev)}
+              className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg bg-slate-900/70 hover:bg-slate-800/80 border border-slate-800 text-[11px] font-medium text-slate-300 transition-colors group"
+            >
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Sliders className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                <span className="truncate">Advanced Engines</span>
+              </div>
+              <div className="flex items-center gap-1.5 text-[10px] text-slate-400 shrink-0">
+                <span className="px-1.5 py-0.2 rounded bg-slate-800 border border-slate-700 font-mono text-[9px]">
+                  {totalVisibleAdvancedCount}
+                </span>
+                <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${showAdvanced ? 'rotate-180 text-blue-400' : ''}`} />
+              </div>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowAdvanced((prev) => !prev)}
+              title={`Advanced Modules (${totalVisibleAdvancedCount})`}
+              className={`w-full flex justify-center py-2 rounded-lg border text-xs transition-colors ${
+                showAdvanced ? 'bg-blue-600/20 border-blue-500/50 text-blue-300' : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+              }`}
+            >
+              <Sliders className="w-4 h-4" />
+            </button>
+          )}
+
+          {/* Expanded Advanced Controls & Sections */}
+          {showAdvanced && (
+            <div className="space-y-4 pt-1 animate-in fade-in duration-150">
+              {/* Persona Lens Switcher & Search (When not collapsed) */}
+              {!isCollapsed && (
+                <div className="p-2 rounded-lg bg-slate-950/60 border border-slate-800/80 space-y-2">
+                  <div className="flex items-center justify-between text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                    <span>Role Lens</span>
+                    <span className="text-slate-500 font-mono lowercase">{totalVisibleAdvancedCount} tools</span>
+                  </div>
+
+                  {/* 5 Segmented Buttons */}
+                  <div className="grid grid-cols-5 gap-1 p-1 rounded-md bg-slate-900 border border-slate-800 shadow-inner">
+                    {LENSES.map((lens) => {
+                      const meta = PERSONA_METADATA[lens];
+                      const isSelected = activeLens === lens;
+
+                      return (
+                        <button
+                          key={lens}
+                          type="button"
+                          onClick={() => setActiveLens(lens)}
+                          onMouseEnter={() => setHoveredLens(lens)}
+                          onMouseLeave={() => setHoveredLens(null)}
+                          title={`${meta.label}: ${meta.tagline}`}
+                          aria-label={meta.label}
+                          className={`
+                            flex items-center justify-center h-7 rounded transition-all duration-150
+                            ${isSelected
+                              ? 'bg-blue-600/25 text-blue-300 border border-blue-500/50 shadow-sm shadow-blue-500/10'
+                              : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 border border-transparent'
+                            }
+                          `}
+                        >
+                          <span className="text-xs leading-none select-none">{meta.icon}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Active / Preview Lens Pill */}
+                  {(() => {
+                    const currentMeta = PERSONA_METADATA[hoveredLens || activeLens];
+                    return (
+                      <div className="flex items-center justify-between px-2 py-1 rounded bg-slate-900/80 border border-slate-800/80 text-[10px]">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-xs leading-none shrink-0">{currentMeta.icon}</span>
+                          <span className="text-slate-200 font-medium truncate">{currentMeta.shortLabel}</span>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Search Bar */}
+                  <div className="relative">
+                    <Search className="w-3 h-3 absolute left-2 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      placeholder="Filter tools..."
+                      className="w-full bg-slate-900/90 border border-slate-800 rounded-md pl-6 pr-6 py-1 text-[10px] text-slate-200 placeholder-slate-500 focus:outline-none focus:border-blue-500/50 focus:ring-1 focus:ring-blue-500/50 transition-colors"
+                    />
+                    {searchTerm && (
+                      <button
+                        onClick={() => setSearchTerm('')}
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Categorized Advanced Sections */}
+              {visibleAdvancedSections.length === 0 ? (
+                <div className="py-4 px-2 text-center text-xs text-slate-500">
+                  <p>No tools match &quot;{searchTerm}&quot;</p>
+                  <button
+                    onClick={() => setSearchTerm('')}
+                    className="mt-1 text-[11px] text-blue-400 hover:underline"
+                  >
+                    Clear filter
+                  </button>
+                </div>
+              ) : (
+                visibleAdvancedSections.map((section) => (
+                  <div key={section.title} className="space-y-0.5">
+                    {!isCollapsed && (
+                      <p className="px-2.5 pb-1 text-[9px] uppercase font-bold tracking-widest text-slate-500">
+                        {section.title}
+                      </p>
+                    )}
+                    {isCollapsed && (
+                      <div className="border-t border-slate-800/60 mx-1 mb-1.5" />
+                    )}
+
+                    {section.items.map((item) => {
+                      const Icon = item.icon;
+                      const active = isActive(item.href);
+
+                      return (
+                        <Link
+                          key={item.href}
+                          href={item.href}
+                          title={isCollapsed ? item.label : undefined}
+                          aria-current={active ? 'page' : undefined}
+                          className={`
+                            group relative flex items-center rounded-lg text-xs font-medium transition-all duration-150
+                            ${isCollapsed ? 'justify-center h-8 w-full' : 'space-x-2.5 px-2.5 py-1.5'}
+                            ${active
+                              ? 'bg-blue-600/15 text-blue-400 font-semibold'
+                              : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
+                            }
+                          `}
+                        >
+                          {active && (
+                            <span className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-3.5 bg-blue-400 rounded-r-full" />
+                          )}
+
+                          <Icon
+                            className={`shrink-0 w-3.5 h-3.5 transition-colors ${
+                              active ? 'text-blue-400' : 'text-slate-500 group-hover:text-slate-300'
+                            }`}
+                          />
+
+                          {!isCollapsed && (
+                            <>
+                              <span className="flex-1 truncate text-[11px]">{item.label}</span>
+                              {item.badge && (
+                                <span className={`text-[8px] font-bold px-1.5 py-0.2 rounded border leading-none ${BADGE_STYLES[item.badgeColor ?? 'blue']}`}>
+                                  {item.badge}
+                                </span>
+                              )}
+                            </>
+                          )}
+
+                          {isCollapsed && (
+                            <span className="
+                              absolute left-full ml-2.5 px-2.5 py-1.5 rounded-lg
+                              bg-slate-900 border border-slate-700 text-slate-100
+                              text-xs font-medium whitespace-nowrap
+                              opacity-0 group-hover:opacity-100 pointer-events-none
+                              transition-opacity duration-150 z-50 shadow-xl
+                            ">
+                              {item.label}
+                            </span>
+                          )}
+                        </Link>
+                      );
+                    })}
+                  </div>
+                ))
+              )}
             </div>
-          ))
-        )}
+          )}
+        </div>
       </nav>
 
       {/* ── Footer ────────────────────────────────────────────────────────── */}

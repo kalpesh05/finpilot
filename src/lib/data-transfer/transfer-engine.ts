@@ -568,10 +568,14 @@ ORDER BY gigabytes_transferred DESC;`,
   },
 ];
 
-// ─── Engine Aggregator Function ──────────────────────────────────────────────
-export function getDataTransferSummary(accountContext?: { accountId?: string; accountName?: string }): DataTransferSummary {
-  const flows = MOCK_TRANSFER_FLOWS;
-  const topTalkers = MOCK_TOP_TALKERS;
+export function getDataTransferSummary(accountContext?: {
+  accountId?: string;
+  accountName?: string;
+  customFlows?: TransferFlow[];
+  customTopTalkers?: TopTalkerResource[];
+}): DataTransferSummary {
+  const flows = accountContext?.customFlows !== undefined ? accountContext.customFlows : MOCK_TRANSFER_FLOWS;
+  const topTalkers = accountContext?.customTopTalkers !== undefined ? accountContext.customTopTalkers : MOCK_TOP_TALKERS;
 
   const totalVolumeGb = flows.reduce((sum, f) => sum + f.monthlyVolumeGb, 0);
   const totalVolumeTb = Number((totalVolumeGb / 1024).toFixed(2));

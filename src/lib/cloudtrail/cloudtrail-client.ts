@@ -3,6 +3,7 @@ import {
   CloudTrailEventCategory,
   CloudTrailEventRisk,
   TopActorSpend,
+  CloudTrailAuditEvent,
 } from './types';
 import {
   FINOPS_IAM_GUARDRAILS,
@@ -16,9 +17,10 @@ import {
 export async function getCloudTrailAuditSummary(
   tenantId: string,
   categoryFilter = 'all',
-  riskFilter = 'all'
+  riskFilter = 'all',
+  customEvents?: CloudTrailAuditEvent[]
 ): Promise<CloudTrailAuditSummary> {
-  let allEvents = getSampleCloudTrailEvents();
+  let allEvents = customEvents !== undefined ? [...customEvents] : getSampleCloudTrailEvents();
 
   if (categoryFilter !== 'all') {
     allEvents = allEvents.filter((e) => e.category === categoryFilter);

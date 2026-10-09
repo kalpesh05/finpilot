@@ -17,22 +17,24 @@ export async function GET() {
     const tenant = await getOrCreateDefaultTenant();
     const awsAuth = tenant?.id ? await getTenantAwsAuth(tenant.id).catch(() => null) : null;
 
-    let fleet = getSampleEcsFleet();
+    let fleet: any[] = [];
     let isLiveAws = false;
 
     if (awsAuth) {
-      try {
-        const liveServices = await fetchLiveEcsServices(awsAuth.creds, awsAuth.region);
-        if (liveServices.length > 0) {
+      if (awsAuth.isDemoMode) {
+        fleet = getSampleEcsFleet();
+      } else {
+        try {
+          const liveServices = await fetchLiveEcsServices(awsAuth.creds, awsAuth.region);
           fleet = liveServices;
           isLiveAws = true;
-        } else if (!awsAuth.isDemoMode) {
+        } catch (err: any) {
+          console.error('Failed to fetch live ECS services:', err?.message || err);
           fleet = [];
-          isLiveAws = true;
         }
-      } catch (err: any) {
-        console.error('Failed to fetch live ECS services:', err?.message || err);
       }
+    } else {
+      fleet = [];
     }
 
     const servicesWithOptimizations = fleet.map((s) => ({

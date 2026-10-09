@@ -271,7 +271,8 @@ export function runStorageLensSimulation(
     abortIncompleteMpuDays: params.abortIncompleteMpuDays !== undefined ? params.abortIncompleteMpuDays : DEFAULT_LIFECYCLE_CONFIG.abortIncompleteMpuDays,
   };
 
-  const buckets = (inputBuckets && inputBuckets.length > 0) ? inputBuckets : INITIAL_BUCKETS;
+  const isCustom = inputBuckets !== undefined;
+  const buckets = isCustom ? inputBuckets : INITIAL_BUCKETS;
 
   // Dynamic multiplier based on user simulation sliders:
   // Aggressive transition (e.g. 15 days vs 30 days) yields slightly higher savings
@@ -282,12 +283,11 @@ export function runStorageLensSimulation(
   // Normalize factor around 1.0
   const combinedFactor = Math.min(1.25, Math.max(0.75, (iaSliderFactor * 0.3 + glacierSliderFactor * 0.4 + mpuSliderFactor * 0.3)));
 
-  const isCustom = !!(inputBuckets && inputBuckets.length > 0);
   const totalStorageTb = isCustom ? Number(buckets.reduce((acc, b) => acc + b.totalStorageTb, 0).toFixed(2)) : BASELINE_TOTAL_STORAGE_TB;
   const currentMonthlySpendUsd = isCustom ? Number(buckets.reduce((acc, b) => acc + b.currentMonthlySpendUsd, 0).toFixed(2)) : BASELINE_TOTAL_SPEND_USD;
   const netMonthlySavingsUsd = isCustom ? Number((buckets.reduce((acc, b) => acc + b.monthlySavingsUsd, 0) * combinedFactor).toFixed(2)) : Number((BASELINE_RECOVERABLE_SAVINGS_USD * combinedFactor).toFixed(2));
-  const optimizedMonthlySpendUsd = Number((currentMonthlySpendUsd - netMonthlySavingsUsd).toFixed(2));
-  const savingsPercentage = currentMonthlySpendUsd > 0 ? Number(((netMonthlySavingsUsd / currentMonthlySpendUsd) * 100).toFixed(1)) : 43.5;
+  const optimizedMonthlySpendUsd = Number(Math.max(0, currentMonthlySpendUsd - netMonthlySavingsUsd).toFixed(2));
+  const savingsPercentage = currentMonthlySpendUsd > 0 ? Number(((netMonthlySavingsUsd / currentMonthlySpendUsd) * 100).toFixed(1)) : 0;
   const annualizedSavingsUsd = Number((netMonthlySavingsUsd * 12).toFixed(2));
 
   const firstBucket = buckets[0]?.bucketName || 'prod-data-lake-raw-telemetry';

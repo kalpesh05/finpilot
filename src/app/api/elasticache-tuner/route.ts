@@ -17,22 +17,24 @@ export async function GET() {
     const tenant = await getOrCreateDefaultTenant();
     const awsAuth = tenant?.id ? await getTenantAwsAuth(tenant.id).catch(() => null) : null;
 
-    let fleet = getSampleElastiCacheFleet();
+    let fleet: any[] = [];
     let isLiveAws = false;
 
     if (awsAuth) {
-      try {
-        const liveClusters = await fetchLiveElastiCacheClusters(awsAuth.creds, awsAuth.region);
-        if (liveClusters.length > 0) {
+      if (awsAuth.isDemoMode) {
+        fleet = getSampleElastiCacheFleet();
+      } else {
+        try {
+          const liveClusters = await fetchLiveElastiCacheClusters(awsAuth.creds, awsAuth.region);
           fleet = liveClusters as any;
           isLiveAws = true;
-        } else if (!awsAuth.isDemoMode) {
+        } catch (err: any) {
+          console.error('Failed to fetch live ElastiCache clusters:', err?.message || err);
           fleet = [];
-          isLiveAws = true;
         }
-      } catch (err: any) {
-        console.error('Failed to fetch live ElastiCache clusters:', err?.message || err);
       }
+    } else {
+      fleet = [];
     }
 
     const clustersWithOptimizations = fleet.map((c) => ({

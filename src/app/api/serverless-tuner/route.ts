@@ -17,22 +17,29 @@ export async function GET() {
     const tenant = await getOrCreateDefaultTenant();
     const awsAuth = await getTenantAwsAuth(tenant.id);
 
-    let { functions, apis } = getSampleServerlessFleet();
+    let functions: any[] = [];
+    let apis: any[] = [];
     let isLiveAws = false;
 
     if (awsAuth) {
-      try {
-        const liveFns = await fetchLiveLambdaFunctions(awsAuth.creds, awsAuth.region);
-        if (liveFns.length > 0) {
+      if (awsAuth.isDemoMode) {
+        const sample = getSampleServerlessFleet();
+        functions = sample.functions;
+        apis = sample.apis;
+      } else {
+        try {
+          const liveFns = await fetchLiveLambdaFunctions(awsAuth.creds, awsAuth.region);
           functions = liveFns;
           isLiveAws = true;
-        } else if (!awsAuth.isDemoMode) {
+        } catch (err: any) {
+          console.error('Failed to fetch live Lambda functions:', err?.message || err);
           functions = [];
-          isLiveAws = true;
         }
-      } catch (err: any) {
-        console.error('Failed to fetch live Lambda functions:', err?.message || err);
+        apis = [];
       }
+    } else {
+      functions = [];
+      apis = [];
     }
 
     const summary = calculateServerlessSummary(functions, apis);

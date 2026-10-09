@@ -18,12 +18,15 @@ const MONTHLY_DATA_GB = 48500;
 
 export function getUnitEconomicsSummary(
   tenantId = 'default-tenant',
-  healthFilter = 'all'
+  healthFilter = 'all',
+  customCloudSpendUsd?: number
 ): UnitEconomicsSummary {
+  const totalCloudSpend = customCloudSpendUsd !== undefined ? customCloudSpendUsd : TOTAL_CLOUD_SPEND_USD;
+
   // 1. Gross Margin Overview
-  const grossProfitUsd = MONTHLY_REVENUE_MRR_USD - TOTAL_CLOUD_SPEND_USD;
+  const grossProfitUsd = MONTHLY_REVENUE_MRR_USD - totalCloudSpend;
   const grossMarginPercent =
-    Math.round((grossProfitUsd / MONTHLY_REVENUE_MRR_USD) * 1000) / 10; // e.g. 92.4%
+    Math.round((grossProfitUsd / MONTHLY_REVENUE_MRR_USD) * 1000) / 10;
 
   let marginStatus: 'elite' | 'healthy' | 'warning' | 'critical' = 'healthy';
   if (grossMarginPercent >= 85) marginStatus = 'elite';
@@ -33,7 +36,7 @@ export function getUnitEconomicsSummary(
 
   const grossMargin: GrossMarginOverview = {
     monthlyRecurringRevenueUsd: MONTHLY_REVENUE_MRR_USD,
-    totalCloudCogsUsd: TOTAL_CLOUD_SPEND_USD,
+    totalCloudCogsUsd: Math.round(totalCloudSpend * 100) / 100,
     grossProfitUsd: Math.round(grossProfitUsd * 100) / 100,
     grossMarginPercent,
     industryBenchmarkPercent: 80.0,
@@ -41,12 +44,12 @@ export function getUnitEconomicsSummary(
   };
 
   // 2. Unit Cost Metrics
-  const costPerTenant = Math.round((TOTAL_CLOUD_SPEND_USD / ACTIVE_TENANTS) * 100) / 100;
+  const costPerTenant = Math.round((totalCloudSpend / ACTIVE_TENANTS) * 100) / 100;
   const costPerMillionApis =
-    Math.round((TOTAL_CLOUD_SPEND_USD / MONTHLY_API_CALLS_MILLIONS) * 100) / 100;
+    Math.round((totalCloudSpend / MONTHLY_API_CALLS_MILLIONS) * 100) / 100;
   const costPerTransaction =
-    Math.round((TOTAL_CLOUD_SPEND_USD / MONTHLY_TRANSACTIONS) * 10000) / 10000;
-  const costPerGb = Math.round((TOTAL_CLOUD_SPEND_USD / MONTHLY_DATA_GB) * 1000) / 1000;
+    Math.round((totalCloudSpend / MONTHLY_TRANSACTIONS) * 10000) / 10000;
+  const costPerGb = Math.round((totalCloudSpend / MONTHLY_DATA_GB) * 1000) / 1000;
 
   const unitMetrics: UnitCostMetric[] = [
     {
