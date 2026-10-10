@@ -54,6 +54,7 @@ import { runDevOpsEngineTests } from './devops-engine-inventory.test';
 import { runChatPersistenceTests } from './chat-persistence.test';
 import { runAutonomousAgentIntelligenceTests } from './autonomous-agent-intelligence.test';
 import { runModularAiSystemTests } from './modular-ai-system.test';
+import { runAgentTelemetryTests } from './agent-telemetry.test';
 
 async function main() {
   const startTime = Date.now();
@@ -70,6 +71,7 @@ async function main() {
     await runCopilotTests();
     await runChatPersistenceTests();
     await runMultiCloudTests();
+    await runAgentTelemetryTests();
     await runIacGuardTests();
     await runLandingMatrixTests();
     await runResilienceTests();

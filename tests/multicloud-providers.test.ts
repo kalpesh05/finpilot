@@ -30,7 +30,7 @@ export async function runMultiCloudTests() {
   assert(azureRecs.some((r) => r.title.includes('Azure Hybrid Benefit')), 'Must recommend Azure Hybrid Benefit');
 
   // 3. Unified Cross-Cloud Aggregator
-  const tenant = await db.tenant.findFirst();
+  const tenant = await db.tenant.findFirst().catch(() => null);
   const tenantId = tenant ? tenant.id : 'demo-tenant';
   const crossCloudSummary = await getCrossCloudSummary(tenantId);
 

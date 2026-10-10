@@ -15,7 +15,7 @@ export async function runAnomalyTests() {
 
   const normalSummary = detectCostAnomalies(normalSnapshots);
   assert(normalSummary !== null, 'Summary should not be null');
-  assert(normalSummary.incidents.length > 0, 'Should have fallback baseline incidents if no spike');
+  assert(normalSummary.incidents.length === 0, 'Should have 0 anomalies when spend is steady without spikes');
 
   // Test 2: Massive spend spike on EC2 (e.g. $10 -> $85) should be detected as an outlier
   const spikeSnapshots = [

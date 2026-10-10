@@ -21,7 +21,9 @@ import {
   Share2,
   FileCode,
   Wrench,
-  Building2
+  Building2,
+  Loader2,
+  Play
 } from 'lucide-react';
 import { RankedActionItem } from '@/lib/recommendations/action-ranker';
 import { RISK_TIER_DEFINITIONS, RiskTier } from '@/lib/aws/safety-tier';
@@ -36,6 +38,8 @@ export default function ActionRankedHomeDeck({ actions }: ActionRankedHomeDeckPr
   const [expandedActionId, setExpandedActionId] = useState<string | null>(actions[0]?.id || null);
   const [activeTabByAction, setActiveTabByAction] = useState<Record<string, 'business' | 'devops'>>({});
   const [copiedTicketId, setCopiedTicketId] = useState<string | null>(null);
+  const [executingId, setExecutingId] = useState<string | null>(null);
+  const [executedItems, setExecutedItems] = useState<Record<string, { status: 'applied' | 'rolled_back'; message?: string }>>({});
 
   const { toast } = useToast();
 
@@ -91,6 +95,70 @@ ${item.rollbackCommand}
       setTimeout(() => setCopiedTicketId(null), 3000);
     } catch (err) {
       toast.error('Failed to copy to clipboard', 'Error');
+    }
+  };
+
+  const handleApproveRemedy = async (e: React.MouseEvent, item: RankedActionItem) => {
+    e.stopPropagation();
+    setExecutingId(item.id);
+    toast.info(`Agent initiating zero-downtime execution for "${item.title}"...`, 'Remedy Started');
+
+    try {
+      const res = await fetch('/api/autopilot-center', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'execute_single',
+          actionId: item.id,
+          tier: item.riskTier === 'TIER_0' ? 'SAFE_QUICK_WINS' : 'MODERNIZATION',
+        }),
+      });
+
+      const json = await res.json();
+      if (res.ok) {
+        setExecutedItems((prev) => ({
+          ...prev,
+          [item.id]: { status: 'applied', message: `Successfully optimized! +$${item.monthlySavingsUsd}/mo saved.` },
+        }));
+        toast.success(`Remedy applied successfully! Locked in +$${item.monthlySavingsUsd}/mo.`, 'Agent Execution Complete');
+      } else {
+        toast.error(json.error || 'Failed to execute remedy', 'Execution Error');
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Network error during execution', 'Error');
+    } finally {
+      setExecutingId(null);
+    }
+  };
+
+  const handleRollbackRemedy = async (e: React.MouseEvent, item: RankedActionItem) => {
+    e.stopPropagation();
+    setExecutingId(item.id);
+    toast.info(`Restoring previous configuration for "${item.title}"...`, 'Rolling Back');
+
+    try {
+      const res = await fetch('/api/autopilot-center', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'rollback_single',
+          actionId: item.id,
+        }),
+      });
+
+      if (res.ok) {
+        setExecutedItems((prev) => ({
+          ...prev,
+          [item.id]: { status: 'rolled_back', message: 'Restored to original baseline.' },
+        }));
+        toast.success(`Successfully rolled back ${item.title}.`, 'Rollback Complete');
+      } else {
+        toast.error('Rollback failed', 'Error');
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Rollback failed', 'Error');
+    } finally {
+      setExecutingId(null);
     }
   };
 
@@ -431,29 +499,67 @@ ${item.rollbackCommand}
                   )}
 
                   {/* Bottom Action Footer */}
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2 border-t border-slate-800/60">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-3 border-t border-slate-800/80 bg-slate-900/40 -mx-4 -mb-4 px-4 py-3 rounded-b-xl">
                     <div className="flex items-center gap-2 text-[11px] text-slate-400">
                       <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
                       <span>
-                        Protected by FinPilot Blast-Radius Policy &bull; Production resources locked
+                        Protected by FinPilot Blast-Radius Policy &bull; 72-Hour Instant Standby Rollback
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={(e) => handleCopyJira(e, item)}
-                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-850 hover:bg-slate-800 text-slate-200 border border-slate-700 transition-colors"
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-750 text-slate-300 border border-slate-700 transition-colors"
                       >
                         <Share2 className="w-3.5 h-3.5 text-blue-400" />
                         <span>Copy Jira Task</span>
                       </button>
+
+                      {executedItems[item.id]?.status === 'applied' ? (
+                        <div className="flex items-center gap-2">
+                          <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                            <span>Remedy Active (+${item.monthlySavingsUsd}/mo)</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => handleRollbackRemedy(e, item)}
+                            disabled={executingId === item.id}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 transition-all cursor-pointer"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>Rollback</span>
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={(e) => handleApproveRemedy(e, item)}
+                          disabled={executingId === item.id}
+                          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-lg shadow-emerald-950/50 transition-all cursor-pointer disabled:opacity-50"
+                        >
+                          {executingId === item.id ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <span>Agent Executing...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Play className="w-3.5 h-3.5 fill-current" />
+                              <span>Approve &amp; Let Agent Execute</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+
                       <Link
                         href={item.moduleHref}
-                        className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/20 transition-all text-center"
+                        className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 hover:border-slate-700 transition-all"
                       >
-                        <span>{item.actionCtaLabel}</span>
-                        <ArrowRight className="w-4 h-4" />
+                        <span>Deep Dive</span>
+                        <ArrowRight className="w-3 h-3 text-slate-400" />
                       </Link>
                     </div>
                   </div>

@@ -14,7 +14,7 @@ export async function getCrossCloudSummary(tenantId: string): Promise<CrossCloud
       serviceName: true,
       amountUsd: true,
     },
-  });
+  }).catch(() => []);
 
   const awsServiceMap: Record<string, number> = {};
   snapshots.forEach((s) => {

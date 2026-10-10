@@ -45,6 +45,7 @@ import {
   WorkloadProfile,
 } from '@/lib/migration/types';
 import { ArbitrageScanSummary, ProviderArbitrageOption } from '@/lib/arbitrage/types';
+import MigrationLiveStepper from '@/components/migration/MigrationLiveStepper';
 
 export default function MigrationTcoPage() {
   const [data, setData] = useState<TcoComparisonSummary | null>(null);
@@ -1095,81 +1096,17 @@ export default function MigrationTcoPage() {
                   </div>
                 </div>
 
-                {/* Execution CTA & Status Box */}
-                <div className="p-5 rounded-xl bg-slate-950/80 border border-slate-800 space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div>
-                      <h4 className="text-sm font-bold text-white flex items-center gap-2">
-                        <Zap className="w-4 h-4 text-emerald-400" />
-                        <span>Ready to Replicate & Cutover Workload</span>
-                      </h4>
-                      <p className="text-xs text-slate-400 mt-0.5">
-                        Will extract runtime state from source host, provision target server, replicate services, and re-bind {ec2Blueprint?.ingressType?.toUpperCase() || 'ingress'}.
-                      </p>
-                    </div>
-
-                    <button
-                      onClick={executeLiveEc2Migration}
-                      disabled={isMigratingEc2 || !selectedSourceEc2Id}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-50 text-white text-xs font-bold shadow-lg shadow-emerald-950/40 transition-all cursor-pointer flex-shrink-0"
-                    >
-                      {isMigratingEc2 ? (
-                        <>
-                          <RefreshCw className="w-4 h-4 animate-spin" />
-                          <span>Replicating Workload...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Cpu className="w-4 h-4" />
-                          <span>Launch 1-Click EC2 Migration</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-
-                  {/* Migration Results Terminal Display */}
-                  {ec2MigrationResult && (
-                    <div className="p-4 rounded-lg bg-slate-900 border border-emerald-500/40 space-y-3">
-                      <div className="flex items-center justify-between text-xs">
-                        <div className="flex items-center gap-2 text-emerald-400 font-semibold">
-                          <CheckCircle2 className="w-4 h-4" />
-                          <span>Migration Complete: Target ID {ec2MigrationResult.targetInstanceId}</span>
-                        </div>
-                        <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono text-[11px]">
-                          72h Rollback Active
-                        </span>
-                      </div>
-
-                      <div className="space-y-1.5 font-mono text-xs text-slate-300 bg-slate-950 p-3 rounded border border-slate-800">
-                        {ec2MigrationResult.logs?.map((log: string, idx: number) => (
-                          <div key={idx} className="flex items-start gap-2">
-                            <span className="text-emerald-400">&bull;</span>
-                            <span>{log}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Preview Execution Steps */}
-                  {ec2Blueprint && !ec2MigrationResult && (
-                    <div className="space-y-2 pt-2">
-                      <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider block">
-                        Planned Execution Timeline ({ec2Blueprint.steps.length} Phases)
-                      </span>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                        {ec2Blueprint.steps.map((s: any, idx: number) => (
-                          <div key={idx} className="p-2.5 rounded bg-slate-900/50 border border-slate-800/80 text-xs">
-                            <span className="text-emerald-400 font-mono text-[10px] block">
-                              Phase {idx + 1}
-                            </span>
-                            <span className="font-semibold text-slate-200 block truncate">{s.title}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
+                {/* Interactive Multi-Stage Live Migration Stepper */}
+                {selectedSourceEc2Id && ec2Blueprint && (
+                  <MigrationLiveStepper
+                    sourceInstanceId={selectedSourceEc2Id}
+                    sourceInstanceName={ec2Fleet.find((i) => i.instanceId === selectedSourceEc2Id)?.name || 'EC2 Workload Host'}
+                    targetInstanceType={ec2Blueprint.targetType}
+                    targetArch={ec2Blueprint.targetArch}
+                    monthlySavingsUsd={ec2Blueprint.monthlySavingsUsd}
+                    ingressType={ec2Blueprint.ingressType || 'elastic_ip'}
+                  />
+                )}
               </div>
             )}
           </div>

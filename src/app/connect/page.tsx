@@ -17,7 +17,8 @@ import {
   Sparkles,
   Info,
   Server,
-  Activity
+  Activity,
+  RefreshCw,
 } from 'lucide-react';
 import { PageHeader } from '@/components/PageHeader';
 import { ActionButton } from '@/components/ActionButton';
@@ -29,7 +30,10 @@ export default function ConnectPage() {
   const [connectedSuccess, setConnectedSuccess] = useState<boolean>(false);
   const [connectedDetails, setConnectedDetails] = useState<{ accountId?: string; roleName?: string } | null>(null);
 
-  const [connectMode, setConnectMode] = useState<'cloudformation' | 'direct_keys'>('cloudformation');
+  const [connectMode, setConnectMode] = useState<'cloudformation' | 'direct_keys' | 'linux_agent'>('cloudformation');
+  const [serverFleetData, setServerFleetData] = useState<any | null>(null);
+  const [loadingServerFleet, setLoadingServerFleet] = useState<boolean>(false);
+  const [copiedAgentCmd, setCopiedAgentCmd] = useState<boolean>(false);
 
   // Pre-Flight Probe State
   const [preflightOpen, setPreflightOpen] = useState<boolean>(false);
@@ -76,6 +80,27 @@ export default function ConnectPage() {
     }
     initConnection();
   }, []);
+
+  const loadServerFleet = async () => {
+    setLoadingServerFleet(true);
+    try {
+      const res = await fetch('/api/agent/telemetry');
+      const json = await res.json();
+      if (json.success) {
+        setServerFleetData(json.summary);
+      }
+    } catch (err) {
+      console.error('Failed to load server fleet:', err);
+    } finally {
+      setLoadingServerFleet(false);
+    }
+  };
+
+  useEffect(() => {
+    if (connectMode === 'linux_agent') {
+      loadServerFleet();
+    }
+  }, [connectMode]);
 
   // Handle Role Verification
   const handleRoleVerify = async (e: React.FormEvent) => {
@@ -316,7 +341,7 @@ export default function ConnectPage() {
       />
 
       {/* Connection Mode Toggle */}
-      <div className="flex items-center justify-center p-1 bg-slate-900 border border-slate-800 rounded-xl max-w-md mx-auto shadow-lg">
+      <div className="flex items-center justify-center p-1 bg-slate-900 border border-slate-800 rounded-xl max-w-xl mx-auto shadow-lg">
         <button
           type="button"
           onClick={() => setConnectMode('cloudformation')}
@@ -326,7 +351,7 @@ export default function ConnectPage() {
               : 'text-slate-400 hover:text-white'
           }`}
         >
-          1-Click CloudFormation (SaaS)
+          CloudFormation (AWS Role)
         </button>
         <button
           type="button"
@@ -337,7 +362,19 @@ export default function ConnectPage() {
               : 'text-slate-400 hover:text-white'
           }`}
         >
-          Direct IAM Keys (Test / Private)
+          Direct Keys (Test)
+        </button>
+        <button
+          type="button"
+          onClick={() => setConnectMode('linux_agent')}
+          className={`flex-1 py-2 px-3 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
+            connectMode === 'linux_agent'
+              ? 'bg-emerald-600 text-white shadow-md shadow-emerald-500/25'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <Server className="w-3.5 h-3.5" />
+          <span>Linux Agent (Any VPS)</span>
         </button>
       </div>
 
@@ -614,7 +651,7 @@ export default function ConnectPage() {
         )}
       </div>
       </>
-    ) : (
+    ) : connectMode === 'direct_keys' ? (
       /* Direct IAM Keys Card */
       <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 sm:p-8 shadow-xl space-y-6">
         <div className="space-y-1">
@@ -735,6 +772,152 @@ export default function ConnectPage() {
             </ActionButton>
           </div>
         </form>
+      </div>
+    ) : (
+      /* 1-Line Standalone Linux / Bare-Metal Agent Card */
+      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 sm:p-8 shadow-xl space-y-6 animate-in fade-in duration-200">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+          <div className="space-y-1">
+            <div className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+              <Server className="w-3 h-3" />
+              <span>Universal Linux Telemetry &bull; Hetzner, Bare-Metal, OVH, DigitalOcean &bull; Zero Overhead</span>
+            </div>
+            <h2 className="text-lg font-bold text-white">Connect Any Non-AWS Linux Server in 10 Seconds</h2>
+            <p className="text-xs text-slate-400 max-w-xl leading-relaxed">
+              Run this 1-line script on any Linux host. It securely samples CPU %, RAM %, and disk metrics once every 5 minutes to identify zombie nodes, over-provisioned specs, and cloud arbitrage opportunities.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={loadServerFleet}
+            disabled={loadingServerFleet}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold shrink-0 cursor-pointer border border-slate-700"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loadingServerFleet ? 'animate-spin' : ''}`} />
+            <span>Refresh Fleet</span>
+          </button>
+        </div>
+
+        {/* 1-Line Command Box */}
+        <div className="space-y-2">
+          <span className="text-xs font-semibold text-slate-300 uppercase tracking-wider block">
+            Run on your server terminal (Root or Sudo):
+          </span>
+          <div className="relative group">
+            <pre className="p-4 rounded-xl bg-slate-950 border border-emerald-500/30 font-mono text-xs text-emerald-300 overflow-x-auto select-all leading-relaxed">
+              curl -sSL http://localhost:3000/api/agent/install | bash
+            </pre>
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard.writeText('curl -sSL http://localhost:3000/api/agent/install | bash');
+                setCopiedAgentCmd(true);
+                setTimeout(() => setCopiedAgentCmd(false), 2500);
+              }}
+              className="absolute right-3 top-3 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
+            >
+              {copiedAgentCmd ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  <span className="text-emerald-400">Copied!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copy Script</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Fleet Rollup Corridor */}
+        {serverFleetData && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+            <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800">
+              <span className="text-[10px] text-slate-400 uppercase font-semibold block">Connected Hosts</span>
+              <span className="text-lg font-bold text-white font-mono mt-0.5 block">{serverFleetData.totalServersConnected} Nodes</span>
+              <span className="text-[10px] text-slate-500">Live reporting</span>
+            </div>
+
+            <div className="p-3 rounded-xl bg-rose-950/20 border border-rose-800/40">
+              <span className="text-[10px] text-rose-300 uppercase font-semibold block">Zombie / Idle Servers</span>
+              <span className="text-lg font-bold text-rose-400 font-mono mt-0.5 block">{serverFleetData.zombieCount} Nodes</span>
+              <span className="text-[10px] text-rose-300/70">&lt; 2% CPU utilization</span>
+            </div>
+
+            <div className="p-3 rounded-xl bg-amber-950/20 border border-amber-800/40">
+              <span className="text-[10px] text-amber-300 uppercase font-semibold block">Over-Provisioned</span>
+              <span className="text-lg font-bold text-amber-400 font-mono mt-0.5 block">{serverFleetData.overprovisionedCount} Nodes</span>
+              <span className="text-[10px] text-amber-300/70">&gt; 70% unused RAM</span>
+            </div>
+
+            <div className="p-3 rounded-xl bg-emerald-950/20 border border-emerald-500/40">
+              <span className="text-[10px] text-emerald-300 uppercase font-semibold block">Projected Savings</span>
+              <span className="text-lg font-bold text-emerald-400 font-mono mt-0.5 block">+${serverFleetData.totalProjectedSavingsMonthly.toFixed(2)}/mo</span>
+              <span className="text-[10px] text-emerald-300/70">${serverFleetData.totalProjectedSavingsAnnual.toFixed(0)}/yr</span>
+            </div>
+          </div>
+        )}
+
+        {/* Server Inventory Table */}
+        {serverFleetData?.servers && serverFleetData.servers.length > 0 && (
+          <div className="space-y-3 pt-2">
+            <span className="text-xs font-semibold text-slate-300 uppercase tracking-wider block">
+              Discovered Non-AWS Server Fleet &amp; Waste Analysis
+            </span>
+            <div className="space-y-2.5">
+              {serverFleetData.servers.map((srv: any, idx: number) => (
+                <div
+                  key={idx}
+                  className="p-4 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
+                      <span className="text-sm font-bold text-white font-mono">{srv.hostname}</span>
+                      <span className="text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                        {srv.provider}
+                      </span>
+                      {srv.publicIp && (
+                        <span className="text-xs text-slate-500 font-mono">{srv.publicIp}</span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-emerald-400 font-mono">
+                        +${srv.projectedMonthlySavingsUsd.toFixed(2)}/mo savings
+                      </span>
+                      <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-semibold">
+                        -{srv.savingsPercentage}%
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 text-xs text-slate-400 pt-1 border-t border-slate-850">
+                    <div>
+                      <span className="text-slate-500 text-[10px] block">CPU Usage:</span>
+                      <span className="font-mono text-slate-200 font-semibold">{srv.cpuUsagePct}%</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 text-[10px] block">RAM Usage:</span>
+                      <span className="font-mono text-slate-200 font-semibold">{srv.memoryUsagePct}%</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 text-[10px] block">Disk Usage:</span>
+                      <span className="font-mono text-slate-200 font-semibold">{srv.diskUsagePct}%</span>
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-slate-300 bg-slate-900/60 p-2.5 rounded-lg border border-slate-850">
+                    💡 <strong>Remedy:</strong> {srv.plainEnglishReason}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     )}
 
