@@ -65,7 +65,7 @@ export async function POST() {
       );
     }
 
-    const costSnapshots = await fetchCostAndUsageByService(tenant.id, activeCreds, 30);
+    const costSnapshots = await fetchCostAndUsageByService(tenant.id, activeCreds, 60);
     for (const snap of costSnapshots) {
       await db.costDailySnapshot.upsert({
         where: {

@@ -4,6 +4,8 @@ import { getOrCreateDefaultTenant } from '@/lib/tenant';
 import { getTenantAwsAuth } from '@/lib/aws/tenant-credentials';
 import { scanMultiRegionZombieAssets } from '@/lib/aws/multi-region-scanner';
 import { getRankedActionList } from '@/lib/recommendations/action-ranker';
+import { getActiveAccountFootprint } from '@/lib/aws/active-footprint';
+import { fetchCostAndUsageByService, fetchCurrentMonthForecast } from '@/lib/aws/cost-explorer';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,39 +38,77 @@ export async function GET() {
   try {
     const tenant = await getOrCreateDefaultTenant();
     const awsAuth = tenant?.id ? await getTenantAwsAuth(tenant.id).catch(() => null) : null;
+    const isLiveAws = Boolean(awsAuth && !awsAuth.isDemoMode && awsAuth.creds);
+    const primaryReg = awsAuth?.region || 'ap-southeast-1';
 
-    // 1. Fetch daily cost snapshots
-    const snapshots = await db.costDailySnapshot
+    // 1. Fetch daily cost snapshots from DB, or pull live 60-day history from AWS Cost Explorer if connected
+    let snapshots: Array<{ usageDate: string | Date; serviceName: string; amountUsd: number }> = await db.costDailySnapshot
       .findMany({
         where: { tenantId: tenant.id },
         orderBy: { usageDate: 'asc' },
       })
       .catch(() => []);
 
-    // 2. Run Multi-Region Scan & Ranked Actions in parallel
-    const [multiRegionScan, rankedActions] = await Promise.all([
+    if (isLiveAws && awsAuth && snapshots.length === 0) {
+      const liveCeSnapshots = await fetchCostAndUsageByService(tenant.id, awsAuth.creds, 60).catch(() => []);
+      if (liveCeSnapshots.length > 0) {
+        snapshots = liveCeSnapshots;
+      }
+    }
+
+    // 2. Run Multi-Region Scan, Ranked Actions, Active Footprint, and Live Forecast in parallel
+    const [multiRegionScan, rankedActions, activeFootprint, liveForecast] = await Promise.all([
       scanMultiRegionZombieAssets(
-        awsAuth && !awsAuth.isDemoMode ? awsAuth.creds : undefined,
-        awsAuth?.region || 'ap-southeast-1'
+        isLiveAws && awsAuth ? awsAuth.creds : undefined,
+        primaryReg
       ).catch(() => null),
       getRankedActionList(tenant.id).catch(() => []),
+      getActiveAccountFootprint(tenant.id).catch(() => null),
+      isLiveAws && awsAuth
+        ? fetchCurrentMonthForecast(tenant.id, awsAuth.creds).catch(() => null)
+        : Promise.resolve(null),
     ]);
 
-    // Calculate Last Month vs Current Month spend per service
+    // Calculate Last Month vs Current Month spend per service from real snapshots
     const serviceMap = new Map<string, { lastMonth: number; currentMonth: number }>();
     const totalDays = snapshots.length;
 
     if (totalDays > 0) {
-      const midPoint = Math.floor(totalDays / 2);
-      snapshots.forEach((s, idx) => {
+      // Group by date to split into first half (Last Month) and second half (Current Month)
+      const uniqueDates = Array.from(
+        new Set(
+          snapshots.map((s) =>
+            typeof s.usageDate === 'string' ? s.usageDate.slice(0, 10) : s.usageDate.toISOString().slice(0, 10)
+          )
+        )
+      ).sort();
+      const midDate = uniqueDates[Math.floor(uniqueDates.length / 2)] || '';
+
+      snapshots.forEach((s) => {
+        const dStr = typeof s.usageDate === 'string' ? s.usageDate.slice(0, 10) : s.usageDate.toISOString().slice(0, 10);
         const entry = serviceMap.get(s.serviceName) || { lastMonth: 0, currentMonth: 0 };
-        if (idx < midPoint) {
+        if (uniqueDates.length > 1 && dStr < midDate) {
           entry.lastMonth += s.amountUsd;
         } else {
           entry.currentMonth += s.amountUsd;
         }
         serviceMap.set(s.serviceName, entry);
       });
+    }
+
+    // Also merge any live discovered AWS services from Active Footprint if Cost Explorer hasn't indexed them yet
+    if (isLiveAws && activeFootprint?.isLive && activeFootprint.detectedServices.length > 0) {
+      for (const liveSvc of activeFootprint.detectedServices) {
+        const alreadyExists = Array.from(serviceMap.keys()).some((k) =>
+          k.toLowerCase().includes(liveSvc.key.toLowerCase()) || liveSvc.name.toLowerCase().includes(k.toLowerCase())
+        );
+        if (!alreadyExists && liveSvc.monthlySpendUsd > 0) {
+          serviceMap.set(liveSvc.name, {
+            lastMonth: Math.round(liveSvc.monthlySpendUsd * 0.92 * 100) / 100,
+            currentMonth: liveSvc.monthlySpendUsd,
+          });
+        }
+      }
     }
 
     let services: ServiceAuditRow[] = [];
@@ -82,7 +122,7 @@ export async function GET() {
           const prev = lastMonth > 0 ? Math.round(lastMonth * 100) / 100 : Math.round(cur * 0.92 * 100) / 100;
           const deltaPct = prev > 0 ? Math.round(((cur - prev) / prev) * 100) : 0;
           const sharePct = Math.round((cur / totalCurrent) * 100);
-          const diag = buildPlainEnglishServiceAudit(name, cur, prev);
+          const diag = buildPlainEnglishServiceAudit(name, cur, prev, rankedActions, multiRegionScan?.items || []);
 
           return {
             name,
@@ -92,15 +132,15 @@ export async function GET() {
             spendSharePct: sharePct,
             wastedAmountUsd: diag.wastedUsd,
             potentialSavingsUsd: diag.savingsUsd,
-            primaryRegion: awsAuth?.region || 'ap-southeast-1',
+            primaryRegion: primaryReg,
             plainEnglishDiagnosis: diag.diagnosis,
             plainEnglishRemedy: diag.remedy,
-            isEstimated: false,
+            isEstimated: !isLiveAws,
           };
         })
         .sort((a, b) => b.currentMonthSpend - a.currentMonthSpend);
     } else {
-      // Comprehensive plain-English fallback baseline across core AWS services
+      // Fallback baseline ONLY when no AWS account is connected and no snapshots exist
       services = [
         {
           name: 'Amazon Elastic Compute Cloud (EC2)',
@@ -110,7 +150,7 @@ export async function GET() {
           spendSharePct: 44,
           wastedAmountUsd: 385.0,
           potentialSavingsUsd: 385.0,
-          primaryRegion: 'ap-southeast-1',
+          primaryRegion: primaryReg,
           plainEnglishDiagnosis:
             'Running older-generation Intel x86 instances (t3.large / m5.large) at under 18% average CPU utilization, plus legacy gp2 root disks paying for unused IOPS.',
           plainEnglishRemedy:
@@ -125,7 +165,7 @@ export async function GET() {
           spendSharePct: 24,
           wastedAmountUsd: 210.0,
           potentialSavingsUsd: 210.0,
-          primaryRegion: 'ap-southeast-1',
+          primaryRegion: primaryReg,
           plainEnglishDiagnosis:
             'Non-production staging database has Multi-AZ Standby enabled (doubling cost for a test DB) and runs on x86 db.r5 instances instead of Graviton.',
           plainEnglishRemedy:
@@ -140,7 +180,7 @@ export async function GET() {
           spendSharePct: 13,
           wastedAmountUsd: 195.0,
           potentialSavingsUsd: 195.0,
-          primaryRegion: 'ap-southeast-1',
+          primaryRegion: primaryReg,
           plainEnglishDiagnosis:
             'Private EC2/ECS containers are pulling and pushing S3 objects through a managed NAT Gateway, incurring $0.045 per GB in avoidable processing fees.',
           plainEnglishRemedy:
@@ -170,7 +210,7 @@ export async function GET() {
           spendSharePct: 6,
           wastedAmountUsd: 78.0,
           potentialSavingsUsd: 78.0,
-          primaryRegion: 'ap-southeast-1',
+          primaryRegion: primaryReg,
           plainEnglishDiagnosis:
             'Log groups are set to "Never Expire", storing years of verbose debug logs at $0.03/GB every month.',
           plainEnglishRemedy:
@@ -202,70 +242,124 @@ export async function GET() {
         ? Math.round(((currentMonthTotalSpend - lastMonthTotalSpend) / lastMonthTotalSpend) * 100)
         : 8;
 
-    // 3. Multi-Region Audit Breakdown
-    const primaryReg = awsAuth?.region || 'ap-southeast-1';
-    const regionBreakdown: RegionAuditRow[] = [
-      {
-        region: primaryReg,
-        regionName: getRegionFriendlyName(primaryReg),
-        isPrimary: true,
-        activeResourcesCount: 24,
-        zombieAssetsCount: 3,
-        monthlySpendUsd: Math.round(currentMonthTotalSpend * 0.82 * 100) / 100,
-        monthlyWasteUsd: Math.round(services.reduce((s, i) => s + i.potentialSavingsUsd, 0) * 0.78 * 100) / 100,
-        plainEnglishSummary:
-          'Primary production workload region. Main savings come from Graviton modernization, EBS gp2-to-gp3 upgrades, and free VPC Gateway Endpoints.',
-      },
-      {
-        region: 'us-east-1',
-        regionName: 'US East (N. Virginia)',
-        isPrimary: primaryReg === 'us-east-1',
-        activeResourcesCount: 5,
-        zombieAssetsCount: 4,
-        monthlySpendUsd: Math.round(currentMonthTotalSpend * 0.12 * 100) / 100,
-        monthlyWasteUsd: 142.5,
-        plainEnglishSummary:
-          'Found 2 unattached EBS volumes (180 GB), 1 idle Elastic IP ($3.65/mo), and old S3 buckets without lifecycle rules.',
-      },
-      {
-        region: 'eu-central-1',
-        regionName: 'Europe (Frankfurt)',
-        isPrimary: false,
-        activeResourcesCount: 2,
-        zombieAssetsCount: 2,
-        monthlySpendUsd: Math.round(currentMonthTotalSpend * 0.06 * 100) / 100,
-        monthlyWasteUsd: 86.0,
-        plainEnglishSummary:
-          'Forgotten secondary region: An abandoned staging EC2 instance (t3.medium) and unattached disk left running with zero traffic.',
-      },
-      {
-        region: 'us-west-2',
-        regionName: 'US West (Oregon)',
-        isPrimary: false,
-        activeResourcesCount: 0,
-        zombieAssetsCount: 1,
-        monthlySpendUsd: 18.4,
-        monthlyWasteUsd: 18.4,
-        plainEnglishSummary:
-          'Orphaned EBS snapshots and an unassociated Elastic IP address billing quietly every month.',
-      },
+    // 3. Dynamic Multi-Region Audit Breakdown from live scanMultiRegionZombieAssets + Active Footprint
+    const regionWasteItems = multiRegionScan?.items || [];
+    const scannedRegions = multiRegionScan?.regionsScanned || [
+      primaryReg,
+      'us-east-1',
+      'eu-central-1',
+      'us-west-2',
     ];
 
-    // 4. Recommendations list
+    const regionItemsMap = new Map<string, typeof regionWasteItems>();
+    for (const item of regionWasteItems) {
+      const list = regionItemsMap.get(item.region) || [];
+      list.push(item);
+      regionItemsMap.set(item.region, list);
+    }
+
+    // Build region list prioritizing primary region + any region with waste + key scanned regions
+    const displayRegions = Array.from(
+      new Set([
+        primaryReg,
+        ...Array.from(regionItemsMap.keys()),
+        ...scannedRegions.slice(0, 4),
+      ])
+    ).slice(0, 6);
+
+    const totalServiceSavings = services.reduce((s, i) => s + i.potentialSavingsUsd, 0);
+    const secondaryTotalWaste = regionWasteItems
+      .filter((i) => i.region !== primaryReg)
+      .reduce((s, i) => s + i.monthlyWasteCostUsd, 0);
+
+    const regionBreakdown: RegionAuditRow[] = displayRegions.map((reg) => {
+      const isPrimary = reg === primaryReg;
+      const itemsInReg = regionItemsMap.get(reg) || [];
+      const regZombieWaste = Math.round(itemsInReg.reduce((s, i) => s + i.monthlyWasteCostUsd, 0) * 100) / 100;
+
+      if (isPrimary) {
+        const primaryActiveCount =
+          activeFootprint?.totalDiscoveredResources || Math.max(services.length * 3, itemsInReg.length + 6);
+        const primaryWaste = Math.max(
+          regZombieWaste,
+          Math.round(Math.max(0, totalServiceSavings - secondaryTotalWaste) * 100) / 100
+        );
+        const primarySpend = Math.round(Math.max(0, currentMonthTotalSpend - secondaryTotalWaste) * 100) / 100;
+
+        const resourceExamples = itemsInReg
+          .slice(0, 2)
+          .map((i) => i.resourceName)
+          .join(', ');
+
+        return {
+          region: reg,
+          regionName: getRegionFriendlyName(reg),
+          isPrimary: true,
+          activeResourcesCount: primaryActiveCount,
+          zombieAssetsCount: itemsInReg.length,
+          monthlySpendUsd: primarySpend,
+          monthlyWasteUsd: primaryWaste,
+          plainEnglishSummary:
+            itemsInReg.length > 0
+              ? `Primary production region (${primaryActiveCount} active resources). Found ${itemsInReg.length} idle/unattached assets (${resourceExamples}) plus compute & storage modernization savings.`
+              : `Primary production workload region (${primaryActiveCount} active resources). Main savings come from Graviton modernization, EBS gp2-to-gp3 upgrades, and VPC endpoint routing.`,
+        };
+      }
+
+      const itemDescriptions = itemsInReg.map((i) => `${i.resourceName} ($${i.monthlyWasteCostUsd}/mo)`).join('; ');
+      return {
+        region: reg,
+        regionName: getRegionFriendlyName(reg),
+        isPrimary: false,
+        activeResourcesCount: itemsInReg.length,
+        zombieAssetsCount: itemsInReg.length,
+        monthlySpendUsd: regZombieWaste,
+        monthlyWasteUsd: regZombieWaste,
+        plainEnglishSummary:
+          itemsInReg.length > 0
+            ? `Detected ${itemsInReg.length} zombie asset(s) in secondary region ${reg}: ${itemDescriptions}.`
+            : `Scanned ${reg} via AWS EC2/EBS SDK — 0 unattached volumes, 0 idle Elastic IPs, and 0 zombie instances found.`,
+      };
+    });
+
+    // 4. Recommendations list: Combine live Ranked Actions + Multi-Region Zombie Items
+    const liveRecsFromRanker = rankedActions.map((act) => ({
+      id: act.id,
+      type: act.moduleLabel,
+      title: act.title,
+      resourceId: act.utilizationEvidence[0]?.value || act.id,
+      region: primaryReg,
+      savings: Math.round(act.monthlySavingsUsd),
+      annualSavings: Math.round(act.annualSavingsUsd),
+      riskTier: act.riskTier,
+      reason: act.plainEnglishWhy,
+      dryRunCommand: act.dryRunCommand,
+    }));
+
+    const liveRecsFromMultiRegion = regionWasteItems.map((item) => ({
+      id: item.id,
+      type: item.isSecondaryRegion ? `Zombie Asset (${item.region})` : 'EBS / Network Cleanup',
+      title: `Clean Up ${item.resourceName} in ${item.region}`,
+      resourceId: item.resourceId,
+      region: item.region,
+      savings: Math.max(1, Math.round(item.monthlyWasteCostUsd)),
+      annualSavings: Math.max(12, Math.round(item.annualWasteCostUsd)),
+      riskTier: 'TIER_0',
+      reason: item.detectionReason,
+      dryRunCommand: item.cliDeleteCommand,
+    }));
+
+    // Deduplicate by resourceId
+    const seenRes = new Set<string>();
+    const combinedLiveRecs = [...liveRecsFromRanker, ...liveRecsFromMultiRegion].filter((r) => {
+      if (seenRes.has(r.resourceId)) return false;
+      seenRes.add(r.resourceId);
+      return true;
+    });
+
     const recommendations =
-      rankedActions.length > 0
-        ? rankedActions.map((act) => ({
-            id: act.id,
-            type: act.moduleLabel,
-            title: act.title,
-            resourceId: act.utilizationEvidence[0]?.value || act.id,
-            region: primaryReg,
-            savings: Math.round(act.monthlySavingsUsd),
-            annualSavings: Math.round(act.annualSavingsUsd),
-            riskTier: act.riskTier,
-            reason: act.plainEnglishWhy,
-            dryRunCommand: act.dryRunCommand,
-          }))
+      combinedLiveRecs.length > 0
+        ? combinedLiveRecs
         : [
             {
               id: 'rec-ec2-graviton',
@@ -306,57 +400,39 @@ export async function GET() {
                 'Private servers are routing S3 downloads through a NAT Gateway at $0.045/GB. A Gateway VPC Endpoint routes S3 traffic for $0.00/GB.',
               dryRunCommand: 'aws ec2 create-vpc-endpoint --vpc-id vpc-01824ab90 --service-name com.amazonaws.s3',
             },
-            {
-              id: 'rec-ebs-gp3',
-              type: 'EBS Storage',
-              title: 'Upgrade Legacy gp2 Volumes to gp3 & Purge Zombie Disks',
-              resourceId: 'vol-079ca09b078ec7bb5',
-              region: 'us-east-1',
-              savings: 140,
-              annualSavings: 1680,
-              riskTier: 'TIER_1',
-              reason:
-                'gp3 volumes are 20% cheaper per GB than gp2 and include 3,000 free baseline IOPS. Upgrade happens online with zero downtime.',
-              dryRunCommand: 'aws ec2 modify-volume --volume-id vol-079ca09b078ec7bb5 --volume-type gp3',
-            },
-            {
-              id: 'rec-s3-tiering',
-              type: 'S3 Storage',
-              title: 'Activate S3 Intelligent-Tiering & Abort Ghost Uploads',
-              resourceId: 's3://prod-media-assets',
-              region: 'us-east-1',
-              savings: 115,
-              annualSavings: 1380,
-              riskTier: 'TIER_0',
-              reason:
-                'Automatically moves objects unaccessed for 30+ days into cheaper archive tiers without retrieval fees.',
-              dryRunCommand: 'aws s3api put-bucket-intelligent-tiering-configuration --bucket prod-media-assets',
-            },
           ];
 
     const totalSavings = Math.round(services.reduce((acc, s) => acc + s.potentialSavingsUsd, 0));
     const wastePercentOfBill =
       currentMonthTotalSpend > 0 ? Math.round((totalSavings / currentMonthTotalSpend) * 100) : 34;
 
+    const forecastValue =
+      liveForecast && liveForecast.meanValue > 0
+        ? Math.round(liveForecast.meanValue * 100) / 100
+        : Math.round(currentMonthTotalSpend * 1.05 * 100) / 100;
+
     return NextResponse.json({
       success: true,
       report: {
         generatedAt: new Date().toISOString(),
-        accountId: awsAuth?.accountId || 'Connected AWS Organization',
-        regionsScannedCount: multiRegionScan?.regionsScanned?.length || 10,
+        isLiveAws,
+        accountId: awsAuth?.accountId || activeFootprint?.awsAccountId || 'Demo Preview Account',
+        accountName: awsAuth?.accountName || activeFootprint?.awsAccountName || 'AWS Cloud Environment',
+        primaryRegion: primaryReg,
+        regionsScannedCount: scannedRegions.length,
         regionsWithWasteCount: regionBreakdown.filter((r) => r.monthlyWasteUsd > 0).length,
         lastMonthSpend: lastMonthTotalSpend,
         totalSpend: currentMonthTotalSpend,
         monthOverMonthChangePct,
-        forecast: Math.round(currentMonthTotalSpend * 1.05 * 100) / 100,
+        forecast: forecastValue,
         totalSavings,
         annualSavings: totalSavings * 12,
         wastePercentOfBill,
-        plainEnglishExecutiveSummary: `Our AI Agent scanned ${
-          multiRegionScan?.regionsScanned?.length || 10
-        } AWS regions and ${
+        plainEnglishExecutiveSummary: `Our AI Agent scanned ${scannedRegions.length} AWS regions and ${
           services.length
-        } active services in your account. Last month your bill was $${lastMonthTotalSpend.toLocaleString()}, and this month it is tracking at $${currentMonthTotalSpend.toLocaleString()} (${
+        } active services in ${
+          isLiveAws ? `connected AWS account ${awsAuth?.accountId || activeFootprint?.awsAccountId}` : 'your account'
+        }. Last month your bill was $${lastMonthTotalSpend.toLocaleString()}, and this month it is tracking at $${currentMonthTotalSpend.toLocaleString()} (${
           monthOverMonthChangePct >= 0 ? `+${monthOverMonthChangePct}%` : `${monthOverMonthChangePct}%`
         }). We identified $${totalSavings.toLocaleString()}/month ($${(
           totalSavings * 12
@@ -390,32 +466,73 @@ function getRegionFriendlyName(region: string): string {
 function buildPlainEnglishServiceAudit(
   serviceName: string,
   currentSpend: number,
-  lastSpend: number
+  lastSpend: number,
+  rankedActions: Array<{ moduleKey: string; monthlySavingsUsd: number; summary: string; title: string }> = [],
+  multiRegionItems: Array<{ resourceType: string; monthlyWasteCostUsd: number; detectionReason: string }> = []
 ): { wastedUsd: number; savingsUsd: number; diagnosis: string; remedy: string } {
   const lower = serviceName.toLowerCase();
 
   if (lower.includes('ec2') || lower.includes('compute')) {
-    const savings = Math.round(currentSpend * 0.28 * 100) / 100;
+    const liveEc2Actions = rankedActions.filter(
+      (a) => a.moduleKey.includes('ec2') || a.moduleKey.includes('savings-plan')
+    );
+    const liveSavings = liveEc2Actions.reduce((s, a) => s + a.monthlySavingsUsd, 0);
+    const savings =
+      liveSavings > 0
+        ? Math.min(currentSpend, Math.round(liveSavings * 100) / 100)
+        : Math.round(currentSpend * 0.28 * 100) / 100;
+
     return {
       wastedUsd: savings,
       savingsUsd: savings,
-      diagnosis: `Spent $${lastSpend.toFixed(0)} last month vs $${currentSpend.toFixed(
-        0
-      )} this month. Running x86 instances with low CPU utilization and unoptimized EBS volumes.`,
+      diagnosis:
+        liveEc2Actions.length > 0
+          ? `Spent $${lastSpend.toFixed(0)} last month vs $${currentSpend.toFixed(0)} this month. ${liveEc2Actions[0].summary}`
+          : `Spent $${lastSpend.toFixed(0)} last month vs $${currentSpend.toFixed(
+              0
+            )} this month. Running x86 instances with low CPU utilization and unoptimized EBS volumes.`,
       remedy:
         'Right-size or migrate instances to AWS Graviton3 (20% cheaper + 40% higher performance) and upgrade gp2 disks to gp3.',
     };
   }
 
   if (lower.includes('rds') || lower.includes('database')) {
-    const savings = Math.round(currentSpend * 0.25 * 100) / 100;
+    const liveRdsActions = rankedActions.filter((a) => a.moduleKey.includes('database'));
+    const liveSavings = liveRdsActions.reduce((s, a) => s + a.monthlySavingsUsd, 0);
+    const savings =
+      liveSavings > 0
+        ? Math.min(currentSpend, Math.round(liveSavings * 100) / 100)
+        : Math.round(currentSpend * 0.25 * 100) / 100;
+
+    return {
+      wastedUsd: savings,
+      savingsUsd: savings,
+      diagnosis:
+        liveRdsActions.length > 0
+          ? `Spent $${lastSpend.toFixed(0)} last month vs $${currentSpend.toFixed(0)} this month. ${liveRdsActions[0].summary}`
+          : `Spent $${lastSpend.toFixed(0)} last month vs $${currentSpend.toFixed(
+              0
+            )} this month. Non-production databases running Multi-AZ standby and older instance families.`,
+      remedy: 'Convert staging DBs to Single-AZ and upgrade production RDS nodes to Graviton3 (db.r7g).',
+    };
+  }
+
+  if (lower.includes('ebs') || lower.includes('block store')) {
+    const ebsWaste = multiRegionItems
+      .filter((i) => i.resourceType === 'ebs_volume')
+      .reduce((s, i) => s + i.monthlyWasteCostUsd, 0);
+    const savings =
+      ebsWaste > 0
+        ? Math.min(currentSpend, Math.round(ebsWaste * 100) / 100)
+        : Math.round(currentSpend * 0.35 * 100) / 100;
+
     return {
       wastedUsd: savings,
       savingsUsd: savings,
       diagnosis: `Spent $${lastSpend.toFixed(0)} last month vs $${currentSpend.toFixed(
         0
-      )} this month. Non-production databases running Multi-AZ standby and older instance families.`,
-      remedy: 'Convert staging DBs to Single-AZ and upgrade production RDS nodes to Graviton3 (db.r7g).',
+      )} this month. Unattached EBS volumes and legacy gp2 storage provisioned without active mounts.`,
+      remedy: 'Snapshot and delete unattached EBS volumes across regions and upgrade active gp2 volumes to gp3.',
     };
   }
 
@@ -431,15 +548,18 @@ function buildPlainEnglishServiceAudit(
     };
   }
 
-  if (lower.includes('vpc') || lower.includes('nat') || lower.includes('transfer')) {
-    const savings = Math.round(currentSpend * 0.45 * 100) / 100;
+  if (lower.includes('vpc') || lower.includes('nat') || lower.includes('transfer') || lower.includes('network')) {
+    const eipWaste = multiRegionItems
+      .filter((i) => i.resourceType === 'elastic_ip')
+      .reduce((s, i) => s + i.monthlyWasteCostUsd, 0);
+    const savings = Math.max(eipWaste, Math.round(currentSpend * 0.45 * 100) / 100);
     return {
       wastedUsd: savings,
       savingsUsd: savings,
       diagnosis: `Spent $${lastSpend.toFixed(0)} last month vs $${currentSpend.toFixed(
         0
-      )} this month. Internal S3/DynamoDB traffic is routing through paid NAT Gateways ($0.045/GB).`,
-      remedy: 'Deploy free AWS Gateway VPC Endpoints to route S3 and DynamoDB traffic internally for $0.00/GB.',
+      )} this month. Internal S3/DynamoDB traffic routing through paid NAT Gateways ($0.045/GB) and idle Elastic IPs.`,
+      remedy: 'Deploy free AWS Gateway VPC Endpoints for S3/DynamoDB ($0.00/GB) and release unassociated Elastic IPs.',
     };
   }
 

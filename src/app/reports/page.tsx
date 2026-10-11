@@ -69,7 +69,10 @@ interface RecommendationRow {
 
 interface ReportData {
   tenantName: string;
+  isLiveAws?: boolean;
   accountId: string;
+  accountName?: string;
+  primaryRegion?: string;
   regionsScannedCount: number;
   regionsWithWasteCount: number;
   lastMonthSpend: number;
@@ -135,7 +138,10 @@ export default function ReportsPage() {
           tenantName: brandJson?.branding?.companyName
             ? `${brandJson.branding.companyName} Cloud Footprint`
             : 'Connected AWS Organization',
+          isLiveAws: Boolean(report.isLiveAws),
           accountId: report.accountId || 'AWS Account',
+          accountName: report.accountName || 'AWS Cloud Environment',
+          primaryRegion: report.primaryRegion || 'ap-southeast-1',
           regionsScannedCount: report.regionsScannedCount || 10,
           regionsWithWasteCount: report.regionsWithWasteCount || 4,
           lastMonthSpend: report.lastMonthSpend || Math.round(report.totalSpend * 0.91),
@@ -164,15 +170,12 @@ export default function ReportsPage() {
 
   const handleRunDeepAiAudit = async () => {
     setIsScanningAllRegions(true);
-    setScanStepText('Connecting to AWS Cost Explorer & comparing Last Month vs. Current Month spend...');
-    await new Promise((r) => setTimeout(r, 700));
-    setScanStepText('Scanning all 10 AWS Regions (us-east-1, ap-southeast-1, eu-central-1, us-west-2...) for zombie assets...');
-    await new Promise((r) => setTimeout(r, 800));
-    setScanStepText('Analyzing EC2, RDS, S3, NAT Gateways & EBS volumes and generating Plain-English remedies...');
+    setScanStepText('Syncing live 60-day billing history from AWS Cost Explorer (Last Month vs. Current Month)...');
+    await fetch('/api/sync', { method: 'POST' }).catch(() => null);
+    setScanStepText('Scanning all enabled AWS Regions via EC2, EBS, RDS & S3 SDKs for zombie assets...');
     await loadReportData();
-    await new Promise((r) => setTimeout(r, 500));
     setIsScanningAllRegions(false);
-    toast.success('Full Multi-Region & All-Service AI Analysis Report updated!', 'Audit Complete');
+    toast.success('Full Multi-Region & All-Service AI Analysis Report updated from AWS!', 'Live Audit Complete');
   };
 
   const handlePrint = () => {
@@ -392,10 +395,30 @@ ${data.recommendations
                 <span className="text-xs font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 px-2.5 py-0.5 rounded-full print:text-emerald-700 print:border-emerald-600">
                   Free Multi-Region Cloud Savings Audit
                 </span>
+                {data.isLiveAws ? (
+                  <span className="text-[11px] font-bold bg-blue-500/20 text-blue-300 border border-blue-500/40 px-2.5 py-0.5 rounded-full flex items-center gap-1 print:text-blue-700">
+                    <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                    Live Connected AWS Account
+                  </span>
+                ) : (
+                  <Link
+                    href="/connect"
+                    className="print:hidden text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 px-2.5 py-0.5 rounded-full hover:bg-amber-500/25 transition-all"
+                  >
+                    Demo Preview • Connect Live AWS &rarr;
+                  </Link>
+                )}
               </div>
               <p className="text-xs text-slate-400 print:text-gray-600 mt-0.5">
-                Account: <strong className="text-slate-200 print:text-black">{data.accountId}</strong> &bull; Audited across{' '}
-                <strong>{data.regionsScannedCount} AWS Regions</strong> &amp; <strong>{data.services.length} Services</strong>
+                Account: <strong className="text-slate-200 print:text-black">{data.accountId}</strong>
+                {data.primaryRegion ? (
+                  <>
+                    {' '}
+                    &bull; Primary Region: <strong className="text-slate-200 print:text-black">{data.primaryRegion}</strong>
+                  </>
+                ) : null}{' '}
+                &bull; Audited across <strong>{data.regionsScannedCount} AWS Regions</strong> &amp;{' '}
+                <strong>{data.services.length} Services</strong>
               </p>
             </div>
           </div>
