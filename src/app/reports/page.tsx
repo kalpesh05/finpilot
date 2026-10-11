@@ -67,6 +67,19 @@ interface RecommendationRow {
   dryRunCommand?: string;
 }
 
+interface VerifiedCompletedFixRow {
+  id: string;
+  service: string;
+  resourceId: string;
+  region: string;
+  whatWasDone: string;
+  plainEnglishVerification: string;
+  verificationSource: 'Live AWS SDK Verified' | 'Applied via FinPilot Agent';
+  verifiedAt: string;
+  monthlySavingsRealizedUsd: number;
+  annualSavingsRealizedUsd: number;
+}
+
 interface ReportData {
   tenantName: string;
   isLiveAws?: boolean;
@@ -81,11 +94,14 @@ interface ReportData {
   forecast: number;
   totalSavings: number;
   annualSavings: number;
+  realizedMonthlySavings: number;
+  realizedAnnualSavings: number;
   wastePercentOfBill: number;
   plainEnglishExecutiveSummary: string;
   services: ServiceAuditRow[];
   regionBreakdown: RegionAuditRow[];
   recommendations: RecommendationRow[];
+  verifiedFixes: VerifiedCompletedFixRow[];
 }
 
 interface BrandingData {
@@ -150,11 +166,14 @@ export default function ReportsPage() {
           forecast: report.forecast,
           totalSavings: report.totalSavings,
           annualSavings: report.annualSavings,
+          realizedMonthlySavings: report.realizedMonthlySavings || 0,
+          realizedAnnualSavings: report.realizedAnnualSavings || 0,
           wastePercentOfBill: report.wastePercentOfBill || 34,
           plainEnglishExecutiveSummary: report.plainEnglishExecutiveSummary || '',
           services: report.services || [],
           regionBreakdown: report.regionBreakdown || [],
           recommendations: report.recommendations || [],
+          verifiedFixes: report.verifiedFixes || [],
         });
       }
     } catch (err) {
@@ -205,6 +224,12 @@ export default function ReportsPage() {
     data.recommendations.forEach((r) => {
       csv += `"${r.type}","${maskResourceId(r.resourceId)}",${r.savings},${r.savings * 12},"${r.reason}"\n`;
     });
+    if (data.verifiedFixes && data.verifiedFixes.length > 0) {
+      csv += '\nVerified Completed Fix (Service),Resource ID,Region,What Was Done,Verification Source,Realized Monthly Savings (USD),Realized Annual Savings (USD)\n';
+      data.verifiedFixes.forEach((vf) => {
+        csv += `"${vf.service}","${vf.resourceId}","${vf.region}","${vf.whatWasDone}","${vf.verificationSource}",${vf.monthlySavingsRealizedUsd},${vf.annualSavingsRealizedUsd}\n`;
+      });
+    }
 
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -227,10 +252,22 @@ export default function ReportsPage() {
 ## 📊 Executive Summary
 - **Last Month Bill:** $${data.lastMonthSpend.toLocaleString()}
 - **This Month Bill:** $${data.totalSpend.toLocaleString()} (${data.monthOverMonthChangePct >= 0 ? '+' : ''}${data.monthOverMonthChangePct}% MoM)
-- **Total Monthly Waste Identified:** +$${data.totalSavings.toLocaleString()}/month ($${data.annualSavings.toLocaleString()}/year — ${data.wastePercentOfBill}% of total bill)
+- **Already Verified & Realized Savings:** +$${data.realizedMonthlySavings.toLocaleString()}/month ($${data.realizedAnnualSavings.toLocaleString()}/year across ${data.verifiedFixes.length} verified fixes)
+- **Remaining Monthly Waste Identified:** +$${data.totalSavings.toLocaleString()}/month ($${data.annualSavings.toLocaleString()}/year — ${data.wastePercentOfBill}% of total bill)
 - **AWS Regions Audited:** ${data.regionsScannedCount} regions (${data.regionsWithWasteCount} regions contain active waste)
 
-## 🛠️ Top Actionable Fixes for Your Engineering Team
+${
+  data.verifiedFixes.length > 0
+    ? `## ✅ Verified Completed Fixes (Live AWS State Confirmed)
+${data.verifiedFixes
+  .map(
+    (vf, idx) =>
+      `${idx + 1}. **[${vf.service}] ${vf.whatWasDone}** — Saving **+$${vf.monthlySavingsRealizedUsd}/mo** ($${vf.annualSavingsRealizedUsd}/yr)
+   - *Resource:* \`${vf.resourceId}\` (${vf.region}) • *Status:* ${vf.verificationSource}`
+  )
+  .join('\n')}\n\n`
+    : ''
+}## 🛠️ Top Remaining Actionable Fixes for Your Engineering Team
 ${data.recommendations
   .map(
     (r, idx) =>
@@ -680,7 +717,80 @@ ${data.recommendations
           </div>
         </div>
 
-        {/* SECTION 4: THE CORE TAGLINE CTA — "Fix By Your Team OR Fix By Us" */}
+        {/* SECTION 4: Verified Completed Fixes & Realized Savings (Live AWS Proof) */}
+        {data.verifiedFixes && data.verifiedFixes.length > 0 && (
+          <div className="space-y-3 pt-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <h2 className="text-sm font-bold text-white print:text-black uppercase tracking-wider">
+                  4. Verified Completed Fixes &amp; Realized Savings (Live AWS Proof)
+                </h2>
+              </div>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 print:text-emerald-700 text-xs font-extrabold font-mono">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                Already Saving +${data.realizedMonthlySavings.toLocaleString()}/mo ($
+                {data.realizedAnnualSavings.toLocaleString()}/yr)
+              </span>
+            </div>
+
+            <p className="text-xs text-slate-400 print:text-gray-600">
+              These optimizations were either applied recently or verified directly on your live AWS infrastructure via AWS SDK inspection — proving real-time state tracking and realized cost reductions.
+            </p>
+
+            <div className="overflow-x-auto border border-emerald-500/30 bg-emerald-950/10 print:bg-emerald-50/40 print:border-emerald-300 rounded-xl">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-950/90 print:bg-gray-100 text-slate-300 print:text-gray-700 border-b border-emerald-500/20 print:border-gray-200 font-semibold">
+                  <tr>
+                    <th className="py-2.5 px-4">Status &amp; Proof Source</th>
+                    <th className="py-2.5 px-4">Service &amp; Resource</th>
+                    <th className="py-2.5 px-4">What Was Done &amp; Live AWS Verification</th>
+                    <th className="py-2.5 px-4 text-right">Realized Savings</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/80 print:divide-gray-200">
+                  {data.verifiedFixes.map((vf) => (
+                    <tr key={vf.id} className="hover:bg-slate-900/50 transition-colors">
+                      <td className="py-3 px-4 align-top">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 print:text-emerald-800 font-bold text-[10px] uppercase">
+                          <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                          {vf.verificationSource}
+                        </span>
+                        <div className="text-[10px] text-slate-500 mt-1 font-mono">
+                          Region: {vf.region}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 align-top">
+                        <div className="font-bold text-white print:text-black">{vf.service}</div>
+                        <div className="font-mono text-[11px] text-emerald-300 print:text-emerald-700 mt-0.5">
+                          {vf.resourceId}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 align-top max-w-md space-y-1">
+                        <div className="font-semibold text-slate-100 print:text-black">
+                          {vf.whatWasDone}
+                        </div>
+                        <div className="text-slate-400 print:text-gray-600 leading-relaxed text-[11px]">
+                          {vf.plainEnglishVerification}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 align-top text-right font-mono">
+                        <div className="font-extrabold text-emerald-400 print:text-emerald-700">
+                          +${vf.monthlySavingsRealizedUsd.toLocaleString()}/mo
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          (${vf.annualSavingsRealizedUsd.toLocaleString()}/yr)
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* SECTION 5: THE CORE TAGLINE CTA — "Fix By Your Team OR Fix By Us" */}
         <div className="print:hidden pt-4 border-t border-slate-800 space-y-4">
           <div className="text-center space-y-1">
             <span className="px-3 py-1 rounded-full bg-blue-500/15 text-blue-400 border border-blue-500/30 text-[11px] font-extrabold uppercase tracking-wider">
