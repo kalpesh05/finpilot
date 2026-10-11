@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { getOrCreateDefaultTenant } from '@/lib/tenant';
 import CostTrendChart from '@/components/CostTrendChart';
 import ServiceBreakdownChart from '@/components/ServiceBreakdownChart';
+import CostExplorerInteractiveView from '@/components/CostExplorerInteractiveView';
 import PlaybookCard from '@/components/PlaybookCard';
 import {
   TrendingDown,
@@ -16,7 +17,10 @@ import {
   Clock,
   Sparkles,
   Layers,
-  HelpCircle
+  HelpCircle,
+  FileText,
+  Mail,
+  LineChart
 } from 'lucide-react';
 import { MetricCard } from '@/components/MetricCard';
 import { PageHeader } from '@/components/PageHeader';
@@ -170,7 +174,7 @@ export default async function DashboardPage() {
               and production-ready Terraform/CLI execution scripts.
             </p>
 
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center space-y-3 sm:space-y-0 sm:space-x-4 pt-2">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center space-y-3 sm:space-y-0 sm:space-x-3 pt-2">
               <Link
                 href="/connect"
                 className="inline-flex items-center justify-center space-x-2 px-6 py-3 rounded-xl text-sm font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-500/25 transition-all"
@@ -178,9 +182,13 @@ export default async function DashboardPage() {
                 <span>Connect AWS Account (IAM Role)</span>
                 <ArrowRight className="w-4 h-4" />
               </Link>
-              <span className="text-xs text-gray-400 text-center sm:text-left">
-                Takes 2 minutes &bull; CloudFormation template available
-              </span>
+              <Link
+                href="/reports?pitch=open"
+                className="inline-flex items-center justify-center space-x-2 px-5 py-3 rounded-xl text-sm font-semibold bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 transition-all"
+              >
+                <FileText className="w-4 h-4" />
+                <span>Free Cloud Audit &amp; Client Pitch Studio</span>
+              </Link>
             </div>
           </div>
         </div>
@@ -202,14 +210,37 @@ export default async function DashboardPage() {
               </span>
             }
             rightWidget={
-              <Link
-                href="/devops"
-                className="inline-flex items-center space-x-2 px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm shadow-emerald-600/20 transition-colors"
-              >
-                <Zap className="w-3.5 h-3.5" />
-                <span>Explore ${Math.round(totalMonthlySavings).toLocaleString()}/mo in DevOps Savings</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  href="/cost-explorer"
+                  className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 text-cyan-300 border border-cyan-500/40 transition-colors"
+                >
+                  <LineChart className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>Cost Explorer Timeline</span>
+                </Link>
+                <Link
+                  href="/reports"
+                  className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-sm shadow-blue-600/20 transition-colors"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>Free Cloud Audit Report</span>
+                </Link>
+                <Link
+                  href="/reports?pitch=open"
+                  className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-200 border border-indigo-500/40 transition-colors"
+                >
+                  <Mail className="w-3.5 h-3.5 text-indigo-300" />
+                  <span>Email Client / Pitch</span>
+                </Link>
+                <Link
+                  href="/devops"
+                  className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm shadow-emerald-600/20 transition-colors"
+                >
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>Explore ${Math.round(totalMonthlySavings).toLocaleString()}/mo Savings</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
             }
           />
 
@@ -263,6 +294,47 @@ export default async function DashboardPage() {
         </div>
       )}
 
+      {/* High-Visibility Free Cloud Waste Audit & Direct Client Pitch Studio Banner */}
+      <div className="rounded-2xl bg-gradient-to-r from-emerald-950/60 via-slate-900 to-blue-950/60 border border-emerald-500/30 p-5 shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="space-y-1.5 max-w-2xl">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+              <Sparkles className="w-3 h-3" />
+              Free Multi-Region Cloud Savings Audit + Client Email Studio
+            </span>
+            {realizedSavingsMonthly > 0 && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/20 text-blue-300 border border-blue-500/30">
+                +${Math.round(realizedSavingsMonthly).toLocaleString()}/mo Verified Fixes Included
+              </span>
+            )}
+          </div>
+          <h2 className="text-base sm:text-lg font-extrabold text-white">
+            &ldquo;We give you the free analysis report — either fix it with your own team, or let FinPilot fix it for you.&rdquo;
+          </h2>
+          <p className="text-xs text-slate-300 leading-relaxed">
+            Generate a service-by-service AWS wastage breakdown (Last Month vs. This Month, multi-region zombie audit, and live verified fixes) or send a pre-written client pitch &amp; savings report email directly from one screen.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <Link
+            href="/reports"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-extrabold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-950/50 transition-all"
+          >
+            <FileText className="w-4 h-4" />
+            <span>Open Free Savings Audit Report</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+          <Link
+            href="/reports?pitch=open"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-950 hover:bg-slate-800 text-blue-300 border border-blue-500/40 transition-all"
+          >
+            <Mail className="w-4 h-4 text-blue-400" />
+            <span>Send Email / Pitch to Client</span>
+          </Link>
+        </div>
+      </div>
+
       {/* Executive Hero KPI Cards (Top Spend, Savings, and Safety Status) */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* Total Spend */}
@@ -308,6 +380,9 @@ export default async function DashboardPage() {
           subtext="Production tags locked · 100% reversible"
         />
       </div>
+
+      {/* Interactive Timeline Cost Explorer Section Directly on Dashboard */}
+      <CostExplorerInteractiveView compactMode={true} initialRange="30d" />
 
       {/* Primary Focus: Action-Ranked "What should I do today?" Deck */}
       <ActionRankedHomeDeck actions={rankedActions} />

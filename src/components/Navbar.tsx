@@ -85,6 +85,7 @@ export default function Navbar({
 
   const navLinks = [
     { href: '/', label: 'Overview', icon: TrendingDown },
+    { href: '/cost-explorer', label: 'Cost Explorer', icon: LineChart },
     { href: '/multicloud', label: 'Multi-Cloud', icon: Cloud },
     { href: '/migration', label: 'Migration TCO', icon: ArrowLeftRight },
     { href: '/copilot', label: 'AI Copilot', icon: Bot },

@@ -18,20 +18,25 @@ export interface TenantAwsAuth {
  * Returns null if no active AWS connection is configured.
  */
 export async function getTenantAwsAuth(tenantId: string, connectionId?: string): Promise<TenantAwsAuth | null> {
-  const connection = connectionId
-    ? await db.awsConnection.findFirst({ where: { id: connectionId, tenantId } })
-    : (await db.awsConnection.findFirst({
-        where: { tenantId, isDefault: true, isDemoMode: false, connectionStatus: 'active' },
-      })) ||
-      (await db.awsConnection.findFirst({
-        where: { tenantId, isDemoMode: false, connectionStatus: 'active' },
-      })) ||
-      (await db.awsConnection.findFirst({
-        where: { tenantId, isDefault: true },
-      })) ||
-      (await db.awsConnection.findFirst({
-        where: { tenantId },
-      }));
+  let connection = null;
+  try {
+    connection = connectionId
+      ? await db.awsConnection.findFirst({ where: { id: connectionId, tenantId } })
+      : (await db.awsConnection.findFirst({
+          where: { tenantId, isDefault: true, isDemoMode: false, connectionStatus: 'active' },
+        })) ||
+        (await db.awsConnection.findFirst({
+          where: { tenantId, isDemoMode: false, connectionStatus: 'active' },
+        })) ||
+        (await db.awsConnection.findFirst({
+          where: { tenantId, isDefault: true },
+        })) ||
+        (await db.awsConnection.findFirst({
+          where: { tenantId },
+        }));
+  } catch {
+    return null;
+  }
 
   if (!connection || connection.isDemoMode || connection.connectionStatus !== 'active') {
     return null;
@@ -47,7 +52,7 @@ export async function getTenantAwsAuth(tenantId: string, connectionId?: string):
   let region = connection.primaryRegion || parsedCreds?.region || 'ap-southeast-1';
   // Auto-heal legacy 'us-east-1' schema default to ap-southeast-1
   if (region === 'us-east-1') {
-    region = parsedCreds?.region || 'ap-southeast-1';
+    region = 'ap-southeast-1';
     db.awsConnection.update({
       where: { id: connection.id },
       data: { primaryRegion: region },
@@ -55,7 +60,8 @@ export async function getTenantAwsAuth(tenantId: string, connectionId?: string):
   }
 
   if (parsedCreds && parsedCreds.accessKeyId && parsedCreds.secretAccessKey) {
-    const effectiveRegion = parsedCreds.region || region;
+    const effectiveRegion =
+      parsedCreds.region && parsedCreds.region !== 'us-east-1' ? parsedCreds.region : region;
     if (connection.primaryRegion !== effectiveRegion) {
       db.awsConnection.update({
         where: { id: connection.id },

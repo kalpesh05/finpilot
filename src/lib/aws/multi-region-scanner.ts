@@ -93,57 +93,88 @@ async function scanRegionWaste(
 
   try {
     const ec2 = createRegionEc2Client(creds, region);
+    const { DescribeSnapshotsCommand } = await import('@aws-sdk/client-ec2');
 
-    const [volsRes, addrsRes, instsRes] = await Promise.all([
-      ec2.send(
-        new DescribeVolumesCommand({
-          Filters: [{ Name: 'status', Values: ['available'] }],
-        })
-      ).catch(() => ({ Volumes: [] })),
+    const [volsRes, addrsRes, instsRes, snapsRes] = await Promise.all([
+      ec2.send(new DescribeVolumesCommand({})).catch(() => ({ Volumes: [] })),
       ec2.send(new DescribeAddressesCommand({})).catch(() => ({ Addresses: [] })),
       ec2.send(
         new DescribeInstancesCommand({
           Filters: [{ Name: 'instance-state-name', Values: ['running', 'stopped'] }],
         })
       ).catch(() => ({ Reservations: [] })),
+      ec2.send(
+        new DescribeSnapshotsCommand({
+          OwnerIds: ['self'],
+          MaxResults: 50,
+        })
+      ).catch(() => ({ Snapshots: [] })),
     ]);
 
-    // 1. Unattached EBS Volumes in this region
+    // 1. EBS Volumes in this region: Detached (100% waste) + Attached gp2/io1 (20%+ online gp3 upgrade savings)
     for (const vol of volsRes.Volumes || []) {
       const volId = vol.VolumeId || 'vol-unknown';
       const sizeGb = vol.Size || 20;
       const volType = vol.VolumeType || 'gp3';
-      const rate = volType === 'io1' || volType === 'io2' ? 0.125 : 0.08;
-      const monthlyCost = Number((sizeGb * rate).toFixed(2));
+      const state = vol.State || 'available';
       const nameTag = vol.Tags?.find((t) => t.Key === 'Name')?.Value;
       const resName = nameTag ? `${nameTag} (${volId})` : volId;
 
       const tags: Record<string, string> = {};
       (vol.Tags || []).forEach((t) => { if (t.Key && t.Value) tags[t.Key] = t.Value; });
 
-      items.push({
-        id: `waste-ebs-${region}-${volId}`,
-        resourceId: volId,
-        resourceType: 'ebs_volume',
-        resourceName: resName,
-        region,
-        regionLabel: isSecondary ? `${region} (Secondary / Zombie Region)` : `${region} (Primary Region)`,
-        status: 'available (unattached)',
-        ageDays: 14,
-        sizeGb,
-        monthlyWasteCostUsd: monthlyCost,
-        annualWasteCostUsd: Number((monthlyCost * 12).toFixed(2)),
-        detectionReason: isSecondary
-          ? `Ghost asset: Unattached EBS volume (${sizeGb} GB ${volType}) left behind in non-primary region ${region}.`
-          : `Unattached EBS volume (${sizeGb} GB ${volType}) with zero attached EC2 mounts.`,
-        riskLevel: 'safe',
-        isSecondaryRegion: isSecondary,
-        preDeletionBackupCommand: `aws ec2 create-snapshot --region ${region} --volume-id ${volId} --description "Pre-cleanup backup"`,
-        cliDeleteCommand: `aws ec2 delete-volume --region ${region} --volume-id ${volId}`,
-        terraformSnippet: `# Clean up unattached volume:\nterraform state rm aws_ebs_volume.detached_${volId.replace(/[^a-zA-Z0-9_]/g, '_')}`,
-        rollbackCommand: `aws ec2 create-volume --region ${region} --snapshot-id <SNAPSHOT_ID> --availability-zone ${region}a --volume-type gp3`,
-        tags,
-      });
+      if (state === 'available') {
+        const rate = volType === 'io1' || volType === 'io2' ? 0.125 : volType === 'gp2' ? 0.10 : 0.08;
+        const monthlyCost = Number((sizeGb * rate).toFixed(2));
+        items.push({
+          id: `waste-ebs-${region}-${volId}`,
+          resourceId: volId,
+          resourceType: 'ebs_volume',
+          resourceName: resName,
+          region,
+          regionLabel: isSecondary ? `${region} (Secondary / Zombie Region)` : `${region} (Primary Region)`,
+          status: 'available (unattached)',
+          ageDays: 14,
+          sizeGb,
+          monthlyWasteCostUsd: monthlyCost,
+          annualWasteCostUsd: Number((monthlyCost * 12).toFixed(2)),
+          detectionReason: isSecondary
+            ? `Ghost asset: Unattached EBS volume (${sizeGb} GB ${volType}) left behind in non-primary region ${region}.`
+            : `Unattached EBS volume (${sizeGb} GB ${volType}) with zero attached EC2 mounts.`,
+          riskLevel: 'safe',
+          isSecondaryRegion: isSecondary,
+          preDeletionBackupCommand: `aws ec2 create-snapshot --region ${region} --volume-id ${volId} --description "Pre-cleanup backup"`,
+          cliDeleteCommand: `aws ec2 delete-volume --region ${region} --volume-id ${volId}`,
+          terraformSnippet: `# Clean up unattached volume:\nterraform state rm aws_ebs_volume.detached_${volId.replace(/[^a-zA-Z0-9_]/g, '_')}`,
+          rollbackCommand: `aws ec2 create-volume --region ${region} --snapshot-id <SNAPSHOT_ID> --availability-zone ${region}a --volume-type gp3`,
+          tags,
+        });
+      } else if (state === 'in-use' && (volType === 'gp2' || volType === 'io1')) {
+        const attachedInst = vol.Attachments?.[0]?.InstanceId || 'EC2';
+        const perGbSavings = volType === 'io1' ? 0.045 : 0.02; // $0.10 gp2 -> $0.08 gp3 = $0.02/GB saved
+        const monthlySavings = Number(Math.max(0.16, sizeGb * perGbSavings).toFixed(2));
+        items.push({
+          id: `waste-gp2-${region}-${volId}`,
+          resourceId: volId,
+          resourceType: 'ebs_volume',
+          resourceName: `${resName} [gp2 -> gp3 on ${attachedInst}]`,
+          region,
+          regionLabel: isSecondary ? `${region} (Secondary Region)` : `${region} (Primary Region)`,
+          status: `attached ${volType} (upgrade to gp3)`,
+          ageDays: 30,
+          sizeGb,
+          monthlyWasteCostUsd: monthlySavings,
+          annualWasteCostUsd: Number((monthlySavings * 12).toFixed(2)),
+          detectionReason: `Attached ${sizeGb} GB ${volType} disk on ${attachedInst} in ${region} is overpaying $${monthlySavings}/mo ($${(monthlySavings * 12).toFixed(2)}/yr). Online modification to gp3 saves 20% and unlocks 3,000 IOPS free with zero downtime.`,
+          riskLevel: 'safe',
+          isSecondaryRegion: isSecondary,
+          preDeletionBackupCommand: `aws ec2 create-snapshot --region ${region} --volume-id ${volId} --description "Pre-gp3-upgrade snapshot"`,
+          cliDeleteCommand: `aws ec2 modify-volume --region ${region} --volume-id ${volId} --volume-type gp3`,
+          terraformSnippet: `resource "aws_ebs_volume" "vol_${volId.replace(/[^a-zA-Z0-9_]/g, '_')}" {\n  type = "gp3"\n}`,
+          rollbackCommand: `aws ec2 modify-volume --region ${region} --volume-id ${volId} --volume-type ${volType}`,
+          tags,
+        });
+      }
     }
 
     // 2. Unallocated Elastic IPs in this region
@@ -166,7 +197,7 @@ async function scanRegionWaste(
           annualWasteCostUsd: Number((monthlyCost * 12).toFixed(2)),
           detectionReason: isSecondary
             ? `Ghost IP: Unassociated Elastic IP in secondary region ${region} costing $3.65/mo for zero active traffic.`
-            : `Elastic IP allocated but unattached to any EC2 instance or NAT Gateway.`,
+            : `Elastic IP allocated but unattached to any EC2 instance or NAT Gateway ($3.65/mo penalty).`,
           riskLevel: 'safe',
           isSecondaryRegion: isSecondary,
           preDeletionBackupCommand: `# Note down IP ${ip} if hardcoded in DNS`,
@@ -180,36 +211,69 @@ async function scanRegionWaste(
       }
     }
 
-    // 3. Zombie Stopped or Abandoned EC2 Instances in Secondary Regions
-    if (isSecondary) {
-      for (const res of instsRes.Reservations || []) {
-        for (const inst of res.Instances || []) {
-          const instId = inst.InstanceId || 'i-unknown';
-          const nameTag = inst.Tags?.find((t) => t.Key === 'Name')?.Value || instId;
-          const instType = inst.InstanceType || 't3.medium';
-          const state = inst.State?.Name || 'running';
-          const isStopped = state === 'stopped';
-          
-          // Estimate idle waste: stopped instances pay for attached EBS root disk ($4-$10/mo); running instances pay full compute ($15-$80/mo)
-          const monthlyCost = isStopped ? 4.80 : 38.40;
+    // 3. Aged EBS Snapshots (> 30 days) in this region
+    const nowMs = Date.now();
+    for (const snap of snapsRes.Snapshots || []) {
+      const snapId = snap.SnapshotId || 'snap-unknown';
+      const startMs = snap.StartTime ? new Date(snap.StartTime).getTime() : nowMs;
+      const ageDays = Math.max(1, Math.round((nowMs - startMs) / (1000 * 60 * 60 * 24)));
+      if (ageDays >= 30) {
+        const sizeGb = snap.VolumeSize || 20;
+        const monthlyCost = Number(Math.max(0.25, sizeGb * 0.05 * 0.5).toFixed(2));
+        items.push({
+          id: `waste-snap-${region}-${snapId}`,
+          resourceId: snapId,
+          resourceType: 'ebs_snapshot',
+          resourceName: `Aged Snapshot ${snapId} (${ageDays}d old)`,
+          region,
+          regionLabel: isSecondary ? `${region} (Secondary Region)` : `${region} (Primary Region)`,
+          status: `completed (${ageDays}d old)`,
+          ageDays,
+          sizeGb,
+          monthlyWasteCostUsd: monthlyCost,
+          annualWasteCostUsd: Number((monthlyCost * 12).toFixed(2)),
+          detectionReason: `EBS Snapshot ${snapId} (${sizeGb} GB volume, ${ageDays} days old) in ${region} is billing $${monthlyCost}/mo ($0.05/GB-mo). Archive or delete to recover storage cost.`,
+          riskLevel: 'safe',
+          isSecondaryRegion: isSecondary,
+          preDeletionBackupCommand: `aws ec2 modify-snapshot-tier --region ${region} --snapshot-id ${snapId} --storage-tier archive`,
+          cliDeleteCommand: `aws ec2 delete-snapshot --region ${region} --snapshot-id ${snapId}`,
+          terraformSnippet: `terraform state rm aws_ebs_snapshot.snap_${snapId.replace(/[^a-zA-Z0-9_]/g, '_')}`,
+          rollbackCommand: `# Snapshot archived or retained in S3 backup`,
+          tags: {},
+        });
+      }
+    }
 
+    // 4. Zombie Stopped EC2 Instances (in any region) or Running EC2 Instances in Secondary Regions
+    for (const res of instsRes.Reservations || []) {
+      for (const inst of res.Instances || []) {
+        const instId = inst.InstanceId || 'i-unknown';
+        const nameTag = inst.Tags?.find((t) => t.Key === 'Name')?.Value || instId;
+        const instType = inst.InstanceType || 't3.medium';
+        const state = inst.State?.Name || 'running';
+        const isStopped = state === 'stopped';
+
+        if (isStopped || isSecondary) {
+          const monthlyCost = isStopped ? 6.40 : 38.40;
           items.push({
             id: `waste-ec2-${region}-${instId}`,
             resourceId: instId,
-            resourceType: 'ebs_volume', // classified under storage/compute cleanup
-            resourceName: `Zombie Instance: ${nameTag} (${instType})`,
+            resourceType: 'ebs_volume',
+            resourceName: `${isStopped ? 'Stopped' : 'Zombie'} Instance: ${nameTag} (${instType})`,
             region,
-            regionLabel: `${region} (Secondary Region)`,
-            status: `${state} in secondary region`,
+            regionLabel: isSecondary ? `${region} (Secondary Region)` : `${region} (Primary Region)`,
+            status: `${state} in ${region}`,
             ageDays: 45,
             monthlyWasteCostUsd: monthlyCost,
             annualWasteCostUsd: Number((monthlyCost * 12).toFixed(2)),
-            detectionReason: `Abandoned ${state} EC2 instance (${instType}) running in secondary region ${region} where no primary workloads exist.`,
+            detectionReason: isStopped
+              ? `Stopped EC2 instance ${nameTag} (${instId}) in ${region} is still billing monthly EBS root volume storage.`
+              : `Abandoned ${state} EC2 instance (${instType}) running in secondary region ${region} where no primary workloads exist.`,
             riskLevel: isStopped ? 'safe' : 'low',
-            isSecondaryRegion: true,
+            isSecondaryRegion: isSecondary,
             preDeletionBackupCommand: `aws ec2 create-image --region ${region} --instance-id ${instId} --name "backup-before-terminate-${instId}" --no-reboot`,
             cliDeleteCommand: `aws ec2 terminate-instances --region ${region} --instance-ids ${instId}`,
-            terraformSnippet: `# Terminate zombie instance:\nterraform destroy -target=aws_instance.${nameTag.replace(/[^a-zA-Z0-9_]/g, '_')}`,
+            terraformSnippet: `terraform destroy -target=aws_instance.${nameTag.replace(/[^a-zA-Z0-9_]/g, '_')}`,
             rollbackCommand: `aws ec2 run-instances --region ${region} --image-id <AMI_ID> --instance-type ${instType}`,
             tags: {},
           });

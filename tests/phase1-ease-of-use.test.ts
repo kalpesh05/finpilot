@@ -8,13 +8,17 @@ export async function runPhase1EaseOfUseTests() {
   console.log('  🧪 Running Phase 1: Radical Ease of Use & Action-Ranked Tests...');
 
   // 1. Fetch default tenant
-  const tenant = await db.tenant.findFirst();
+  const tenant = await db.tenant.findFirst().catch(() => null);
   const tenantId = tenant ? tenant.id : 'demo-tenant';
 
-  // 2. Test Ranked Action List Ordering
+  // 2. Test Ranked Action List Ordering & Zero-Truncation Micro-Savings
   const ranked = await getRankedActionList(tenantId);
   assert(Array.isArray(ranked), 'Must return an array of ranked actions');
-  assert(ranked.length >= 3 && ranked.length <= 5, 'Must return top 3 to 5 ranked opportunities');
+  assert(ranked.length >= 3, 'Must return all ranked opportunities without artificial 5-item truncation');
+  assert(
+    ranked.some((item) => item.monthlySavingsUsd <= 25),
+    'Must include deep/micro-savings (<= $25/mo) without dropping small optimizations'
+  );
 
   // Verify descending dollar ranking
   for (let i = 0; i < ranked.length - 1; i++) {

@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import ServiceOriginInventoryView from './ServiceOriginInventoryView';
 import ServicesList, { ServiceItem } from './ServicesList';
+import CostExplorerInteractiveView from './CostExplorerInteractiveView';
 import { ServiceOriginInventory } from '@/lib/aws/service-inventory';
 import { SERVICE_STRATEGIES } from '@/lib/aws/service-strategies';
 
@@ -34,7 +35,7 @@ export default function ServicesHubView({
   activeServices,
   catalogKeys,
 }: ServicesHubViewProps) {
-  const [activeTab, setActiveTab] = useState<'inventory' | 'spend' | 'matrix'>('inventory');
+  const [activeTab, setActiveTab] = useState<'explorer' | 'inventory' | 'spend' | 'matrix'>('explorer');
 
   const getIcon = (key: string) => {
     switch (key) {
@@ -63,6 +64,21 @@ export default function ServicesHubView({
     <div className="space-y-6">
       {/* Primary Top Tab Selector */}
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 pb-3">
+        <button
+          onClick={() => setActiveTab('explorer')}
+          className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-2 ${
+            activeTab === 'explorer'
+              ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/20'
+              : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+          }`}
+        >
+          <Sparkles className="w-4 h-4" />
+          <span>Cost Explorer Timeline</span>
+          <span className={`px-2 py-0.5 rounded-full text-[10px] ${activeTab === 'explorer' ? 'bg-blue-700 text-white' : 'bg-slate-800 text-slate-400'}`}>
+            7D - 90D
+          </span>
+        </button>
+
         <button
           onClick={() => setActiveTab('inventory')}
           className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-2 ${
@@ -108,6 +124,11 @@ export default function ServicesHubView({
           </span>
         </button>
       </div>
+
+      {/* TAB 0: Interactive Cost Explorer Timeline */}
+      {activeTab === 'explorer' && (
+        <CostExplorerInteractiveView compactMode={false} initialRange="30d" />
+      )}
 
       {/* TAB 1: AWS Service Origin & Resource Inventory */}
       {activeTab === 'inventory' && (

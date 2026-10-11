@@ -86,12 +86,26 @@ export default function StorageLensPage() {
   };
 
   // Filter buckets based on selected pill
-  const filteredBuckets = (summary?.buckets || []).filter((b) => {
+  const allBuckets = summary?.buckets || [];
+  const highSavingsCount = allBuckets.filter((b) => b.savingsPercent >= 40).length;
+  const hasMpuCount = allBuckets.filter((b) => (b.incompleteMpuCount || 0) > 0 || b.incompleteMpuWasteGb > 0).length;
+  const missingLifecycleCount = allBuckets.filter((b) => !b.hasLifecyclePolicy && !b.isEmpty).length;
+  const emptyBucketsCount = allBuckets.filter((b) => b.isEmpty || (b.totalObjectsCount === 0 && (b.totalStorageBytes ?? b.totalStorageTb) === 0)).length;
+
+  const filteredBuckets = allBuckets.filter((b) => {
     if (selectedFilter === 'high_savings') return b.savingsPercent >= 40;
-    if (selectedFilter === 'has_mpu') return b.incompleteMpuWasteGb > 200;
-    if (selectedFilter === 'missing_lifecycle') return !b.hasLifecyclePolicy;
+    if (selectedFilter === 'has_mpu') return (b.incompleteMpuCount || 0) > 0 || b.incompleteMpuWasteGb > 0;
+    if (selectedFilter === 'missing_lifecycle') return !b.hasLifecyclePolicy && !b.isEmpty;
+    if (selectedFilter === 'empty_buckets') return b.isEmpty || (b.totalObjectsCount === 0 && (b.totalStorageBytes ?? b.totalStorageTb) === 0);
     return true;
   });
+
+  const stdDist = summary?.storageClassDistribution?.find((d) => d.storageClass === 'STANDARD');
+  const iaDist = summary?.storageClassDistribution?.find((d) => d.storageClass === 'STANDARD_IA');
+  const glacierDist = summary?.storageClassDistribution?.find((d) => d.storageClass === 'GLACIER_IR');
+  const deepDist = summary?.storageClassDistribution?.find((d) => d.storageClass === 'DEEP_ARCHIVE');
+  const wasteDist = summary?.storageClassDistribution?.find((d) => d.storageClass === 'ONEZONE_IA');
+  const totalWasteCostUsd = Number(((summary?.incompleteMpuCostUsd || 0) + (summary?.noncurrentVersionsCostUsd || 0)).toFixed(2));
 
   return (
     <div className="min-h-screen bg-[#080c14] text-slate-100 p-6 lg:p-8">
@@ -153,12 +167,15 @@ export default function StorageLensPage() {
           </div>
           <div className="mt-3 flex items-baseline gap-2">
             <span className="text-2xl lg:text-3xl font-bold text-white tracking-tight font-mono">
-              {summary?.totalStorageTb || 142.8} TB
+              {summary?.formattedTotalStorage || (summary ? `${summary.totalStorageTb} TB` : '—')}
             </span>
-            <span className="text-xs text-slate-400">across {summary?.totalBucketsCount || 8} buckets</span>
+            <span className="text-xs text-slate-400">
+              across {summary?.totalBucketsCount ?? 0} buckets
+            </span>
           </div>
           <div className="mt-2 text-xs text-slate-400">
-            14.2M active objects indexed
+            {summary ? `${summary.totalObjectsCount.toLocaleString()} active objects indexed` : 'Loading S3 telemetry...'}
+            {summary?.emptyBucketsCount ? ` • ${summary.emptyBucketsCount} empty` : ''}
           </div>
         </div>
 
@@ -172,12 +189,12 @@ export default function StorageLensPage() {
           </div>
           <div className="mt-3 flex items-baseline gap-2">
             <span className="text-2xl lg:text-3xl font-bold text-amber-400 tracking-tight font-mono">
-              ${summary?.currentMonthlySpendUsd?.toLocaleString() || '3,284.50'}
+              ${summary ? summary.currentMonthlySpendUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'}
             </span>
             <span className="text-xs text-slate-400">/mo</span>
           </div>
           <div className="mt-2 text-xs text-slate-400">
-            68.5% on unmanaged S3 Standard
+            {stdDist?.percentage ?? 100}% on S3 Standard • {missingLifecycleCount} missing lifecycle
           </div>
         </div>
 
@@ -191,13 +208,15 @@ export default function StorageLensPage() {
           </div>
           <div className="mt-3 flex items-baseline gap-2">
             <span className="text-2xl lg:text-3xl font-bold text-emerald-400 tracking-tight font-mono">
-              +${summary?.netMonthlySavingsUsd?.toLocaleString() || '1,428.60'}
+              +${summary ? summary.netMonthlySavingsUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'}
             </span>
             <span className="text-xs text-emerald-400/70">/mo</span>
           </div>
           <div className="mt-2 flex items-center gap-1 text-xs text-emerald-400 font-semibold">
-            <span>{summary?.savingsPercentage || 43.5}% cut</span>
-            <span className="text-slate-400 font-normal">(${summary?.annualizedSavingsUsd?.toLocaleString() || '17,143'}/yr)</span>
+            <span>{summary?.savingsPercentage ?? 0}% cut</span>
+            <span className="text-slate-400 font-normal">
+              (${summary ? summary.annualizedSavingsUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0'}/yr)
+            </span>
           </div>
         </div>
 
@@ -211,12 +230,12 @@ export default function StorageLensPage() {
           </div>
           <div className="mt-3 flex items-baseline gap-2">
             <span className="text-2xl lg:text-3xl font-bold text-rose-400 tracking-tight font-mono">
-              24.2 TB
+              {summary?.formattedTotalWaste || `${summary?.incompleteMpuWasteGb ?? 0} GB`}
             </span>
-            <span className="text-xs text-rose-400/70">($556/mo)</span>
+            <span className="text-xs text-rose-400/70">(${totalWasteCostUsd.toFixed(2)}/mo)</span>
           </div>
           <div className="mt-2 text-xs text-rose-400/80">
-            5.8 TB in incomplete uploads + 18.4 TB versions
+            {summary?.totalIncompleteMpuCount ?? 0} orphaned multipart uploads across {hasMpuCount} buckets
           </div>
         </div>
       </div>
@@ -230,18 +249,18 @@ export default function StorageLensPage() {
               S3 Organization Storage Class Distribution
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              142.8 TB total footprint across Standard ($0.023/GB), IA ($0.0125/GB), Glacier IR ($0.004/GB), and Deep Archive ($0.00099/GB).
+              {summary?.formattedTotalStorage || `${summary?.totalStorageTb ?? 0} TB`} total footprint across Standard ($0.025/GB), IA ($0.0125/GB), Glacier IR ($0.004/GB), and Deep Archive ($0.00099/GB).
             </p>
           </div>
         </div>
 
         {/* Horizontal Stacked Bar */}
         <div className="w-full h-5 bg-slate-900 rounded-full overflow-hidden flex border border-slate-800 mb-4">
-          <div style={{ width: '68.5%' }} className="bg-amber-500 h-full title='Standard'" />
-          <div style={{ width: '14.2%' }} className="bg-blue-500 h-full title='Standard-IA'" />
-          <div style={{ width: '9.8%' }} className="bg-cyan-400 h-full title='Glacier Instant'" />
-          <div style={{ width: '3.5%' }} className="bg-indigo-500 h-full title='Deep Archive'" />
-          <div style={{ width: '4.0%' }} className="bg-rose-500 h-full title='Waste'" />
+          <div style={{ width: `${stdDist?.percentage ?? 100}%` }} className="bg-amber-500 h-full" title="Standard" />
+          <div style={{ width: `${iaDist?.percentage ?? 0}%` }} className="bg-blue-500 h-full" title="Standard-IA" />
+          <div style={{ width: `${glacierDist?.percentage ?? 0}%` }} className="bg-cyan-400 h-full" title="Glacier Instant" />
+          <div style={{ width: `${deepDist?.percentage ?? 0}%` }} className="bg-indigo-500 h-full" title="Deep Archive" />
+          <div style={{ width: `${wasteDist?.percentage ?? 0}%` }} className="bg-rose-500 h-full" title="Waste" />
         </div>
 
         {/* Distribution Details Legend Grid */}
@@ -265,7 +284,7 @@ export default function StorageLensPage() {
                 <span className="truncate">{dist.label}</span>
               </div>
               <div className="mt-2 text-sm font-bold text-white font-mono">
-                {dist.volumeTb} TB ({dist.percentage}%)
+                {dist.formattedVolume || `${dist.volumeTb} TB`} ({dist.percentage}%)
               </div>
               <div className="mt-1 text-[11px] text-slate-400 flex justify-between">
                 <span>${dist.ratePerGbUsd}/GB</span>
@@ -285,7 +304,7 @@ export default function StorageLensPage() {
               Interactive S3 Lifecycle Policy Autopilot Simulator
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Tune transition aging thresholds and evaluate immediate run-rate savings across all 8 production buckets.
+              Tune transition aging thresholds and evaluate immediate run-rate savings across all {summary?.totalBucketsCount ?? 0} discovered S3 buckets.
             </p>
           </div>
           <button
@@ -371,7 +390,7 @@ export default function StorageLensPage() {
                 <span className="font-mono font-bold text-rose-400">{abortMpuDays} Days</span>
               </div>
               <p className="text-[11px] text-slate-500 mb-4">
-                Purges abandoned multipart chunks (saves $133/mo).
+                Purges {summary?.totalIncompleteMpuCount ?? 0} abandoned multipart uploads (saves ${summary?.incompleteMpuCostUsd?.toFixed(2) ?? '0.00'}/mo).
               </p>
             </div>
             <input
@@ -396,12 +415,12 @@ export default function StorageLensPage() {
               S3 Bucket Inventory & Waste Inspector
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Deep inspection of storage classes, noncurrent version bloat, and ghost multipart upload chunks.
+              Sorted by real CloudWatch & S3 storage footprint, object count, versioning state, and active incomplete multipart uploads.
             </p>
           </div>
 
           {/* Filter Pills */}
-          <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-800 rounded-lg p-1 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 bg-slate-900 border border-slate-800 rounded-lg p-1 text-xs">
             <button
               onClick={() => setSelectedFilter('all')}
               className={`px-3 py-1 rounded font-semibold transition-all ${
@@ -410,7 +429,7 @@ export default function StorageLensPage() {
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              All Buckets ({summary?.buckets.length || 0})
+              All Buckets ({allBuckets.length})
             </button>
             <button
               onClick={() => setSelectedFilter('high_savings')}
@@ -420,7 +439,7 @@ export default function StorageLensPage() {
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              High Savings (&gt;40%)
+              High Savings ({highSavingsCount})
             </button>
             <button
               onClick={() => setSelectedFilter('has_mpu')}
@@ -430,7 +449,7 @@ export default function StorageLensPage() {
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              Has MPU Waste
+              Active MPU Waste ({hasMpuCount})
             </button>
             <button
               onClick={() => setSelectedFilter('missing_lifecycle')}
@@ -440,8 +459,20 @@ export default function StorageLensPage() {
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              Missing Lifecycle
+              Missing Lifecycle ({missingLifecycleCount})
             </button>
+            {emptyBucketsCount > 0 && (
+              <button
+                onClick={() => setSelectedFilter('empty_buckets')}
+                className={`px-3 py-1 rounded font-semibold transition-all ${
+                  selectedFilter === 'empty_buckets'
+                    ? 'bg-slate-600 text-white shadow-sm'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Empty ({emptyBucketsCount})
+              </button>
+            )}
           </div>
         </div>
 
@@ -450,124 +481,141 @@ export default function StorageLensPage() {
           {filteredBuckets.length === 0 ? (
             <div className="col-span-full py-12 px-4 text-center rounded-xl bg-slate-900/30 border border-slate-800">
               <Database className="w-8 h-8 text-slate-600 mx-auto mb-3" />
-              <div className="text-sm font-medium text-slate-300">No S3 storage buckets discovered</div>
+              <div className="text-sm font-medium text-slate-300">No S3 storage buckets match this filter</div>
               <div className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-                No active S3 buckets were found in your connected AWS account. Ensure your IAM role includes `s3:ListAllMyBuckets` and `s3:GetLifecycleConfiguration` permissions.
+                Switch filter tabs above to view all {allBuckets.length} discovered S3 buckets in your AWS account.
               </div>
             </div>
           ) : (
             filteredBuckets.map((b) => (
-            <div
-              key={b.bucketName}
-              className="p-5 rounded-xl bg-[#0c1220] border border-slate-800/80 hover:border-slate-700 transition-all flex flex-col justify-between shadow-lg"
-            >
-              <div>
-                <div className="flex items-start justify-between gap-2 mb-3">
-                  <div>
-                    <h3 className="text-sm font-bold text-white font-mono truncate">{b.bucketName}</h3>
-                    <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-400">
-                      <span>{b.region}</span>
-                      <span>•</span>
-                      <span>Account: {b.awsAccountId}</span>
+              <div
+                key={b.bucketName}
+                className="p-5 rounded-xl bg-[#0c1220] border border-slate-800/80 hover:border-slate-700 transition-all flex flex-col justify-between shadow-lg"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2 mb-3">
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-bold text-white font-mono truncate" title={b.bucketName}>
+                        {b.bucketName}
+                      </h3>
+                      <div className="flex flex-wrap items-center gap-2 mt-1 text-[11px] text-slate-400">
+                        <span>{b.region}</span>
+                        <span>•</span>
+                        <span>{b.totalObjectsCount.toLocaleString()} objects</span>
+                        <span>•</span>
+                        <span>Versioning: {b.versioningStatus || 'Disabled'}</span>
+                      </div>
+                    </div>
+
+                    <span
+                      className={`shrink-0 text-[10px] px-2 py-0.5 rounded font-bold uppercase tracking-wider border ${
+                        b.isEmpty
+                          ? 'bg-slate-800 text-slate-300 border-slate-700'
+                          : b.hasLifecyclePolicy
+                          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                          : 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                      }`}
+                    >
+                      {b.isEmpty ? 'Empty (0 B)' : b.hasLifecyclePolicy ? 'Lifecycle Active' : 'No Lifecycle'}
+                    </span>
+                  </div>
+
+                  {/* Storage & Spend Numbers */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-lg bg-slate-900/60 border border-slate-800 text-xs mb-4">
+                    <div>
+                      <div className="text-[11px] text-slate-500">Storage Size</div>
+                      <div className="text-sm font-bold text-white font-mono mt-0.5">
+                        {b.formattedSize || `${b.totalStorageTb} TB`}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-slate-500">Current Spend</div>
+                      <div className="text-sm font-bold text-amber-400 font-mono mt-0.5">
+                        ${b.currentMonthlySpendUsd.toFixed(2)}/mo
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-slate-500">Potential Savings</div>
+                      <div className="text-sm font-bold text-emerald-400 font-mono mt-0.5">
+                        +${b.monthlySavingsUsd.toFixed(2)} ({b.savingsPercent}%)
+                      </div>
                     </div>
                   </div>
 
-                  <span
-                    className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase tracking-wider border ${
-                      b.hasLifecyclePolicy
-                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                        : 'bg-rose-500/20 text-rose-300 border-rose-500/40'
-                    }`}
-                  >
-                    {b.hasLifecyclePolicy ? 'Lifecycle Active' : 'No Lifecycle'}
+                  {/* Waste Indicators */}
+                  <div className="space-y-1.5 text-[11px] mb-4">
+                    {(b.incompleteMpuWasteGb > 0 || (b.incompleteMpuCount || 0) > 0) && (
+                      <div className="flex justify-between items-center text-rose-400 bg-rose-950/20 p-2 rounded border border-rose-500/30">
+                        <span className="flex items-center gap-1.5">
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Incomplete Multipart Uploads ({b.incompleteMpuCount || 1} active):
+                        </span>
+                        <span className="font-mono font-bold">
+                          {b.incompleteMpuWasteGb} GB (${b.incompleteMpuCostUsd.toFixed(2)}/mo)
+                        </span>
+                      </div>
+                    )}
+
+                    {b.noncurrentVersionsTb > 0 && (
+                      <div className="flex justify-between items-center text-indigo-300 bg-indigo-950/20 p-2 rounded border border-indigo-500/30">
+                        <span className="flex items-center gap-1.5">
+                          <Clock className="w-3.5 h-3.5" />
+                          Superseded Noncurrent Versions:
+                        </span>
+                        <span className="font-mono font-bold">
+                          {b.noncurrentVersionsTb} TB (${b.noncurrentVersionsCostUsd.toFixed(2)}/mo)
+                        </span>
+                      </div>
+                    )}
+
+                    {b.isEmpty && (
+                      <div className="flex justify-between items-center text-slate-300 bg-slate-900/60 p-2 rounded border border-slate-700/60">
+                        <span className="flex items-center gap-1.5">
+                          <Archive className="w-3.5 h-3.5 text-slate-400" />
+                          Unused / Empty Bucket:
+                        </span>
+                        <span className="font-mono text-slate-400">0 Objects (0 B)</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Recommendation */}
+                  <div className="p-3 rounded-lg bg-black/40 border border-slate-800/80 text-xs">
+                    <div className="text-[10px] text-slate-400 uppercase font-semibold">
+                      Recommended Optimization:
+                    </div>
+                    <div className="text-slate-200 mt-1 leading-relaxed">
+                      {b.primaryOptimizationAction}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Card Footer CLI Copy */}
+                <div className="mt-4 pt-3 border-t border-slate-800/60 flex items-center justify-between">
+                  <span className="text-[11px] text-slate-500 font-mono">
+                    Recommended: {b.isEmpty ? 'DELETE_EMPTY_BUCKET' : b.recommendedTier}
                   </span>
-                </div>
 
-                {/* Storage & Spend Numbers */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-lg bg-slate-900/60 border border-slate-800 text-xs mb-4">
-                  <div>
-                    <div className="text-[11px] text-slate-500">Storage Size</div>
-                    <div className="text-sm font-bold text-white font-mono mt-0.5">
-                      {b.totalStorageTb} TB
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[11px] text-slate-500">Current Spend</div>
-                    <div className="text-sm font-bold text-amber-400 font-mono mt-0.5">
-                      ${b.currentMonthlySpendUsd.toLocaleString()}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[11px] text-slate-500">Potential Savings</div>
-                    <div className="text-sm font-bold text-emerald-400 font-mono mt-0.5">
-                      +${b.monthlySavingsUsd.toLocaleString()} ({b.savingsPercent}%)
-                    </div>
-                  </div>
-                </div>
-
-                {/* Waste Indicators */}
-                <div className="space-y-1.5 text-[11px] mb-4">
-                  {b.incompleteMpuWasteGb > 0 && (
-                    <div className="flex justify-between items-center text-rose-400 bg-rose-950/20 p-2 rounded border border-rose-500/30">
-                      <span className="flex items-center gap-1.5">
-                        <Trash2 className="w-3.5 h-3.5" />
-                        Incomplete Multipart Upload Waste:
-                      </span>
-                      <span className="font-mono font-bold">
-                        {b.incompleteMpuWasteGb} GB (${b.incompleteMpuCostUsd}/mo)
-                      </span>
-                    </div>
-                  )}
-
-                  {b.noncurrentVersionsTb > 0 && (
-                    <div className="flex justify-between items-center text-indigo-300 bg-indigo-950/20 p-2 rounded border border-indigo-500/30">
-                      <span className="flex items-center gap-1.5">
-                        <Clock className="w-3.5 h-3.5" />
-                        Superseded Noncurrent Versions:
-                      </span>
-                      <span className="font-mono font-bold">
-                        {b.noncurrentVersionsTb} TB (${b.noncurrentVersionsCostUsd}/mo)
-                      </span>
-                    </div>
-                  )}
-                </div>
-
-                {/* Recommendation */}
-                <div className="p-3 rounded-lg bg-black/40 border border-slate-800/80 text-xs">
-                  <div className="text-[10px] text-slate-400 uppercase font-semibold">
-                    Recommended Optimization:
-                  </div>
-                  <div className="text-slate-200 mt-1 leading-relaxed">
-                    {b.primaryOptimizationAction}
-                  </div>
+                  <button
+                    onClick={() => copyToClipboard(b.remediationSnippet, `cli-${b.bucketName}`)}
+                    className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-semibold border border-slate-700 transition-colors flex items-center gap-1"
+                  >
+                    {copiedKey === `cli-${b.bucketName}` ? (
+                      <>
+                        <Check className="w-3 h-3 text-emerald-400" />
+                        <span className="text-emerald-400">Copied!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3" />
+                        <span>Copy CLI Playbook</span>
+                      </>
+                    )}
+                  </button>
                 </div>
               </div>
-
-              {/* Card Footer CLI Copy */}
-              <div className="mt-4 pt-3 border-t border-slate-800/60 flex items-center justify-between">
-                <span className="text-[11px] text-slate-500 font-mono">
-                  Recommended: {b.recommendedTier}
-                </span>
-
-                <button
-                  onClick={() => copyToClipboard(b.remediationSnippet, `cli-${b.bucketName}`)}
-                  className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-semibold border border-slate-700 transition-colors flex items-center gap-1"
-                >
-                  {copiedKey === `cli-${b.bucketName}` ? (
-                    <>
-                      <Check className="w-3 h-3 text-emerald-400" />
-                      <span className="text-emerald-400">Copied!</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3 h-3" />
-                      <span>Copy CLI Playbook</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-          )))}
+            ))
+          )}
         </div>
       </div>
 

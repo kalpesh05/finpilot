@@ -30,7 +30,7 @@ export const PACK_DEFINITIONS: Record<FeaturePackId, FeaturePackDefinition> = {
     description: 'Executive overview, statistical cost anomaly spike alerts, 1-click zombie cloud waste cleanup, and basic savings.',
     tier: 'starter',
     monthlyPriceUsd: 99,
-    routes: ['/', '/docs', '/anomalies', '/cleanup', '/savings-plans', '/connect', '/settings'],
+    routes: ['/', '/cost-explorer', '/docs', '/anomalies', '/cleanup', '/savings-plans', '/connect', '/settings'],
     iconName: 'LayoutDashboard',
   },
   devops_k8s: {
@@ -114,6 +114,7 @@ export const PACK_DEFINITIONS: Record<FeaturePackId, FeaturePackDefinition> = {
 export const LENS_ROUTES: Record<WorkspaceLens, string[]> = {
   my_footprint: [
     '/',
+    '/cost-explorer',
     '/autopilot',
     '/copilot',
     '/services',
@@ -125,6 +126,7 @@ export const LENS_ROUTES: Record<WorkspaceLens, string[]> = {
   ],
   executive: [
     '/',
+    '/cost-explorer',
     '/autopilot',
     '/docs',
     '/forecast',
@@ -137,6 +139,7 @@ export const LENS_ROUTES: Record<WorkspaceLens, string[]> = {
   ],
   devops: [
     '/',
+    '/cost-explorer',
     '/autopilot',
     '/docs',
     '/copilot',
@@ -156,6 +159,7 @@ export const LENS_ROUTES: Record<WorkspaceLens, string[]> = {
   ],
   finops: [
     '/',
+    '/cost-explorer',
     '/autopilot',
     '/docs',
     '/services',
@@ -176,6 +180,7 @@ export const LENS_ROUTES: Record<WorkspaceLens, string[]> = {
   ],
   all: [
     '/',
+    '/cost-explorer',
     '/autopilot',
     '/serverless-tuner',
     '/docs',

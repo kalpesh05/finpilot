@@ -28,6 +28,7 @@ export interface ActiveAccountFootprint {
 // Baseline Core Routes always available regardless of specific service footprint
 export const BASELINE_FOOTPRINT_ROUTES = [
   '/',
+  '/cost-explorer',
   '/autopilot',
   '/copilot',
   '/services',

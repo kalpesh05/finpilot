@@ -362,15 +362,15 @@ export async function GET() {
       };
     });
 
-    // 4. Recommendations list: Combine live Ranked Actions + Multi-Region Zombie Items
+    // 4. Recommendations list: Combine live Ranked Actions + Multi-Region Zombie Items (Zero Truncation, Exact Cents)
     const liveRecsFromRanker = rankedActions.map((act) => ({
       id: act.id,
       type: act.moduleLabel,
       title: act.title,
       resourceId: act.utilizationEvidence[0]?.value || act.id,
       region: primaryReg,
-      savings: Math.round(act.monthlySavingsUsd),
-      annualSavings: Math.round(act.annualSavingsUsd),
+      savings: Number(act.monthlySavingsUsd.toFixed(2)),
+      annualSavings: Number(act.annualSavingsUsd.toFixed(2)),
       riskTier: act.riskTier,
       reason: act.plainEnglishWhy,
       dryRunCommand: act.dryRunCommand,
@@ -382,8 +382,8 @@ export async function GET() {
       title: `Clean Up ${item.resourceName} in ${item.region}`,
       resourceId: item.resourceId,
       region: item.region,
-      savings: Math.max(1, Math.round(item.monthlyWasteCostUsd)),
-      annualSavings: Math.max(12, Math.round(item.annualWasteCostUsd)),
+      savings: Number(Math.max(0.01, item.monthlyWasteCostUsd).toFixed(2)),
+      annualSavings: Number(Math.max(0.12, item.annualWasteCostUsd).toFixed(2)),
       riskTier: 'TIER_0',
       reason: item.detectionReason,
       dryRunCommand: item.cliDeleteCommand,
@@ -462,7 +462,7 @@ export async function GET() {
           if (d?.title) parsedTitle = d.title;
         } catch {}
 
-        const monthlySave = Math.max(5, Math.round((rem.savingsUsd || 25) * 100) / 100);
+        const monthlySave = Number(Math.max(0.01, rem.savingsUsd || 25).toFixed(2));
         addVerifiedFix({
           id: `ver-rem-${rem.id}`,
           service: rem.resourceType || 'AWS Infrastructure',
@@ -474,14 +474,14 @@ export async function GET() {
           verificationSource: 'Applied via FinPilot Agent',
           verifiedAt: rem.executedAt ? new Date(rem.executedAt).toISOString() : new Date().toISOString(),
           monthlySavingsRealizedUsd: monthlySave,
-          annualSavingsRealizedUsd: Math.round(monthlySave * 12 * 100) / 100,
+          annualSavingsRealizedUsd: Number((monthlySave * 12).toFixed(2)),
         });
       }
     }
 
     // 5B. Previously active Compute Recommendations that were fixed in AWS and auto-marked resolved
     for (const rec of resolvedComputeRecs) {
-      const monthlySave = Math.max(10, Math.round((rec.estimatedMonthlySavingsUsd || 30) * 100) / 100);
+      const monthlySave = Number(Math.max(0.01, rec.estimatedMonthlySavingsUsd || 30).toFixed(2));
       addVerifiedFix({
         id: `ver-comp-${rec.id}`,
         service: rec.resourceType || 'AWS Compute / Storage',
@@ -493,7 +493,7 @@ export async function GET() {
         verificationSource: 'Live AWS SDK Verified',
         verifiedAt: new Date().toISOString(),
         monthlySavingsRealizedUsd: monthlySave,
-        annualSavingsRealizedUsd: Math.round(monthlySave * 12 * 100) / 100,
+        annualSavingsRealizedUsd: Number((monthlySave * 12).toFixed(2)),
       });
     }
 
@@ -518,10 +518,10 @@ export async function GET() {
         ]);
 
         // Verified gp3 EBS volumes (already upgraded from legacy gp2)
-        for (const vol of (volsRes.Volumes || []).filter((v) => v.VolumeType === 'gp3').slice(0, 4)) {
+        for (const vol of (volsRes.Volumes || []).filter((v) => v.VolumeType === 'gp3')) {
           const volId = vol.VolumeId || 'vol-gp3';
           const sizeGb = vol.Size || 30;
-          const monthlySave = Math.max(2, Math.round(sizeGb * 0.02 * 100) / 100);
+          const monthlySave = Number(Math.max(0.16, sizeGb * 0.02).toFixed(2));
           addVerifiedFix({
             id: `ver-ebs-gp3-${volId}`,
             service: 'Amazon EBS Storage',
@@ -532,13 +532,13 @@ export async function GET() {
             verificationSource: 'Live AWS SDK Verified',
             verifiedAt: new Date().toISOString(),
             monthlySavingsRealizedUsd: monthlySave,
-            annualSavingsRealizedUsd: Math.round(monthlySave * 12 * 100) / 100,
+            annualSavingsRealizedUsd: Number((monthlySave * 12).toFixed(2)),
           });
         }
 
         // Verified S3 buckets with active Lifecycle / Intelligent-Tiering policies
-        for (const b of liveS3.filter((bucket) => bucket.hasLifecyclePolicy).slice(0, 4)) {
-          const monthlySave = Math.max(12, Math.round(b.currentMonthlySpendUsd * 0.35 * 100) / 100);
+        for (const b of liveS3.filter((bucket) => bucket.hasLifecyclePolicy)) {
+          const monthlySave = Number(Math.max(1.5, b.currentMonthlySpendUsd * 0.35).toFixed(2));
           addVerifiedFix({
             id: `ver-s3-lc-${b.bucketName}`,
             service: 'Amazon S3 Storage',
@@ -549,13 +549,13 @@ export async function GET() {
             verificationSource: 'Live AWS SDK Verified',
             verifiedAt: new Date().toISOString(),
             monthlySavingsRealizedUsd: monthlySave,
-            annualSavingsRealizedUsd: Math.round(monthlySave * 12 * 100) / 100,
+            annualSavingsRealizedUsd: Number((monthlySave * 12).toFixed(2)),
           });
         }
 
         // Verified EC2 instances running on ARM64 Graviton
-        for (const inst of liveEc2.filter((e) => e.currentFamily === 'graviton').slice(0, 4)) {
-          const monthlySave = Math.max(15, Math.round(inst.monthlyCostUsd * 0.25 * 100) / 100);
+        for (const inst of liveEc2.filter((e) => e.currentFamily === 'graviton')) {
+          const monthlySave = Number(Math.max(2.0, inst.monthlyCostUsd * 0.25).toFixed(2));
           addVerifiedFix({
             id: `ver-ec2-grav-${inst.instanceId}`,
             service: 'Amazon EC2 Compute',
@@ -566,13 +566,13 @@ export async function GET() {
             verificationSource: 'Live AWS SDK Verified',
             verifiedAt: new Date().toISOString(),
             monthlySavingsRealizedUsd: monthlySave,
-            annualSavingsRealizedUsd: Math.round(monthlySave * 12 * 100) / 100,
+            annualSavingsRealizedUsd: Number((monthlySave * 12).toFixed(2)),
           });
         }
 
         // Verified RDS databases already optimized (Graviton or gp3 storage or Single-AZ non-prod)
-        for (const dbInst of liveRds.filter((r) => r.monthlySavingsUsd === 0 || r.storageType === 'gp3').slice(0, 3)) {
-          const monthlySave = Math.max(25, Math.round(dbInst.currentMonthlySpendUsd * 0.22 * 100) / 100);
+        for (const dbInst of liveRds.filter((r) => r.monthlySavingsUsd === 0 || r.storageType === 'gp3')) {
+          const monthlySave = Number(Math.max(5.0, dbInst.currentMonthlySpendUsd * 0.22).toFixed(2));
           addVerifiedFix({
             id: `ver-rds-${dbInst.dbInstanceIdentifier}`,
             service: 'Amazon RDS Database',
@@ -583,7 +583,7 @@ export async function GET() {
             verificationSource: 'Live AWS SDK Verified',
             verifiedAt: new Date().toISOString(),
             monthlySavingsRealizedUsd: monthlySave,
-            annualSavingsRealizedUsd: Math.round(monthlySave * 12 * 100) / 100,
+            annualSavingsRealizedUsd: Number((monthlySave * 12).toFixed(2)),
           });
         }
       } catch (e) {

@@ -27,34 +27,57 @@ export async function getOrCreateDefaultTenant() {
     return null as any;
   }
 
-  // Development / Test mode fallback
-  let tenant = await db.tenant.findFirst({
-    include: {
-      awsConnections: {
-        orderBy: { createdAt: 'asc' },
-      },
-    },
-  });
-
-  if (!tenant) {
-    tenant = await db.tenant.create({
-      data: {
-        name: DEFAULT_TENANT_NAME,
-        users: {
-          create: {
-            email: 'admin@company.internal',
-            name: 'Cloud Administrator',
-            role: 'owner',
+  // Development / Test mode fallback: prefer tenant with active live AWS connection
+  try {
+    let tenant =
+      (await db.tenant.findFirst({
+        where: {
+          awsConnections: {
+            some: { isDemoMode: false, connectionStatus: 'active' },
           },
         },
-      },
-      include: {
-        awsConnections: true,
-      },
-    });
-  }
+        include: {
+          awsConnections: {
+            orderBy: { createdAt: 'asc' },
+          },
+        },
+      })) ||
+      (await db.tenant.findFirst({
+        include: {
+          awsConnections: {
+            orderBy: { createdAt: 'asc' },
+          },
+        },
+      }));
 
-  return tenant;
+    if (!tenant) {
+      tenant = await db.tenant.create({
+        data: {
+          name: DEFAULT_TENANT_NAME,
+          users: {
+            create: {
+              email: 'admin@company.internal',
+              name: 'Cloud Administrator',
+              role: 'owner',
+            },
+          },
+        },
+        include: {
+          awsConnections: true,
+        },
+      });
+    }
+
+    return tenant;
+  } catch {
+    return {
+      id: 'default-tenant-id',
+      name: DEFAULT_TENANT_NAME,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      awsConnections: [],
+    } as any;
+  }
 }
 
 /**

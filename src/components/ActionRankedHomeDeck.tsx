@@ -40,11 +40,25 @@ export default function ActionRankedHomeDeck({ actions }: ActionRankedHomeDeckPr
   const [copiedTicketId, setCopiedTicketId] = useState<string | null>(null);
   const [executingId, setExecutingId] = useState<string | null>(null);
   const [executedItems, setExecutedItems] = useState<Record<string, { status: 'applied' | 'rolled_back'; message?: string }>>({});
+  const [filterMode, setFilterMode] = useState<'all' | 'major' | 'micro'>('all');
 
   const { toast } = useToast();
 
-  const totalMonthlyImpact = actions.reduce((sum, a) => sum + a.monthlySavingsUsd, 0);
-  const totalAnnualImpact = actions.reduce((sum, a) => sum + a.annualSavingsUsd, 0);
+  const totalMonthlyImpact = Number(actions.reduce((sum, a) => sum + a.monthlySavingsUsd, 0).toFixed(2));
+  const totalAnnualImpact = Number(actions.reduce((sum, a) => sum + a.annualSavingsUsd, 0).toFixed(2));
+  const majorCount = actions.filter((a) => a.monthlySavingsUsd > 25).length;
+  const microCount = actions.filter((a) => a.monthlySavingsUsd <= 25).length;
+
+  const filteredActions = actions.filter((a) => {
+    if (filterMode === 'major') return a.monthlySavingsUsd > 25;
+    if (filterMode === 'micro') return a.monthlySavingsUsd <= 25;
+    return true;
+  });
+
+  const formatUsd = (val: number) =>
+    Number.isInteger(val)
+      ? val.toLocaleString()
+      : val.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   const toggleExpand = (id: string) => {
     setExpandedActionId((prev) => (prev === id ? null : id));
@@ -62,7 +76,7 @@ export default function ActionRankedHomeDeck({ actions }: ActionRankedHomeDeckPr
     const telemetry = item.utilizationEvidence.map((e) => `* **${e.label}:** \`${e.value}\``).join('\n');
     return `### [AWS Cost Optimization] ${item.title}
 
-* **Estimated Savings:** $${item.monthlySavingsUsd.toLocaleString()}/month ($${item.annualSavingsUsd.toLocaleString()}/year)
+* **Estimated Savings:** $${formatUsd(item.monthlySavingsUsd)}/month ($${formatUsd(item.annualSavingsUsd)}/year)
 * **Confidence Level:** ${item.confidencePercent}%
 * **Risk Tier / Safety:** ${item.riskTier} (Zero Downtime, Reversible within 24h)
 * **Service Module:** ${item.moduleLabel}
@@ -118,9 +132,9 @@ ${item.rollbackCommand}
       if (res.ok) {
         setExecutedItems((prev) => ({
           ...prev,
-          [item.id]: { status: 'applied', message: `Successfully optimized! +$${item.monthlySavingsUsd}/mo saved.` },
+          [item.id]: { status: 'applied', message: `Successfully optimized! +$${formatUsd(item.monthlySavingsUsd)}/mo saved.` },
         }));
-        toast.success(`Remedy applied successfully! Locked in +$${item.monthlySavingsUsd}/mo.`, 'Agent Execution Complete');
+        toast.success(`Remedy applied successfully! Locked in +$${formatUsd(item.monthlySavingsUsd)}/mo.`, 'Agent Execution Complete');
       } else {
         toast.error(json.error || 'Failed to execute remedy', 'Execution Error');
       }
@@ -200,7 +214,7 @@ ${item.rollbackCommand}
               Priority Action Path
             </span>
             <span className="text-xs text-slate-400">
-              Ranked by net dollar impact &bull; Plain-English &amp; DevOps Ready
+              Zero Dollar Cutoffs &bull; Every Major &amp; Micro Saving Surfaced
             </span>
           </div>
           <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight flex items-center gap-2">
@@ -212,21 +226,63 @@ ${item.rollbackCommand}
         <div className="flex items-center gap-3 bg-slate-950/80 border border-slate-800 rounded-xl px-4 py-2.5 shrink-0 shadow-inner">
           <div className="text-right">
             <span className="text-[10px] text-slate-400 uppercase font-semibold tracking-wider block">
-              Immediate Identified Value
+              Immediate Identified Value ({actions.length} Items)
             </span>
             <span className="text-base sm:text-lg font-black text-emerald-400">
-              +${totalMonthlyImpact.toLocaleString()}/mo
+              +${formatUsd(totalMonthlyImpact)}/mo
             </span>
           </div>
           <span className="text-xs text-slate-500 font-mono">
-            (${totalAnnualImpact.toLocaleString()}/yr)
+            (${formatUsd(totalAnnualImpact)}/yr)
           </span>
         </div>
       </div>
 
+      {/* Filter Bar: All Savings vs Major vs Micro/Deep Savings */}
+      <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setFilterMode('all')}
+            className={`px-3 py-1 rounded-lg text-xs font-bold transition-all border ${
+              filterMode === 'all'
+                ? 'bg-blue-600 text-white border-blue-500 shadow-sm'
+                : 'bg-slate-950/70 text-slate-400 border-slate-800 hover:text-white'
+            }`}
+          >
+            All Possible Savings ({actions.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setFilterMode('major')}
+            className={`px-3 py-1 rounded-lg text-xs font-bold transition-all border ${
+              filterMode === 'major'
+                ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+                : 'bg-slate-950/70 text-slate-400 border-slate-800 hover:text-white'
+            }`}
+          >
+            Major Wins &gt;$25/mo ({majorCount})
+          </button>
+          <button
+            type="button"
+            onClick={() => setFilterMode('micro')}
+            className={`px-3 py-1 rounded-lg text-xs font-bold transition-all border ${
+              filterMode === 'micro'
+                ? 'bg-amber-600 text-white border-amber-500 shadow-sm'
+                : 'bg-slate-950/70 text-slate-400 border-slate-800 hover:text-white'
+            }`}
+          >
+            🔬 Deep &amp; Micro-Savings &le;$25/mo ({microCount})
+          </button>
+        </div>
+        <span className="text-[11px] text-slate-400">
+          Includes attached <code className="text-cyan-300">gp2➔gp3</code> root disks, <code className="text-cyan-300">$3.65/mo</code> Public IPv4s, aged snapshots &amp; logs
+        </span>
+      </div>
+
       {/* Ranked Action List */}
       <div className="mt-4 space-y-3">
-        {actions.map((item) => {
+        {filteredActions.map((item) => {
           const isExpanded = expandedActionId === item.id;
           const currentTab = getActiveTab(item.id);
           const isCopied = copiedTicketId === item.id;
@@ -267,6 +323,11 @@ ${item.rollbackCommand}
                       <span className="text-[10px] px-2 py-0.5 rounded bg-slate-850 text-slate-400 border border-slate-800 font-medium">
                         {item.moduleLabel}
                       </span>
+                      {item.monthlySavingsUsd <= 25 && (
+                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/30 font-semibold">
+                          Micro-Saving
+                        </span>
+                      )}
                     </div>
                     <p className="text-xs text-slate-400 line-clamp-1">
                       {item.summary}
@@ -279,10 +340,10 @@ ${item.rollbackCommand}
                   {/* Dollar Impact */}
                   <div className="text-right">
                     <span className="text-xs sm:text-sm font-extrabold text-emerald-400 block leading-tight">
-                      +${item.monthlySavingsUsd.toLocaleString()}/mo
+                      +${formatUsd(item.monthlySavingsUsd)}/mo
                     </span>
                     <span className="text-[10px] text-slate-500">
-                      ${item.annualSavingsUsd.toLocaleString()}/yr
+                      ${formatUsd(item.annualSavingsUsd)}/yr
                     </span>
                   </div>
 

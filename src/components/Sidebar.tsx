@@ -75,6 +75,7 @@ interface SidebarProps {
 // ─── Primary Navigation (Default Focused View) ────────────────────────────────
 const PRIMARY_NAV_ITEMS: NavItem[] = [
   { href: '/', label: 'Overview', icon: LayoutDashboard },
+  { href: '/cost-explorer', label: 'Cost Explorer', icon: LineChart, badge: 'Timeline', badgeColor: 'blue' },
   { href: '/autopilot', label: 'Action Center', icon: Zap, badge: '1-Click', badgeColor: 'emerald' },
   { href: '/services', label: 'Spend & Services', icon: Layers },
   { href: '/copilot', label: 'AI Copilot', icon: Bot, badge: 'AI', badgeColor: 'indigo' },
@@ -94,6 +95,7 @@ const ADVANCED_NAV_SECTIONS: NavSection[] = [
   {
     title: 'Cost Intelligence',
     items: [
+      { href: '/cost-explorer', label: 'Cost Explorer Timeline', icon: LineChart, badge: '7D-90D', badgeColor: 'blue' },
       { href: '/tags', label: 'Tags & Allocation', icon: Tags },
       { href: '/tag-enforcer', label: 'Tag Enforcer', icon: Tag, badge: 'PR Bot', badgeColor: 'indigo' },
       { href: '/anomalies', label: 'Cost Anomalies', icon: AlertTriangle },

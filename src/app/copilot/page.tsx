@@ -35,9 +35,18 @@ import {
   X
 } from 'lucide-react';
 import MarkdownViewer from '@/components/MarkdownViewer';
-import { useChat, ChatMessage, ChatAttachment } from '@/lib/chat-context';
+import {
+  useChat,
+  ChatMessage,
+  ChatAttachment,
+  extractClipboardAttachments,
+  processFileToAttachment,
+  readClipboardAttachmentsViaApi,
+} from '@/lib/chat-context';
 
 const STARTER_PROMPTS = [
+  { label: 'Show all possible savings including tiny micro-savings', icon: Sparkles },
+  { label: 'Show verified completed fixes & realized savings', icon: ShieldCheck },
   { label: 'Why did NAT Gateway spike?', icon: AlertTriangle },
   { label: 'Show 1-click zero-downtime quick wins', icon: Zap },
   { label: 'How much can we save with Savings Plans?', icon: Coins },
@@ -61,12 +70,15 @@ export default function CopilotPage() {
 
   const [inputPrompt, setInputPrompt] = useState('');
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
+  const [pasteNotice, setPasteNotice] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showSidebar, setShowSidebar] = useState(true);
   const [sessionSearch, setSessionSearch] = useState('');
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
   const chatEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -81,50 +93,122 @@ export default function CopilotPage() {
     }
   }, [inputPrompt]);
 
-  // Handle clipboard paste of images
-  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
-    const items = e.clipboardData.items;
-    if (!items) return;
+  const showTemporaryPasteNotice = (msg: string) => {
+    setPasteNotice(msg);
+    setTimeout(() => setPasteNotice(null), 3500);
+  };
 
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i];
-      if (item.type.indexOf('image') !== -1) {
+  // Global window paste listener so Cmd+V / Ctrl+V works anywhere on /copilot even if textarea isn't focused yet
+  useEffect(() => {
+    const handleGlobalPaste = async (e: ClipboardEvent) => {
+      // If user is typing inside the sidebar search input, ignore
+      const activeEl = document.activeElement;
+      if (activeEl && activeEl.tagName === 'INPUT' && activeEl !== textareaRef.current) {
+        return;
+      }
+
+      const dt = e.clipboardData;
+      if (!dt) return;
+
+      const hasFileOrImage =
+        (dt.files && dt.files.length > 0) ||
+        (dt.items && Array.from(dt.items).some((item) => item.kind === 'file' || item.type.startsWith('image/'))) ||
+        (dt.getData && dt.getData('text/html')?.includes('data:image/'));
+
+      if (hasFileOrImage) {
         e.preventDefault();
-        const file = item.getAsFile();
-        if (file) {
-          processFile(file);
+        const { attachments: extracted } = await extractClipboardAttachments(dt);
+        if (extracted.length > 0) {
+          setAttachments((prev) => [...prev, ...extracted]);
+          showTemporaryPasteNotice(`Attached ${extracted.length} screenshot${extracted.length > 1 ? 's' : ''}`);
+          textareaRef.current?.focus();
         }
       }
+    };
+
+    window.addEventListener('paste', handleGlobalPaste);
+    return () => window.removeEventListener('paste', handleGlobalPaste);
+  }, []);
+
+  // Handle clipboard paste directly on textarea or chat container
+  const handlePaste = async (e: React.ClipboardEvent<HTMLElement>) => {
+    const dt = e.clipboardData;
+    if (!dt) return;
+
+    const hasFileOrImage =
+      (dt.files && dt.files.length > 0) ||
+      (dt.items && Array.from(dt.items).some((item) => item.kind === 'file' || item.type.startsWith('image/'))) ||
+      dt.getData('text/html')?.includes('data:image/');
+
+    if (hasFileOrImage) {
+      e.preventDefault();
+      e.stopPropagation();
+      const { attachments: extracted } = await extractClipboardAttachments(dt);
+      if (extracted.length > 0) {
+        setAttachments((prev) => [...prev, ...extracted]);
+        showTemporaryPasteNotice(`Attached ${extracted.length} screenshot${extracted.length > 1 ? 's' : ''}`);
+      }
     }
   };
 
-  const processFile = (file: File) => {
-    const isImage = file.type.startsWith('image/');
-    const reader = new FileReader();
-    reader.onload = (loadEvent) => {
-      const dataUrl = loadEvent.target?.result as string;
-      if (dataUrl) {
-        const newAttachment: ChatAttachment = {
-          id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          type: isImage ? 'image' : 'file',
-          dataUrl,
-          name: file.name || `Pasted_Image_${Date.now().toString().slice(-4)}.png`,
-          size: file.size,
-          mimeType: file.type,
-        };
-        setAttachments((prev) => [...prev, newAttachment]);
-      }
-    };
-    reader.readAsDataURL(file);
+  // Drag & Drop handlers (supports dragging macOS floating screenshot preview or Desktop files)
+  const handleDragOver = (e: React.DragEvent<HTMLElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!isDraggingOver) setIsDraggingOver(true);
   };
 
-  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleDragLeave = (e: React.DragEvent<HTMLElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+    setIsDraggingOver(false);
+  };
+
+  const handleDrop = async (e: React.DragEvent<HTMLElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingOver(false);
+
+    const { attachments: extracted } = await extractClipboardAttachments(e.dataTransfer);
+    if (extracted.length > 0) {
+      setAttachments((prev) => [...prev, ...extracted]);
+      showTemporaryPasteNotice(`Attached ${extracted.length} dropped file${extracted.length > 1 ? 's' : ''}`);
+      textareaRef.current?.focus();
+    }
+  };
+
+  // 1-Click "Paste Screenshot" button using Async Clipboard API
+  const handlePasteScreenshotClick = async () => {
+    try {
+      const extracted = await readClipboardAttachmentsViaApi();
+      if (extracted.length > 0) {
+        setAttachments((prev) => [...prev, ...extracted]);
+        showTemporaryPasteNotice(`Pasted screenshot from clipboard`);
+        textareaRef.current?.focus();
+      } else {
+        showTemporaryPasteNotice('No screenshot found in clipboard — take a screenshot (Cmd+Ctrl+Shift+4) or select an image file');
+        imageInputRef.current?.click();
+      }
+    } catch {
+      // Fallback to opening image picker if browser blocks navigator.clipboard.read()
+      showTemporaryPasteNotice('Tip: Press Cmd+V (Mac) or Ctrl+V inside the box, or pick a screenshot file');
+      imageInputRef.current?.click();
+    }
+  };
+
+  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
-    Array.from(files).forEach((file) => processFile(file));
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
+    const processed = await Promise.all(Array.from(files).map((file) => processFileToAttachment(file)));
+    const valid = processed.filter((a): a is ChatAttachment => a !== null);
+    if (valid.length > 0) {
+      setAttachments((prev) => [...prev, ...valid]);
+      showTemporaryPasteNotice(`Attached ${valid.length} file${valid.length > 1 ? 's' : ''}`);
     }
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    if (imageInputRef.current) imageInputRef.current.value = '';
+    textareaRef.current?.focus();
   };
 
   const removeAttachment = (id: string) => {
@@ -275,7 +359,22 @@ export default function CopilotPage() {
       </aside>
 
       {/* ── Main Chat Area ────────────────────────────────────────────────── */}
-      <div className="flex-1 flex flex-col h-full min-w-0 space-y-3">
+      <div
+        onPaste={handlePaste}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+        className="relative flex-1 flex flex-col h-full min-w-0 space-y-3"
+      >
+        {isDraggingOver && (
+          <div className="absolute inset-0 z-30 rounded-2xl border-2 border-dashed border-cyan-400 bg-slate-950/85 backdrop-blur-sm flex flex-col items-center justify-center gap-2 text-center p-6 pointer-events-none">
+            <div className="w-12 h-12 rounded-2xl bg-cyan-500/20 border border-cyan-400/40 flex items-center justify-center text-cyan-300">
+              <ImageIcon className="w-6 h-6" />
+            </div>
+            <p className="text-sm font-bold text-white">Drop Screenshot, AWS Console Image, or Config File Here</p>
+            <p className="text-xs text-slate-400">Supports PNG, JPG, WebP, SVG, Terraform (.tf), JSON, YAML, CSV &amp; Logs</p>
+          </div>
+        )}
         {/* Top Header Card */}
         <div className="shrink-0 bg-gradient-to-r from-blue-950/40 via-slate-900 to-slate-950 border border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-md">
           <div className="space-y-1 min-w-0">
@@ -354,7 +453,7 @@ export default function CopilotPage() {
                   </div>
                   <span className="font-semibold text-slate-300">FinPilot Copilot</span>
                   <span className="px-1.5 py-0.2 rounded text-[9px] font-medium bg-blue-500/10 text-blue-300 border border-blue-500/20">
-                    {msg.provider === 'external-llm' ? 'Gemini 1.5' : 'Deterministic Engine'}
+                    {msg.modelName || (msg.provider === 'external-llm' ? 'Gemini 2.5 Pro' : 'FinPilot Deep Auditor')}
                   </span>
                   <span className="text-slate-500">&bull; {msg.timestamp}</span>
                 </div>
@@ -600,6 +699,22 @@ export default function CopilotPage() {
 
         {/* Query Input Box (Pinned to bottom) */}
         <div className="shrink-0 flex flex-col gap-2 pt-1">
+          {pasteNotice && (
+            <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-cyan-950/60 border border-cyan-500/30 text-[11px] text-cyan-200 animate-in fade-in">
+              <span className="flex items-center gap-1.5">
+                <ImageIcon className="w-3.5 h-3.5 text-cyan-400" />
+                <span>{pasteNotice}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setPasteNotice(null)}
+                className="text-slate-400 hover:text-white"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          )}
+
           {/* Attachment Previews */}
           {attachments.length > 0 && (
             <div className="flex flex-wrap gap-2 px-1">
@@ -640,7 +755,7 @@ export default function CopilotPage() {
             </div>
           )}
 
-          {/* Hidden File Picker Input */}
+          {/* Hidden File & Screenshot Picker Inputs */}
           <input
             ref={fileInputRef}
             type="file"
@@ -649,17 +764,46 @@ export default function CopilotPage() {
             onChange={handleFileSelect}
             className="hidden"
           />
+          <input
+            ref={imageInputRef}
+            type="file"
+            multiple
+            accept="image/*"
+            onChange={handleFileSelect}
+            className="hidden"
+          />
 
           {/* Input Box Card */}
-          <div className="relative flex items-end gap-2 bg-slate-900 border border-slate-800 focus-within:border-blue-500 rounded-2xl p-2 shadow-lg transition-colors">
-            {/* Attach Button */}
+          <div className="relative flex items-end gap-1.5 bg-slate-900 border border-slate-800 focus-within:border-blue-500 rounded-2xl p-2 shadow-lg transition-colors">
+            {/* Attach Any File Button */}
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              title="Attach diagram screenshot or config file (or paste with Cmd+V / Ctrl+V)"
-              className="p-2.5 text-slate-400 hover:text-blue-400 hover:bg-slate-800/80 rounded-xl transition-colors shrink-0 mb-0.5"
+              title="Attach config file or screenshot (.png, .jpg, .tf, .json, .yaml, .csv)"
+              className="p-2 text-slate-400 hover:text-blue-400 hover:bg-slate-800/80 rounded-xl transition-colors shrink-0 mb-0.5"
             >
               <Paperclip className="w-4 h-4" />
+            </button>
+
+            {/* Upload Screenshot / Image Button */}
+            <button
+              type="button"
+              onClick={() => imageInputRef.current?.click()}
+              title="Upload screenshot or AWS architecture image"
+              className="p-2 text-slate-400 hover:text-cyan-400 hover:bg-slate-800/80 rounded-xl transition-colors shrink-0 mb-0.5"
+            >
+              <ImageIcon className="w-4 h-4" />
+            </button>
+
+            {/* 1-Click Paste Screenshot from Clipboard Button */}
+            <button
+              type="button"
+              onClick={handlePasteScreenshotClick}
+              title="Paste screenshot directly from clipboard (or press Cmd+V / Ctrl+V)"
+              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium text-cyan-300 bg-cyan-950/50 hover:bg-cyan-900/60 border border-cyan-500/30 rounded-xl transition-colors shrink-0 mb-0.5"
+            >
+              <ImageIcon className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Paste Screenshot</span>
             </button>
 
             {/* Multi-line Auto-Expanding Textarea */}
@@ -675,9 +819,9 @@ export default function CopilotPage() {
                   handleSend();
                 }
               }}
-              placeholder="Ask about costs, anomalies, or architecture (paste diagram or press Alt+Enter for new line)..."
+              placeholder="Ask about costs, anomalies, or architecture (Cmd+V to paste screenshot, or drag & drop here)..."
               disabled={loading}
-              className="w-full bg-transparent resize-none py-2 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none max-h-40 min-h-[36px] leading-relaxed scrollbar-thin"
+              className="w-full bg-transparent resize-none py-2 px-1 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none max-h-40 min-h-[36px] leading-relaxed scrollbar-thin"
             />
 
             {/* Send Button */}
@@ -699,8 +843,8 @@ export default function CopilotPage() {
           </div>
 
           <div className="flex items-center justify-between px-2 text-[10px] text-slate-500">
-            <span>Press <b>Enter</b> to send &bull; <b>Shift+Enter</b> or <b>Alt+Enter</b> for new line</span>
-            <span>Attach or paste image / architecture diagrams</span>
+            <span>Press <b>Enter</b> to send &bull; <b>Shift+Enter</b> for new line</span>
+            <span><b>Cmd+V / Ctrl+V</b> anywhere, <b>Drag &amp; Drop</b> screenshot, or click <b>Paste Screenshot</b></span>
           </div>
         </div>
       </div>

@@ -205,6 +205,14 @@ export function CommandPalette({ isOpen: externalIsOpen, onClose: externalOnClos
     },
     // Navigation - Cost Intelligence
     {
+      id: 'nav-cost-explorer',
+      category: 'Navigation',
+      label: 'AWS Cost Explorer Timeline',
+      description: 'Service-by-service cost breakdown across 7D, 14D, 30D, 60D, 90D, MTD, or custom dates',
+      icon: <LineChart className="w-4 h-4 text-cyan-400" />,
+      action: () => navigateTo('/cost-explorer'),
+    },
+    {
       id: 'nav-services',
       category: 'Navigation',
       label: 'AWS Services Spend Catalog',

@@ -259,6 +259,15 @@ export const STORAGE_CLASS_DISTRIBUTION: StorageClassDistribution[] = [
   },
 ];
 
+function formatBytesHuman(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(2)} MB`;
+  if (bytes < 1024 ** 4) return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+  return `${(bytes / 1024 ** 4).toFixed(2)} TB`;
+}
+
 export function runStorageLensSimulation(
   params: StorageSimulationParams = {},
   inputBuckets?: S3BucketInsight[]
@@ -283,12 +292,94 @@ export function runStorageLensSimulation(
   // Normalize factor around 1.0
   const combinedFactor = Math.min(1.25, Math.max(0.75, (iaSliderFactor * 0.3 + glacierSliderFactor * 0.4 + mpuSliderFactor * 0.3)));
 
-  const totalStorageTb = isCustom ? Number(buckets.reduce((acc, b) => acc + b.totalStorageTb, 0).toFixed(2)) : BASELINE_TOTAL_STORAGE_TB;
+  const totalStorageBytes = isCustom
+    ? buckets.reduce((acc, b) => acc + (b.totalStorageBytes ?? Math.round((b.totalStorageTb || 0) * 1024 ** 4)), 0)
+    : Math.round(BASELINE_TOTAL_STORAGE_TB * 1024 ** 4);
+  const totalStorageGb = Number((totalStorageBytes / 1024 ** 3).toFixed(2));
+  const totalStorageTb = isCustom ? Number((totalStorageBytes / 1024 ** 4).toFixed(3)) : BASELINE_TOTAL_STORAGE_TB;
+  const formattedTotalStorage = isCustom ? formatBytesHuman(totalStorageBytes) : `${BASELINE_TOTAL_STORAGE_TB} TB`;
+  const emptyBucketsCount = buckets.filter(
+    (b) => b.isEmpty || ((b.totalStorageBytes ?? b.totalStorageTb) <= 0 && b.totalObjectsCount === 0)
+  ).length;
+
   const currentMonthlySpendUsd = isCustom ? Number(buckets.reduce((acc, b) => acc + b.currentMonthlySpendUsd, 0).toFixed(2)) : BASELINE_TOTAL_SPEND_USD;
-  const netMonthlySavingsUsd = isCustom ? Number((buckets.reduce((acc, b) => acc + b.monthlySavingsUsd, 0) * combinedFactor).toFixed(2)) : Number((BASELINE_RECOVERABLE_SAVINGS_USD * combinedFactor).toFixed(2));
+  const rawSavings = isCustom ? buckets.reduce((acc, b) => acc + b.monthlySavingsUsd, 0) : BASELINE_RECOVERABLE_SAVINGS_USD;
+  const netMonthlySavingsUsd = Number(Math.min(currentMonthlySpendUsd, rawSavings * combinedFactor).toFixed(2));
   const optimizedMonthlySpendUsd = Number(Math.max(0, currentMonthlySpendUsd - netMonthlySavingsUsd).toFixed(2));
   const savingsPercentage = currentMonthlySpendUsd > 0 ? Number(((netMonthlySavingsUsd / currentMonthlySpendUsd) * 100).toFixed(1)) : 0;
   const annualizedSavingsUsd = Number((netMonthlySavingsUsd * 12).toFixed(2));
+
+  const incompleteMpuWasteGb = isCustom ? Number(buckets.reduce((acc, b) => acc + b.incompleteMpuWasteGb, 0).toFixed(2)) : BASELINE_MPU_WASTE_GB;
+  const incompleteMpuCostUsd = isCustom ? Number(buckets.reduce((acc, b) => acc + b.incompleteMpuCostUsd, 0).toFixed(2)) : 133.40;
+  const totalIncompleteMpuCount = isCustom ? buckets.reduce((acc, b) => acc + (b.incompleteMpuCount || 0), 0) : 412;
+  const noncurrentVersionsWasteTb = isCustom ? Number(buckets.reduce((acc, b) => acc + b.noncurrentVersionsTb, 0).toFixed(4)) : BASELINE_NONCURRENT_WASTE_TB;
+  const noncurrentVersionsCostUsd = isCustom ? Number(buckets.reduce((acc, b) => acc + b.noncurrentVersionsCostUsd, 0).toFixed(2)) : 423.20;
+
+  const totalWasteBytes = Math.round(incompleteMpuWasteGb * 1024 ** 3 + noncurrentVersionsWasteTb * 1024 ** 4);
+  const formattedTotalWaste = isCustom ? formatBytesHuman(totalWasteBytes) : '24.2 TB';
+
+  // Compute dynamic Storage Class Distribution when using live custom buckets
+  const storageClassDistribution: StorageClassDistribution[] = isCustom
+    ? (() => {
+        const stdBytes = Math.max(0, totalStorageBytes);
+        const wasteBytes = totalWasteBytes;
+        const grandTotalBytes = Math.max(1, stdBytes + wasteBytes);
+        const stdPct = Number(((stdBytes / grandTotalBytes) * 100).toFixed(1));
+        const wastePct = Number(Math.max(0, 100 - stdPct).toFixed(1));
+        return [
+          {
+            storageClass: 'STANDARD',
+            label: 'S3 Standard',
+            volumeTb: Number((stdBytes / 1024 ** 4).toFixed(3)),
+            volumeGb: Number((stdBytes / 1024 ** 3).toFixed(2)),
+            formattedVolume: formatBytesHuman(stdBytes),
+            percentage: stdPct,
+            ratePerGbUsd: 0.025,
+            monthlyCostUsd: Number(Math.max(0, currentMonthlySpendUsd - incompleteMpuCostUsd - noncurrentVersionsCostUsd).toFixed(2)),
+          },
+          {
+            storageClass: 'STANDARD_IA',
+            label: 'Standard - Infrequent Access',
+            volumeTb: 0,
+            volumeGb: 0,
+            formattedVolume: '0 B',
+            percentage: 0,
+            ratePerGbUsd: 0.0125,
+            monthlyCostUsd: 0,
+          },
+          {
+            storageClass: 'GLACIER_IR',
+            label: 'Glacier Instant Retrieval',
+            volumeTb: 0,
+            volumeGb: 0,
+            formattedVolume: '0 B',
+            percentage: 0,
+            ratePerGbUsd: 0.004,
+            monthlyCostUsd: 0,
+          },
+          {
+            storageClass: 'DEEP_ARCHIVE',
+            label: 'Glacier Deep Archive',
+            volumeTb: 0,
+            volumeGb: 0,
+            formattedVolume: '0 B',
+            percentage: 0,
+            ratePerGbUsd: 0.00099,
+            monthlyCostUsd: 0,
+          },
+          {
+            storageClass: 'ONEZONE_IA',
+            label: 'Incomplete MPU & Version Waste',
+            volumeTb: Number((wasteBytes / 1024 ** 4).toFixed(4)),
+            volumeGb: Number((wasteBytes / 1024 ** 3).toFixed(2)),
+            formattedVolume: formatBytesHuman(wasteBytes),
+            percentage: wastePct,
+            ratePerGbUsd: 0.025,
+            monthlyCostUsd: Number((incompleteMpuCostUsd + noncurrentVersionsCostUsd).toFixed(2)),
+          },
+        ];
+      })()
+    : STORAGE_CLASS_DISTRIBUTION;
 
   const firstBucket = buckets[0]?.bucketName || 'prod-data-lake-raw-telemetry';
   const terraformLifecycleSnippet = generateTerraformLifecycleRules(lifecycleConfig, firstBucket);
@@ -297,18 +388,24 @@ export function runStorageLensSimulation(
 
   return {
     totalBucketsCount: buckets.length,
+    emptyBucketsCount,
     totalStorageTb,
+    totalStorageGb,
+    totalStorageBytes,
+    formattedTotalStorage,
     totalObjectsCount: isCustom ? buckets.reduce((acc, b) => acc + b.totalObjectsCount, 0) : 14250000,
     currentMonthlySpendUsd,
     optimizedMonthlySpendUsd,
     netMonthlySavingsUsd,
     savingsPercentage,
     annualizedSavingsUsd,
-    incompleteMpuWasteGb: isCustom ? buckets.reduce((acc, b) => acc + b.incompleteMpuWasteGb, 0) : BASELINE_MPU_WASTE_GB,
-    incompleteMpuCostUsd: isCustom ? Number(buckets.reduce((acc, b) => acc + b.incompleteMpuCostUsd, 0).toFixed(2)) : 133.40,
-    noncurrentVersionsWasteTb: isCustom ? Number(buckets.reduce((acc, b) => acc + b.noncurrentVersionsTb, 0).toFixed(2)) : BASELINE_NONCURRENT_WASTE_TB,
-    noncurrentVersionsCostUsd: isCustom ? Number(buckets.reduce((acc, b) => acc + b.noncurrentVersionsCostUsd, 0).toFixed(2)) : 423.20,
-    storageClassDistribution: STORAGE_CLASS_DISTRIBUTION,
+    incompleteMpuWasteGb,
+    incompleteMpuCostUsd,
+    totalIncompleteMpuCount,
+    noncurrentVersionsWasteTb,
+    noncurrentVersionsCostUsd,
+    formattedTotalWaste,
+    storageClassDistribution,
     buckets,
     lifecycleConfig,
     terraformLifecycleSnippet,

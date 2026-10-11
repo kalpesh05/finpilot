@@ -12,6 +12,9 @@ export interface S3BucketInsight {
   region: string;
   awsAccountId: string;
   totalStorageTb: number;
+  totalStorageGb?: number;
+  totalStorageBytes?: number;
+  formattedSize?: string;
   totalObjectsCount: number;
   currentMonthlySpendUsd: number;
   optimizedMonthlySpendUsd: number;
@@ -23,8 +26,11 @@ export interface S3BucketInsight {
   deepArchiveTb: number;
   incompleteMpuWasteGb: number;
   incompleteMpuCostUsd: number;
+  incompleteMpuCount?: number;
   noncurrentVersionsTb: number;
   noncurrentVersionsCostUsd: number;
+  versioningStatus?: 'Enabled' | 'Suspended' | 'Disabled';
+  isEmpty?: boolean;
   hasLifecyclePolicy: boolean;
   hasMpuAbortRule: boolean;
   recommendedTier: S3StorageClass;
@@ -36,6 +42,8 @@ export interface StorageClassDistribution {
   storageClass: S3StorageClass;
   label: string;
   volumeTb: number;
+  volumeGb?: number;
+  formattedVolume?: string;
   percentage: number;
   ratePerGbUsd: number;
   monthlyCostUsd: number;
@@ -51,7 +59,11 @@ export interface LifecycleRuleConfig {
 
 export interface StorageLensSummary {
   totalBucketsCount: number;
+  emptyBucketsCount?: number;
   totalStorageTb: number;
+  totalStorageGb?: number;
+  totalStorageBytes?: number;
+  formattedTotalStorage?: string;
   totalObjectsCount: number;
   currentMonthlySpendUsd: number;
   optimizedMonthlySpendUsd: number;
@@ -60,8 +72,10 @@ export interface StorageLensSummary {
   annualizedSavingsUsd: number;
   incompleteMpuWasteGb: number;
   incompleteMpuCostUsd: number;
+  totalIncompleteMpuCount?: number;
   noncurrentVersionsWasteTb: number;
   noncurrentVersionsCostUsd: number;
+  formattedTotalWaste?: string;
   storageClassDistribution: StorageClassDistribution[];
   buckets: S3BucketInsight[];
   lifecycleConfig: LifecycleRuleConfig;
