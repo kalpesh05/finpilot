@@ -31,15 +31,23 @@ export interface AnomalySummary {
 export function detectCostAnomalies(
   snapshots: Array<{ serviceName: string; usageDate: string; amountUsd: number }>
 ): AnomalySummary {
-  // Group by service
+  // Group by service and track global latest snapshot date
   const serviceDailyMap: Record<string, Record<string, number>> = {};
+  const allDatesSet = new Set<string>();
 
   snapshots.forEach((s) => {
+    const dateKey = typeof s.usageDate === 'string' ? s.usageDate.slice(0, 10) : String(s.usageDate).slice(0, 10);
+    allDatesSet.add(dateKey);
     if (!serviceDailyMap[s.serviceName]) {
       serviceDailyMap[s.serviceName] = {};
     }
-    serviceDailyMap[s.serviceName][s.usageDate] = (serviceDailyMap[s.serviceName][s.usageDate] || 0) + s.amountUsd;
+    serviceDailyMap[s.serviceName][dateKey] = (serviceDailyMap[s.serviceName][dateKey] || 0) + s.amountUsd;
   });
+
+  const sortedAllDates = Array.from(allDatesSet).sort();
+  // Minimum recent date threshold (last 2 days of available telemetry) so anomalies fixed days ago are not re-triggered
+  const recentCutoffDate =
+    sortedAllDates.length >= 3 ? sortedAllDates[sortedAllDates.length - 3] : sortedAllDates[0] || '';
 
   const incidents: CostAnomalyIncident[] = [];
 
@@ -48,8 +56,13 @@ export function detectCostAnomalies(
     const dates = Object.keys(datesMap).sort();
     if (dates.length < 3) return;
 
-    const values = dates.map((d) => datesMap[d]);
     const latestDate = dates[dates.length - 1];
+    // If this service had $0 spend in the most recent days (after being shut down / fixed), do not report old spikes
+    if (recentCutoffDate && latestDate < recentCutoffDate) {
+      return;
+    }
+
+    const values = dates.map((d) => datesMap[d]);
     const latestValue = datesMap[latestDate];
 
     // Compute 7-day baseline (excluding latest date)

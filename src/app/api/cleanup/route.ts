@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getOrCreateDefaultTenant } from '@/lib/tenant';
 import { getCleanupScanSummary, scanCloudWasteInventory } from '@/lib/cleanup/scanner';
 import { executeSafeCleanupSimulation } from '@/lib/cleanup/executor';
+import { db } from '@/lib/db';
 
 import { getTenantAwsAuth } from '@/lib/aws/tenant-credentials';
 import { fetchLiveCloudWaste, scanMultiRegionZombieAssets } from '@/lib/aws/live-discovery';
@@ -16,7 +17,20 @@ export async function GET(req: Request) {
     const multiRegion = searchParams.get('multiRegion') === 'true';
 
     const tenant = await getOrCreateDefaultTenant();
-    const awsAuth = await getTenantAwsAuth(tenant.id);
+    const [awsAuth, pastRemediations] = await Promise.all([
+      getTenantAwsAuth(tenant.id),
+      db.remediationAction.findMany({ where: { tenantId: tenant.id } }).catch(() => []),
+    ]);
+
+    const completedSet = new Set(
+      pastRemediations
+        .filter((r) => r.status === 'success' || r.status === 'completed')
+        .flatMap((r) => [
+          r.resourceId,
+          r.id,
+          ...(r.resourceId.match(/(i-[a-z0-9]+|vol-[a-z0-9]+|eipalloc-[a-z0-9]+|[a-zA-Z0-9._-]+)/g) || []),
+        ])
+    );
 
     let items: CloudWasteItem[] = [];
     let isLiveAws = false;
@@ -37,6 +51,8 @@ export async function GET(req: Request) {
     } else {
       items = [];
     }
+
+    items = items.filter((item) => !completedSet.has(item.resourceId) && !completedSet.has(item.id));
 
     const summary = getCleanupScanSummary(tenant.id, items);
 

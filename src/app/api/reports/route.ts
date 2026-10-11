@@ -56,8 +56,8 @@ export async function GET() {
       }
     }
 
-    // 2. Run Multi-Region Scan, Ranked Actions, Active Footprint, and Live Forecast in parallel
-    const [multiRegionScan, rankedActions, activeFootprint, liveForecast] = await Promise.all([
+    // 2. Run Multi-Region Scan, Ranked Actions, Active Footprint, Live Forecast, and Remediations in parallel
+    const [multiRegionScan, rankedActions, activeFootprint, liveForecast, remediations] = await Promise.all([
       scanMultiRegionZombieAssets(
         isLiveAws && awsAuth ? awsAuth.creds : undefined,
         primaryReg
@@ -67,7 +67,18 @@ export async function GET() {
       isLiveAws && awsAuth
         ? fetchCurrentMonthForecast(tenant.id, awsAuth.creds).catch(() => null)
         : Promise.resolve(null),
+      db.remediationAction.findMany({ where: { tenantId: tenant.id } }).catch(() => []),
     ]);
+
+    const completedResourceTokens = new Set(
+      remediations
+        .filter((r) => r.status === 'success' || r.status === 'completed')
+        .flatMap((r) => [
+          r.resourceId,
+          r.id,
+          ...(r.resourceId.match(/(i-[a-z0-9]+|vol-[a-z0-9]+|eipalloc-[a-z0-9]+|s3:\/\/[^\s,]+|[a-zA-Z0-9._-]+)/g) || []),
+        ])
+    );
 
     // Calculate Last Month vs Current Month spend per service from real snapshots
     const serviceMap = new Map<string, { lastMonth: number; currentMonth: number }>();
@@ -243,7 +254,9 @@ export async function GET() {
         : 8;
 
     // 3. Dynamic Multi-Region Audit Breakdown from live scanMultiRegionZombieAssets + Active Footprint
-    const regionWasteItems = multiRegionScan?.items || [];
+    const regionWasteItems = (multiRegionScan?.items || []).filter(
+      (item) => !completedResourceTokens.has(item.resourceId) && !completedResourceTokens.has(item.id)
+    );
     const scannedRegions = multiRegionScan?.regionsScanned || [
       primaryReg,
       'us-east-1',
@@ -349,16 +362,17 @@ export async function GET() {
       dryRunCommand: item.cliDeleteCommand,
     }));
 
-    // Deduplicate by resourceId
+    // Deduplicate by resourceId and filter out already-remediated resources
     const seenRes = new Set<string>();
     const combinedLiveRecs = [...liveRecsFromRanker, ...liveRecsFromMultiRegion].filter((r) => {
+      if (completedResourceTokens.has(r.resourceId) || completedResourceTokens.has(r.id)) return false;
       if (seenRes.has(r.resourceId)) return false;
       seenRes.add(r.resourceId);
       return true;
     });
 
     const recommendations =
-      combinedLiveRecs.length > 0
+      isLiveAws || combinedLiveRecs.length > 0
         ? combinedLiveRecs
         : [
             {

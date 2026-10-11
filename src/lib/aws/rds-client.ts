@@ -264,52 +264,59 @@ export async function fetchLiveRdsInstances(
       const response = await client.send(command);
 
       if (response.DBInstances && response.DBInstances.length > 0) {
-        return response.DBInstances.map((db, idx) => {
-          const identifier = db.DBInstanceIdentifier || `rds-${idx + 1}`;
-          const engine = normalizeEngine(db.Engine);
-          const instanceClass = db.DBInstanceClass || 'db.t3.medium';
-          const allocatedStorageGb = db.AllocatedStorage || 20;
-          const storageType = normalizeStorageType(db.StorageType);
-          const provisionedIops = db.Iops || 0;
-          const multiAz = Boolean(db.MultiAZ);
-          const environment = inferEnvironment(identifier, db.TagList as any);
-          const currentMonthlySpendUsd = estimateInstanceMonthlySpend(
-            instanceClass,
-            multiAz,
-            allocatedStorageGb,
-            storageType,
-            provisionedIops
-          );
+        return response.DBInstances
+          .filter((db) => {
+            const st = (db.DBInstanceStatus || '').toLowerCase();
+            return st !== 'deleting' && st !== 'deleted' && st !== 'stopped';
+          })
+          .map((db, idx) => {
+            const identifier = db.DBInstanceIdentifier || `rds-${idx + 1}`;
+            const engine = normalizeEngine(db.Engine);
+            // Honor PendingModifiedValues if a fix was already submitted with --no-apply-immediately
+            const pending = db.PendingModifiedValues;
+            const instanceClass = pending?.DBInstanceClass || db.DBInstanceClass || 'db.t3.medium';
+            const allocatedStorageGb = pending?.AllocatedStorage || db.AllocatedStorage || 20;
+            const storageType = normalizeStorageType(pending?.StorageType || db.StorageType);
+            const provisionedIops = pending?.Iops ?? (db.Iops || 0);
+            const multiAz = pending?.MultiAZ !== undefined ? Boolean(pending.MultiAZ) : Boolean(db.MultiAZ);
+            const environment = inferEnvironment(identifier, db.TagList as any);
+            const currentMonthlySpendUsd = estimateInstanceMonthlySpend(
+              instanceClass,
+              multiAz,
+              allocatedStorageGb,
+              storageType,
+              provisionedIops
+            );
 
-          const rec = calculateRdsRecommendations({
-            dbInstanceIdentifier: identifier,
-            engine,
-            instanceClass,
-            storageType,
-            allocatedStorageGb,
-            provisionedIops,
-            multiAz,
-            environment,
-            currentMonthlySpendUsd,
+            const rec = calculateRdsRecommendations({
+              dbInstanceIdentifier: identifier,
+              engine,
+              instanceClass,
+              storageType,
+              allocatedStorageGb,
+              provisionedIops,
+              multiAz,
+              environment,
+              currentMonthlySpendUsd,
+            });
+
+            return {
+              id: `rds-live-${identifier}`,
+              dbInstanceIdentifier: identifier,
+              dbClusterIdentifier: db.DBClusterIdentifier || undefined,
+              engine,
+              environment,
+              region: reg,
+              instanceClass,
+              allocatedStorageGb,
+              storageType,
+              provisionedIops,
+              multiAz,
+              cpuUtilizationP95: 0,
+              currentMonthlySpendUsd,
+              ...rec,
+            } as RdsInstanceInsight;
           });
-
-          return {
-            id: `rds-live-${identifier}`,
-            dbInstanceIdentifier: identifier,
-            dbClusterIdentifier: db.DBClusterIdentifier || undefined,
-            engine,
-            environment,
-            region: reg,
-            instanceClass,
-            allocatedStorageGb,
-            storageType,
-            provisionedIops,
-            multiAz,
-            cpuUtilizationP95: 0,
-            currentMonthlySpendUsd,
-            ...rec,
-          } as RdsInstanceInsight;
-        });
       }
       return [];
     })

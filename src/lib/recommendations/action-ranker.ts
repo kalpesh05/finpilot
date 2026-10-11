@@ -45,10 +45,32 @@ export async function getRankedActionList(tenantId: string): Promise<RankedActio
     db.remediationAction.findMany({
       where: { tenantId },
       orderBy: { executedAt: 'desc' },
-      take: 10,
     }),
     getTenantAwsAuth(tenantId),
   ]);
+
+  // Build set of already-fixed resource IDs (excluding rolled_back actions)
+  const completedTokens = new Set<string>();
+  for (const rem of remediations) {
+    if (rem.status === 'success' || rem.status === 'completed') {
+      completedTokens.add(rem.resourceId);
+      completedTokens.add(rem.id);
+      // Also extract individual resource IDs from comma-separated or parenthesized strings
+      const matches = rem.resourceId.match(/(i-[a-z0-9]+|vol-[a-z0-9]+|eipalloc-[a-z0-9]+|s3:\/\/[^\s,]+|[a-zA-Z0-9._-]+)/g) || [];
+      for (const m of matches) {
+        if (m.length > 3 && m !== 'others') completedTokens.add(m);
+      }
+    }
+  }
+
+  const isAlreadyFixed = (resId: string, actionId?: string): boolean => {
+    if (actionId && completedTokens.has(actionId)) return true;
+    if (completedTokens.has(resId)) return true;
+    for (const token of Array.from(completedTokens)) {
+      if (token.length >= 6 && resId.includes(token)) return true;
+    }
+    return false;
+  };
 
   const totalSpend = snapshots.reduce((sum, s) => sum + s.amountUsd, 0);
   const anomalies = detectCostAnomalies(snapshots);
@@ -63,9 +85,10 @@ export async function getRankedActionList(tenantId: string): Promise<RankedActio
     try {
       const liveRds = await fetchLiveRdsInstances(awsAuth.creds, awsAuth.region);
       for (const inst of liveRds) {
-        if (inst.monthlySavingsUsd > 0) {
+        const actId = `act-rds-${inst.dbInstanceIdentifier.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+        if (inst.monthlySavingsUsd > 0 && !isAlreadyFixed(inst.dbInstanceIdentifier, actId)) {
           candidates.push({
-            id: `act-rds-${inst.dbInstanceIdentifier.replace(/[^a-zA-Z0-9_-]/g, '_')}`,
+            id: actId,
             title: inst.primaryOptimizationAction,
             moduleKey: 'database-tuner',
             moduleLabel: 'RDS & DynamoDB Tuner',
@@ -94,8 +117,8 @@ export async function getRankedActionList(tenantId: string): Promise<RankedActio
         fetchLiveEc2Fleet(awsAuth.creds, awsAuth.region).catch(() => []),
       ]);
 
-      liveWaste = waste;
-      liveEc2 = fleet;
+      liveWaste = waste.filter((w) => !isAlreadyFixed(w.resourceId, `act-waste-${w.resourceId}`));
+      liveEc2 = fleet.filter((e) => !isAlreadyFixed(e.instanceId, `act-ec2-${e.instanceId}`));
     } catch (e) {
       console.error('Failed to query live AWS resources in action-ranker:', e);
     }
@@ -103,7 +126,7 @@ export async function getRankedActionList(tenantId: string): Promise<RankedActio
 
   // 2. Compute Savings Plans Commitment (if qualified by spend volume)
   const sp1 = savingsPlans.scenarios[0];
-  if (sp1 && sp1.estimatedMonthlySavingsUsd > 0 && totalSpend > 1000) {
+  if (sp1 && sp1.estimatedMonthlySavingsUsd > 0 && totalSpend > 1000 && !isAlreadyFixed('act-savings-plan')) {
     candidates.push({
       id: 'act-savings-plan',
       title: 'Lock In 1-Year Compute Savings Plan (28% No-Upfront Discount)',
@@ -129,8 +152,7 @@ export async function getRankedActionList(tenantId: string): Promise<RankedActio
   }
 
   // 3. Cloud Waste Cleanup (Live unattached EBS & idle Elastic IPs)
-  if (liveWaste[0]) {
-    const w = liveWaste[0];
+  for (const w of liveWaste.slice(0, 3)) {
     candidates.push({
       id: `act-waste-${w.resourceId}`,
       title: `Purge Unattached ${w.resourceType === 'ebs_volume' ? 'EBS Volume' : 'Resource'} ${w.resourceName}`,
@@ -155,9 +177,8 @@ export async function getRankedActionList(tenantId: string): Promise<RankedActio
     });
   }
 
-  // 4. Live EC2 Graviton Upgrade
-  if (liveEc2[0] && liveEc2[0].currentFamily === 'intel') {
-    const inst = liveEc2[0];
+  // 4. Live EC2 Graviton Upgrade (only active running Intel instances)
+  for (const inst of liveEc2.filter((i) => i.currentFamily === 'intel').slice(0, 3)) {
     candidates.push({
       id: `act-ec2-${inst.instanceId}`,
       title: `Upgrade ${inst.name} (${inst.instanceId}) to Graviton`,
@@ -183,7 +204,7 @@ export async function getRankedActionList(tenantId: string): Promise<RankedActio
   }
 
   // 5. Cost Anomaly Hunter (Real spikes detected from CostDailySnapshot)
-  if (anomalies.activeIncidentsCount > 0) {
+  if (anomalies.activeIncidentsCount > 0 && !isAlreadyFixed('act-nat-gateway-spike')) {
     const topIncident = anomalies.incidents[0];
     candidates.push({
       id: 'act-nat-gateway-spike',
@@ -209,12 +230,30 @@ export async function getRankedActionList(tenantId: string): Promise<RankedActio
     });
   }
 
-  // 4. Dynamic compute recommendations from DB if ingested via Compute Optimizer
+  // 6. Dynamic compute recommendations from DB — reconcile against live AWS state so fixed/deleted resources are pruned
+  const liveActiveIds = new Set<string>([
+    ...liveEc2.filter((i) => i.currentFamily === 'intel').map((i) => i.instanceId),
+    ...liveWaste.map((w) => w.resourceId),
+  ]);
+
   for (const rec of computeRecs) {
+    const recActionId = `rec-${rec.id}`;
+    // If already remediated OR if connected to live AWS and resource no longer exists/needs optimization, mark inactive
+    const noLongerInLiveAws = Boolean(awsAuth && !liveActiveIds.has(rec.resourceId));
+    if (isAlreadyFixed(rec.resourceId, recActionId) || noLongerInLiveAws) {
+      db.computeRecommendation
+        .update({
+          where: { id: rec.id },
+          data: { isActive: false },
+        })
+        .catch(() => {});
+      continue;
+    }
+
     if (rec.estimatedMonthlySavingsUsd > 30) {
       const risk = classifyActionRisk('modify_ebs_gp3');
       candidates.push({
-        id: `rec-${rec.id}`,
+        id: recActionId,
         title: `Modernize ${rec.resourceType} ${rec.resourceId}`,
         moduleKey: 'devops',
         moduleLabel: 'DevOps Autopilot',
@@ -237,8 +276,8 @@ export async function getRankedActionList(tenantId: string): Promise<RankedActio
     }
   }
 
-  // Fallback to foundational opportunities if fewer than 3 actions detected
-  if (candidates.length < 3) {
+  // Fallback to foundational opportunities ONLY in demo mode (!awsAuth) if fewer than 3 actions detected
+  if (!awsAuth && candidates.length < 3) {
     const existingIds = new Set(candidates.map((c) => c.id));
 
     const defaultItems: Array<Omit<RankedActionItem, 'rank'>> = [

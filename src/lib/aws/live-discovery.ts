@@ -32,6 +32,7 @@ export async function fetchLiveS3Buckets(
   try {
     const s3 = new S3Client({
       region,
+      followRegionRedirects: true,
       credentials: createAwsCredentials(creds),
       maxAttempts: 2,
     });
@@ -70,7 +71,7 @@ export async function fetchLiveS3Buckets(
         
         // Potential savings from Intelligent Tiering / Lifecycle transitions if not active
         const monthlySavingsUsd = hasLifecycle
-          ? Number((currentMonthlySpendUsd * 0.08).toFixed(2))
+          ? 0
           : Number((currentMonthlySpendUsd * 0.42).toFixed(2));
         
         const savingsPercent = currentMonthlySpendUsd > 0
@@ -140,11 +141,19 @@ export async function fetchLiveEc2Fleet(
       maxAttempts: 2,
     });
 
-    const res = await ec2.send(new DescribeInstancesCommand({}));
+    // Only inspect active running EC2 instances for compute rightsizing/Graviton (stopped/terminated instances are excluded)
+    const res = await ec2.send(
+      new DescribeInstancesCommand({
+        Filters: [{ Name: 'instance-state-name', Values: ['running'] }],
+      })
+    );
     const instances: Ec2InstanceInventory[] = [];
 
     for (const reservation of res.Reservations || []) {
       for (const inst of reservation.Instances || []) {
+        const status = inst.State?.Name || 'running';
+        if (status !== 'running') continue;
+
         const instanceId = inst.InstanceId || 'i-unknown';
         const nameTag = inst.Tags?.find((t) => t.Key === 'Name')?.Value;
         const instanceName = nameTag || instanceId;
@@ -173,7 +182,6 @@ export async function fetchLiveEc2Fleet(
 
         const monthlyCostUsd = Number((hourlyUsd * 730).toFixed(2));
         const az = inst.Placement?.AvailabilityZone || region;
-        const status = inst.State?.Name || 'running';
 
         const tagMap: Record<string, string> = {};
         for (const t of inst.Tags || []) {

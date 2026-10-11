@@ -784,8 +784,40 @@ export async function getAggregatedAutopilotActions(tenantId?: string): Promise<
       }
     }
 
-    // 12. Compute Optimizer Recommendations from DB
+    // 12. Compute Optimizer Recommendations from DB — reconcile against live AWS inventory so fixed/deleted resources never reappear
+    const pastRemediations = await db.remediationAction
+      .findMany({ where: { tenantId } })
+      .catch(() => []);
+    const remediatedSet = new Set(
+      pastRemediations
+        .filter((r) => r.status === 'success' || r.status === 'completed')
+        .flatMap((r) => [
+          r.resourceId,
+          r.id,
+          ...(r.resourceId.match(/(i-[a-z0-9]+|vol-[a-z0-9]+|eipalloc-[a-z0-9]+|s3:\/\/[^\s,]+|[a-zA-Z0-9._-]+)/g) || []),
+        ])
+    );
+
+    const activeLiveResourceIds = new Set<string>([
+      ...ec2Fleet.filter((e) => e.currentFamily === 'intel').map((e) => e.instanceId),
+      ...gp2Vols.map((v) => v.VolumeId || ''),
+      ...waste.map((w) => w.resourceId),
+    ]);
+
     for (const rec of dbRecs) {
+      const alreadyFixedOrGone =
+        remediatedSet.has(rec.resourceId) || !activeLiveResourceIds.has(rec.resourceId);
+
+      if (alreadyFixedOrGone) {
+        db.computeRecommendation
+          .update({
+            where: { id: rec.id },
+            data: { isActive: false },
+          })
+          .catch(() => {});
+        continue;
+      }
+
       if (rec.estimatedMonthlySavingsUsd > 15) {
         liveActions.push({
           id: `act-rec-${rec.id}`,
@@ -810,6 +842,14 @@ export async function getAggregatedAutopilotActions(tenantId?: string): Promise<
           cliCommand: rec.cliPlaybook || 'aws ec2 describe-instances --dry-run',
           terraformCode: rec.terraformPlaybook || '# Ingested via Compute Optimizer',
         });
+      }
+    }
+
+    // Mark any liveActions that have already been remediated via FinPilot as 'completed'
+    for (const act of liveActions) {
+      if (remediatedSet.has(act.resourceId) || remediatedSet.has(act.id)) {
+        act.status = 'completed';
+        act.rollbackAvailable = true;
       }
     }
 
