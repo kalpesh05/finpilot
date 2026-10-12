@@ -151,6 +151,49 @@ export async function runAutonomousAgentIntelligenceTests() {
     }
     assert(ebsRes.inspectionSteps && ebsRes.inspectionSteps.length > 0, 'Must record inspection steps');
 
+    // Test 12: Continuous Self-Learning from User Input & Dynamic Recalculation
+    console.log('    12. Testing Continuous Self-Learning from User Input & Dynamic Recalculation...');
+    const learnRes = await processCopilotQuery(
+      tenantId,
+      'Remember that old-test-db-volume is needed by QA until next month, exclude it from deletion'
+    );
+    assert(learnRes.reply.includes('Self-Learning Memory Updated & Applied'), 'Must confirm self-learning update');
+    assert(learnRes.reply.includes('vol-08f3e21a9c4b2d10'), 'Must identify target volume ID from name');
+    assert(learnRes.reply.includes('$34.00/month'), 'Must recalculate remaining EBS savings ($46 - $12 = $34/mo)');
+
+    // Follow-up query must respect learned exclusion
+    const ebsAfterLearnRes = await processCopilotQuery(
+      tenantId,
+      'What is our highest impact saving on unattached EBS volumes?'
+    );
+    assert(ebsAfterLearnRes.reply.includes('$34.00/Month Waste'), 'Must reflect learned exclusion in subsequent EBS audit ($34/mo)');
+    assert(ebsAfterLearnRes.reply.includes('Self-Learned Memory Applied'), 'Must show self-learned memory applied banner');
+
+    // Memory audit query
+    const memAuditRes = await processCopilotQuery(tenantId, 'What have you learned about our account?');
+    assert(memAuditRes.reply.includes('FinPilot Self-Learning Memory Bank'), 'Must display learned memory bank');
+    assert(memAuditRes.reply.includes('vol-08f3e21a9c4b2d10'), 'Must list learned exclusion rule');
+
+    // Clear learned memory to leave state clean
+    const clearMemRes = await processCopilotQuery(tenantId, 'Clear learned memory');
+    assert(clearMemRes.reply.includes('Learned Memory Updated'), 'Must clear learned rules on request');
+
+    // Test 13: Specific Named Resource & Custom Subset Ask Accuracy
+    console.log('    13. Testing Specific Named Resource & Custom Subset Ask Accuracy...');
+    const specificRes = await processCopilotQuery(
+      tenantId,
+      'Tell me about blogprod and jenkins and how much we can save on them'
+    );
+    assert(specificRes.reply.includes('Targeted Resource Audit'), 'Must provide targeted resource audit');
+    assert(specificRes.reply.includes('blogprod'), 'Must include blogprod details');
+    assert(specificRes.reply.includes('jenkins'), 'Must include jenkins details');
+    assert(specificRes.reply.includes('$121.48/month'), 'Must compute exact combined spend ($60.74 * 2)');
+    assert(specificRes.reply.includes('$63.78/month'), 'Must compute exact combined savings ($24.30 + $39.48)');
+
+    const subsetRes = await processCopilotQuery(tenantId, 'How much will we save on the top 2 volumes?');
+    assert(subsetRes.reply.includes('Custom Subset Calculation: Top 2 Actionable Volumes'), 'Must compute top 2 subset');
+    assert(subsetRes.reply.includes('$22.00/month'), 'Must compute exact top 2 volume savings ($12 + $10 = $22/mo)');
+
     console.log('  ✅ Autonomous Agent & Blast-Radius Intelligence Tests Passed!');
   } finally {
     if (savedKey) process.env.GEMINI_API_KEY = savedKey;

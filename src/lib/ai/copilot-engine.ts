@@ -17,6 +17,17 @@ import { getRankedActionList } from '@/lib/recommendations/action-ranker';
 
 import { inspectResourceSchedules } from '@/lib/aws/scheduler-client';
 import { composeModularAgentContext } from '@/ai-system/skill-loader';
+import {
+  extractAndLearnFromUserInput,
+  getTenantLearnedRules,
+  isResourceExcludedByLearnedRules,
+  LearnedRule,
+} from '@/ai-system/memory/user-learning-store';
+import {
+  buildSelfLearningConfirmationResponse,
+  buildMemoryAuditResponse,
+  resolveSpecificUserAsk,
+} from '@/lib/ai/query-specific-resolver';
 
 export interface BlastRadiusCard {
   targetResourceId: string;
@@ -50,6 +61,7 @@ export interface CopilotResponse {
   loggedToolCalls?: string[];
   inspectionSteps?: string[];
   blastRadiusCard?: BlastRadiusCard;
+  learnedRules?: LearnedRule[];
 }
 
 export interface ChatAttachment {
@@ -639,9 +651,49 @@ export async function processCopilotQuery(
   const company = branding?.companyName || 'FinPilot';
   const currentGuide = route ? TAB_GUIDES[route] : undefined;
 
+  // --- CONTINUOUS SELF-LEARNING & USER INPUT MEMORY EXTRACTION ---
+  const learningExtraction = await extractAndLearnFromUserInput(tenantId, userMessage);
+  const allLearnedRules = await getTenantLearnedRules(tenantId);
+  const prefersNoCli =
+    allLearnedRules.some((r) => r.targetResource === 'output-format-no-cli') ||
+    /\b(no cli|without cli|don't give cli|dont give cli|no command)\b/i.test(query);
+
+  const finalizeWithLearnedRules = (res: CopilotResponse): CopilotResponse => {
+    if (prefersNoCli) {
+      delete res.codeSnippet;
+    }
+    if (allLearnedRules.length > 0) {
+      res.learnedRules = allLearnedRules;
+    }
+    return res;
+  };
+
+  if (learningExtraction.isMemoryQueryIntent || learningExtraction.isForgetIntent) {
+    return finalizeWithLearnedRules(
+      buildMemoryAuditResponse(
+        accountId,
+        primaryRegion,
+        allLearnedRules,
+        learningExtraction.isForgetIntent,
+        learningExtraction.forgottenCount
+      )
+    );
+  }
+
+  if (learningExtraction.isDirectTeachingIntent) {
+    return finalizeWithLearnedRules(
+      buildSelfLearningConfirmationResponse(
+        accountId,
+        primaryRegion,
+        learningExtraction.learnedRules,
+        allLearnedRules
+      )
+    );
+  }
+
   // --- INTENT: Greenfield Architecture Blueprint & System Design ---
   if (isGreenfieldArchitectureQuery(query)) {
-    return generateGreenfieldBlueprint(query, primaryRegion, accountId);
+    return finalizeWithLearnedRules(generateGreenfieldBlueprint(query, primaryRegion, accountId));
   }
 
   // --- INTENT: Verified Completed Fixes & Realized Savings Proof ---
@@ -725,7 +777,7 @@ ${fixesList.map((f) => `| **${f.service}** | \`${f.resourceId}\` | ${f.summary} 
 
 > 💡 **Included in Client Report:** All of these verified fixes appear in **Section 4 (Verified Completed Fixes & Realized Savings)** of your **[Free Cloud Waste & Savings Report](/reports)** so your team or client can see concrete proof of savings.`;
 
-    return {
+    return finalizeWithLearnedRules({
       reply,
       suggestions: [
         'Open Free Cloud Waste & Savings Report',
@@ -742,7 +794,7 @@ ${fixesList.map((f) => `| **${f.service}** | \`${f.resourceId}\` | ${f.summary} 
         { label: 'Verified Completed Fixes', value: `${fixesList.length} optimizations`, sourceApi: 'AWS SDK & Remediation Ledger' },
         { label: 'Realized Savings', value: `+$${totalRealizedMo.toFixed(2)}/mo`, sourceApi: 'FinPilot Verification Engine' },
       ],
-    };
+    });
   }
 
   // --- INTENT: Mutation / Deletion / Binding / Association / Blast-Radius Impact Assessment ---
@@ -775,6 +827,9 @@ ${fixesList.map((f) => `| **${f.service}** | \`${f.resourceId}\` | ${f.summary} 
     (/\blink\b/i.test(query) && (query.includes('server') || query.includes('database') || query.includes('alb'))) ||
     ((query.includes('delete') || query.includes('remove') || query.includes('destroy') || query.includes('purge')) &&
       !query.includes('how to delete') &&
+      !query.includes('how much') &&
+      !query.includes('what is our') &&
+      !query.includes('exclude') &&
       !query.includes('generate') &&
       !query.includes('script'));
 
@@ -897,7 +952,7 @@ ${potentialImpact.map((p, idx) => `${idx + 1}. **${p}**`).join('\n')}
       confirmationPrompt,
     };
 
-    return {
+    return finalizeWithLearnedRules({
       reply,
       suggestions: [
         'Yes, proceed with safety snapshot and deletion',
@@ -925,7 +980,7 @@ ${potentialImpact.map((p, idx) => `${idx + 1}. **${p}**`).join('\n')}
         `Evaluated blast-radius: Low Risk (Safe with pre-deletion snapshot)`,
       ],
       blastRadiusCard,
-    };
+    });
   }
 
   // --- INTENT: Elastic IPs (EIP) & Public IPv4 Live Inspection ---
@@ -997,13 +1052,31 @@ ${potentialImpact.map((p, idx) => `${idx + 1}. **${p}**`).join('\n')}
       }
     }
 
+    const excludedEips = idleIps.filter(
+      (eip) =>
+        isResourceExcludedByLearnedRules(eip.allocationId, allLearnedRules) ||
+        isResourceExcludedByLearnedRules(eip.ip, allLearnedRules)
+    );
+    if (excludedEips.length > 0) {
+      idleIps = idleIps.filter(
+        (eip) =>
+          !isResourceExcludedByLearnedRules(eip.allocationId, allLearnedRules) &&
+          !isResourceExcludedByLearnedRules(eip.ip, allLearnedRules)
+      );
+      inspectionSteps.push(`Applied learned exclusion rules: filtered ${excludedEips.length} protected EIP(s)`);
+    }
+
     const totalMonthlyWaste = idleIps.reduce((sum, item) => sum + item.monthlyCostUsd, 0);
     const topEip = idleIps[0];
+    const learnedEipNote =
+      excludedEips.length > 0
+        ? `\n\n> 🧠 **Self-Learned Rule Applied:** Excluded **${excludedEips.length} protected Elastic IP(s)** (${excludedEips.map((e) => `\`${e.ip}\` [\`:${e.allocationId}\`]`).join(', ')}) per your learned account rules.`
+        : '';
 
     const tableSection =
       idleIps.length > 0
-        ? `Here are the **${idleIps.length} unattached / idle Elastic IPs** discovered:\n\n| Allocation ID | Public IPv4 | Region | Association Status | Monthly Waste | 1-Click Action |\n|---|---|---|---|---|---|\n${idleIps.map((eip) => `| \`${eip.allocationId}\` | **\`${eip.ip}\`** | \`${eip.region}\` | ⚠️ ${eip.status} | **$${eip.monthlyCostUsd.toFixed(2)}/mo** | [Release Safely](/cleanup) |`).join('\n')}\n\n**Total Idle Waste:** **$${totalMonthlyWaste.toFixed(2)}/month** ($${(totalMonthlyWaste * 12).toFixed(2)}/year) across **${idleIps.length} unattached IPs**.`
-        : `✅ **Live Verification Result: 0 Unassociated Elastic IPs Found in \`${primaryRegion}\` ($0.00/mo Idle Waste)**\nAll allocated Elastic IPs in your connected AWS account are actively bound to running instances or NAT Gateways.`;
+        ? `Here are the **${idleIps.length} unattached / idle Elastic IPs** discovered:\n\n| Allocation ID | Public IPv4 | Region | Association Status | Monthly Waste | 1-Click Action |\n|---|---|---|---|---|---|\n${idleIps.map((eip) => `| \`${eip.allocationId}\` | **\`${eip.ip}\`** | \`${eip.region}\` | ⚠️ ${eip.status} | **$${eip.monthlyCostUsd.toFixed(2)}/mo** | [Release Safely](/cleanup) |`).join('\n')}\n\n**Total Idle Waste:** **$${totalMonthlyWaste.toFixed(2)}/month** ($${(totalMonthlyWaste * 12).toFixed(2)}/year) across **${idleIps.length} unattached IPs**.${learnedEipNote}`
+        : `✅ **Live Verification Result: 0 Unassociated Elastic IPs Found in \`${primaryRegion}\` ($0.00/mo Idle Waste)**\nAll allocated Elastic IPs in your connected AWS account are actively bound to running instances or NAT Gateways.${learnedEipNote}`;
 
     const reply = `### 🌐 Live Inspection: Idle Elastic IPs in ${primaryRegion} — Elastic IP (EIP) & Public IPv4 Cost Control
 
@@ -1018,7 +1091,7 @@ ${tableSection}
 * **DNS Check:** Before releasing, ensure none of these IPs are hardcoded in external DNS A-records or webhook integrations.
 * **Reversible Action:** Once released back to the AWS IPv4 pool, specific IPs cannot be reclaimed. To safely release in 1 click, visit the [Cloud Cleaner Hub](/cleanup).`;
 
-    return {
+    return finalizeWithLearnedRules({
       reply,
       codeSnippet: {
         language: 'bash',
@@ -1044,7 +1117,7 @@ ${tableSection}
         { label: 'Monthly Idle Cost', value: `$${totalMonthlyWaste.toFixed(2)}/mo`, sourceApi: 'AWS Public IPv4 Pricing Engine' },
       ],
       inspectionSteps,
-    };
+    });
   }
 
   // --- INTENT: Unattached EBS Volumes & Highest-Impact Waste Live Inspection ---
@@ -1061,11 +1134,15 @@ ${tableSection}
     const primaryRegion = awsAuth?.region || 'ap-southeast-1';
     const accountId = awsAuth?.accountId || '683398733618';
 
-    const multiRegionScan = await scanMultiRegionZombieAssets(awsAuth?.creds, primaryRegion).catch(() => null);
-    const scannedVolumes = (multiRegionScan?.items || []).filter((i: any) => i.resourceType === 'ebs_volume');
+    const multiRegionScan = awsAuth?.creds
+      ? await scanMultiRegionZombieAssets(awsAuth.creds, primaryRegion).catch(() => null)
+      : null;
+    const scannedVolumes = (multiRegionScan?.items || []).filter(
+      (i: any) => i.resourceType === 'ebs_volume' && String(i.resourceId || '').startsWith('vol-')
+    );
     const isLiveZeroVolumes = Boolean(awsAuth?.creds && multiRegionScan && scannedVolumes.length === 0);
 
-    const discoveredVolumes = scannedVolumes.length > 0
+    const rawDiscoveredVolumes = scannedVolumes.length > 0
       ? scannedVolumes.map((v: any) => ({
           id: v.resourceId,
           name: v.resourceName || 'Unattached Volume',
@@ -1085,12 +1162,27 @@ ${tableSection}
           { id: 'vol-06c7d8e9f0a1b2c3', name: 'qa-env-root-backup', size: 120, type: 'gp2', region: primaryRegion, cost: 12.0, ageDays: 53 },
         ];
 
+    const excludedVolumes = rawDiscoveredVolumes.filter(
+      (v) =>
+        isResourceExcludedByLearnedRules(v.id, allLearnedRules) ||
+        isResourceExcludedByLearnedRules(v.name, allLearnedRules)
+    );
+    const discoveredVolumes = rawDiscoveredVolumes.filter(
+      (v) =>
+        !isResourceExcludedByLearnedRules(v.id, allLearnedRules) &&
+        !isResourceExcludedByLearnedRules(v.name, allLearnedRules)
+    );
+
     const totalMonthlyCost = discoveredVolumes.reduce((acc, v) => acc + v.cost, 0);
+    const learnedExclusionBanner =
+      excludedVolumes.length > 0
+        ? `\n\n> 🧠 **Self-Learned Memory Applied:** Excluded **${excludedVolumes.length} protected volume(s)** (${excludedVolumes.map((v) => `\`${v.name}\` [\`:${v.id}\`, $${v.cost.toFixed(2)}/mo]`).join(', ')}) per your learned instruction.`
+        : '';
 
     const tableMarkdown =
       discoveredVolumes.length > 0
-        ? `#### 📋 Discovered Unattached EBS Volumes (Live Audit)\n| Volume ID | Name / Workload | Size | Type | Region | Monthly Waste | Detached Age | Safe 1-Click Action |\n|---|---|---|---|---|---|---|---|\n${discoveredVolumes.map((v) => `| \`${v.id}\` | **\`${v.name}\`** | **${v.size} GB** | \`${v.type}\` | \`${v.region}\` | **$${v.cost.toFixed(2)}/mo** | ${v.ageDays}d | [Safe Delete](/cleanup) |`).join('\n')}`
-        : `#### ✅ Live Audit Result: 0 Unattached EBS Volumes Found ($0.00/mo Waste)\nAll EBS volumes in **${primaryRegion}** are actively attached to EC2 instances and verified clean.`;
+        ? `#### 📋 Discovered Unattached EBS Volumes (Live Audit)\n| Volume ID | Name / Workload | Size | Type | Region | Monthly Waste | Detached Age | Safe 1-Click Action |\n|---|---|---|---|---|---|---|---|\n${discoveredVolumes.map((v) => `| \`${v.id}\` | **\`${v.name}\`** | **${v.size} GB** | \`${v.type}\` | \`${v.region}\` | **$${v.cost.toFixed(2)}/mo** | ${v.ageDays}d | [Safe Delete](/cleanup) |`).join('\n')}${learnedExclusionBanner}`
+        : `#### ✅ Live Audit Result: 0 Unattached EBS Volumes Found ($0.00/mo Waste)\nAll actionable EBS volumes in **${primaryRegion}** are actively attached to EC2 instances and verified clean.${learnedExclusionBanner}`;
 
     const reply = `### 🚀 Highest-Impact Saving: Unattached EBS Volumes ($${totalMonthlyCost.toFixed(2)}/Month Waste)
 
@@ -1112,7 +1204,7 @@ ${tableMarkdown}
 
     const topVol = discoveredVolumes[0];
 
-    return {
+    return finalizeWithLearnedRules({
       reply,
       codeSnippet: {
         language: 'bash',
@@ -1142,9 +1234,26 @@ ${tableMarkdown}
         `Discovered primary configured region: ${primaryRegion}`,
         `Executed live inspection via ec2:DescribeVolumes in ${primaryRegion}`,
         'Filtered detached volumes (status == available)',
+        ...(excludedVolumes.length > 0
+          ? [`Applied learned memory: excluded ${excludedVolumes.length} user-protected volume(s)`]
+          : []),
         'Verified 0 attachments and 0 CloudWatch IOPS over 14-day window',
       ],
-    };
+    });
+  }
+
+  // --- INTENT: Specific Named Resource or Custom Subset Calculation Resolver ---
+  const specificAskResponse = resolveSpecificUserAsk(
+    userMessage,
+    accountId,
+    primaryRegion,
+    allLearnedRules,
+    liveEc2,
+    liveRds,
+    options?.history
+  );
+  if (specificAskResponse) {
+    return finalizeWithLearnedRules(specificAskResponse);
   }
 
   // --- INTENT: Multi-Region "Zombie Asset" Waste Scanner ---
@@ -3781,7 +3890,11 @@ Here is the exact breakdown of the AI & deterministic inspection stack running i
     query.includes('optimize cost') ||
     query.includes('lower cost')
   ) {
-    const allActions = await getRankedActionList(tenantId).catch(() => []);
+    const rawActions = await getRankedActionList(tenantId).catch(() => []);
+    const allActions = rawActions.filter(
+      (a) => !isResourceExcludedByLearnedRules(a.title, allLearnedRules) && !isResourceExcludedByLearnedRules(a.id, allLearnedRules)
+    );
+    const excludedActionCount = rawActions.length - allActions.length;
     const totalMonthlySavings = Number(allActions.reduce((s, a) => s + a.monthlySavingsUsd, 0).toFixed(2));
     const totalAnnualSavings = Number(allActions.reduce((s, a) => s + a.annualSavingsUsd, 0).toFixed(2));
     const majorActions = allActions.filter((a) => a.monthlySavingsUsd > 25);
@@ -3806,12 +3919,14 @@ Here is the exact breakdown of the AI & deterministic inspection stack running i
       { label: 'Active Cost Spikes', value: `${anomalySummary.activeIncidentsCount} detected`, sourceApi: 'FinPilot Anomaly Hunter' },
     ];
 
-    return {
+    return finalizeWithLearnedRules({
       reply: `### 🔬 Complete Exhaustive AWS Savings Audit (Major + Deep Micro-Savings)
 
 We scanned your account with **zero dollar cutoffs** so developers and DevOps engineers never have to manually remember tiny hidden AWS charges.
 
-* **Total Discovered Opportunities:** **${allActions.length} items** (**${majorActions.length} Major Wins** > $25/mo + **${microActions.length} Deep & Micro-Savings** ≤ $25/mo)
+* **Total Discovered Opportunities:** **${allActions.length} items** (**${majorActions.length} Major Wins** > $25/mo + **${microActions.length} Deep & Micro-Savings** ≤ $25/mo)${
+        excludedActionCount > 0 ? `\n* **🧠 Self-Learned Rules Applied:** Filtered out **${excludedActionCount} protected item(s)** per your learned instructions.` : ''
+      }
 * **Combined Monthly Savings:** **+$${totalMonthlySavings.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/month** (**+$${totalAnnualSavings.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/year**)
 
 ---
@@ -3853,7 +3968,7 @@ ${actionRowsMarkdown}
       provider: 'finpilot-expert',
       modelName: 'Gemini 2.5 Pro + Deep SDK Auditor',
       verifiedFacts,
-    };
+    });
   }
 
   // --- INTENT 6: Screen / Page Specific Questions ---
@@ -3877,7 +3992,7 @@ ${currentGuide.whenToUse.map((item) => `* ${item}`).join('\n')}
 
 ${currentGuide.tips ? `💡 **Pro Tip:** ${currentGuide.tips}` : ''}`;
 
-    return {
+    return finalizeWithLearnedRules({
       reply,
       suggestions: [
         'Show 1-click zero-downtime quick wins',
@@ -3888,7 +4003,7 @@ ${currentGuide.tips ? `💡 **Pro Tip:** ${currentGuide.tips}` : ''}`;
         ? [{ label: currentGuide.primaryAction.label, href: currentGuide.primaryAction.href }]
         : [{ label: 'Executive Dashboard', href: '/' }],
       provider: 'finpilot-expert',
-    };
+    });
   }
 
   // --- External LLM Provider (Gemini / OpenAI) for Open-Ended Conversational & Advisory Queries ---
@@ -3920,7 +4035,7 @@ ${currentGuide.tips ? `💡 **Pro Tip:** ${currentGuide.tips}` : ''}`;
   );
 
   if (externalResult) {
-    return externalResult;
+    return finalizeWithLearnedRules(externalResult);
   }
 
   // --- DEFAULT / CONVERSATIONAL ADVISORY ---
@@ -3936,7 +4051,7 @@ Here is the current state of your connected AWS cloud infrastructure:
 
 What would you like to investigate or automate next?`;
 
-  return {
+  return finalizeWithLearnedRules({
     reply,
     suggestions: [
       'What about RDS and ECS for production?',
@@ -3952,5 +4067,5 @@ What would you like to investigate or automate next?`;
       { label: 'RDS & DynamoDB Tuner', href: '/database-tuner' },
     ],
     provider: 'finpilot-expert',
-  };
+  });
 }

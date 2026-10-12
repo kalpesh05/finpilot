@@ -47,6 +47,7 @@ import {
 const STARTER_PROMPTS = [
   { label: 'Show all possible savings including tiny micro-savings', icon: Sparkles },
   { label: 'Show verified completed fixes & realized savings', icon: ShieldCheck },
+  { label: 'What have you learned about our account?', icon: Layers },
   { label: 'Why did NAT Gateway spike?', icon: AlertTriangle },
   { label: 'Show 1-click zero-downtime quick wins', icon: Zap },
   { label: 'How much can we save with Savings Plans?', icon: Coins },
@@ -76,6 +77,9 @@ export default function CopilotPage() {
   const [showSidebar, setShowSidebar] = useState(true);
   const [sessionSearch, setSessionSearch] = useState('');
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
+  const [feedbackGiven, setFeedbackGiven] = useState<Record<string, 'up' | 'down'>>({});
+  const [teachingMsgId, setTeachingMsgId] = useState<string | null>(null);
+  const [teachingInput, setTeachingInput] = useState('');
   const chatEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -652,6 +656,86 @@ export default function CopilotPage() {
                         <ExternalLink className="w-3 h-3" />
                       </Link>
                     ))}
+                  </div>
+                )}
+
+                {/* Continuous Self-Learning & Feedback Loop */}
+                {msg.sender === 'assistant' && (
+                  <div className="pt-2 border-t border-slate-800/70 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-slate-400">
+                      <span className="text-slate-500">Help FinPilot learn your infrastructure rules:</span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFeedbackGiven((prev) => ({ ...prev, [msg.id]: 'up' }));
+                            setTeachingMsgId(null);
+                          }}
+                          className={`px-2 py-0.5 rounded border transition-colors flex items-center gap-1 ${
+                            feedbackGiven[msg.id] === 'up'
+                              ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                              : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          <Check className="w-3 h-3" />
+                          <span>{feedbackGiven[msg.id] === 'up' ? 'Verified Accurate' : 'Accurate'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFeedbackGiven((prev) => ({ ...prev, [msg.id]: 'down' }));
+                            setTeachingMsgId(teachingMsgId === msg.id ? null : msg.id);
+                          }}
+                          className={`px-2 py-0.5 rounded border transition-colors flex items-center gap-1 ${
+                            teachingMsgId === msg.id || feedbackGiven[msg.id] === 'down'
+                              ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
+                              : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-amber-300'
+                          }`}
+                        >
+                          <Sparkles className="w-3 h-3" />
+                          <span>Teach / Correct Agent</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {teachingMsgId === msg.id && (
+                      <div className="p-2.5 rounded-xl bg-slate-900/90 border border-amber-500/30 space-y-2">
+                        <div className="text-[11px] text-amber-200 font-medium">
+                          🧠 Teach FinPilot a rule, exclusion, or correction for your account:
+                        </div>
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            value={teachingInput}
+                            onChange={(e) => setTeachingInput(e.target.value)}
+                            placeholder="e.g., Exclude old-test-db-volume for QA, or blogprod runs 24/7 prod..."
+                            className="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && teachingInput.trim()) {
+                                const ruleText = teachingInput.trim();
+                                setTeachingInput('');
+                                setTeachingMsgId(null);
+                                handleSend(`Remember that: ${ruleText}`);
+                              }
+                            }}
+                          />
+                          <button
+                            type="button"
+                            disabled={!teachingInput.trim() || loading}
+                            onClick={() => {
+                              if (!teachingInput.trim()) return;
+                              const ruleText = teachingInput.trim();
+                              setTeachingInput('');
+                              setTeachingMsgId(null);
+                              handleSend(`Remember that: ${ruleText}`);
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 font-bold text-[11px] shrink-0 transition-colors"
+                          >
+                            Save & Learn
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

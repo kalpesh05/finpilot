@@ -12,6 +12,7 @@ import { scanMultiRegionZombieAssets } from '@/lib/aws/multi-region-scanner';
 import { inspectResourceSchedules } from '@/lib/aws/scheduler-client';
 import { getTenantAwsAuth } from '@/lib/aws/tenant-credentials';
 import { CostDailySnapshot } from '@prisma/client';
+import { getTenantLearnedRules, formatLearnedRulesForPrompt } from './user-learning-store';
 
 interface CachedAccountMemory {
   markdown: string;
@@ -25,10 +26,13 @@ const CACHE_TTL_MS = 60 * 1000; // 60 seconds TTL
  * Builds or retrieves the live markdown memory briefing for the connected tenant account.
  */
 export async function getConnectedAccountMemory(tenantId: string): Promise<string> {
+  const learnedRules = await getTenantLearnedRules(tenantId);
+  const learnedSection = `\n\n#### 🧠 Operator Self-Learned Memory & Custom Rules (HIGHEST PRIORITY — ALWAYS OBEY)\n${formatLearnedRulesForPrompt(learnedRules)}`;
+
   const cached = memoryCache.get(tenantId);
   const now = Date.now();
   if (cached && now - cached.timestamp < CACHE_TTL_MS) {
-    return cached.markdown;
+    return cached.markdown + learnedSection;
   }
 
   // 1. Fetch live connection & auth
@@ -266,7 +270,7 @@ CRITICAL RULE FOR CODE BLOCKS & SAVINGS:
 - NEVER write comments like "# change if needed", "# replace with your ID", or dummy placeholders like "i-0123456789abcdef0" or "vpc-0123456789abcdef0".`;
 
   memoryCache.set(tenantId, { markdown: markdownMemory, timestamp: now });
-  return markdownMemory;
+  return markdownMemory + learnedSection;
 }
 
 /**
