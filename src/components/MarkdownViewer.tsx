@@ -1,15 +1,17 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Copy, Check, Terminal } from 'lucide-react';
+import { Copy, Check, Terminal, Zap, ChevronDown, ChevronRight } from 'lucide-react';
 
 interface MarkdownViewerProps {
   content: string;
   className?: string;
+  onActionClick?: (actionLabel: string, rowContext: string) => void;
 }
 
-export default function MarkdownViewer({ content, className = '' }: MarkdownViewerProps) {
+export default function MarkdownViewer({ content, className = '', onActionClick }: MarkdownViewerProps) {
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
+  const [expandedCodeBlocks, setExpandedCodeBlocks] = useState<Record<number, boolean>>({});
 
   const handleCopy = (code: string, index: number) => {
     navigator.clipboard.writeText(code);
@@ -18,10 +20,9 @@ export default function MarkdownViewer({ content, className = '' }: MarkdownView
   };
 
   // Helper to render inline formatting: **bold**, `code`, and [links](url)
-  const renderInlineText = (text: string): React.ReactNode => {
+  const renderInlineText = (text: string, rowContext?: string): React.ReactNode => {
     // Regex for bold, inline code, and links
     const parts = [];
-    let remaining = text;
     let keyIdx = 0;
 
     // Tokenize string with regex
@@ -57,17 +58,33 @@ export default function MarkdownViewer({ content, className = '' }: MarkdownView
       } else if (token.startsWith('[') && token.includes('](')) {
         const linkText = token.slice(1, token.indexOf(']('));
         const linkHref = token.slice(token.indexOf('](') + 2, -1);
-        parts.push(
-          <a
-            key={`link-${keyIdx++}`}
-            href={linkHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-blue-400 hover:text-blue-300 underline font-medium"
-          >
-            {linkText}
-          </a>
-        );
+
+        if (onActionClick && (linkHref === '/cleanup' || linkHref.startsWith('/cleanup'))) {
+          parts.push(
+            <button
+              key={`act-btn-${keyIdx++}`}
+              type="button"
+              onClick={() => onActionClick(linkText, rowContext || text)}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-600/20 hover:bg-blue-600/40 text-blue-300 border border-blue-500/40 font-semibold text-[10.5px] transition-all shadow-sm"
+              title="Run real-time server deep impact analysis & side-effect verification before executing"
+            >
+              <Zap className="w-2.5 h-2.5 text-amber-400" />
+              <span>{linkText}</span>
+            </button>
+          );
+        } else {
+          parts.push(
+            <a
+              key={`link-${keyIdx++}`}
+              href={linkHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-blue-400 hover:text-blue-300 underline font-medium"
+            >
+              {linkText}
+            </a>
+          );
+        }
       }
 
       lastIndex = tokenRegex.lastIndex;
@@ -131,37 +148,59 @@ export default function MarkdownViewer({ content, className = '' }: MarkdownView
         inCodeBlock = false;
         const codeString = codeBuffer.join('\n');
         const currentCodeIdx = blockIdx;
+        const isCliBlock = ['bash', 'sh', 'shell', 'zsh'].includes(codeLang.toLowerCase());
+        const isExpanded = expandedCodeBlocks[currentCodeIdx] ?? !isCliBlock;
+
         elements.push(
           <div
             key={`code-block-${blockIdx++}`}
-            className="my-3 rounded-xl overflow-hidden border border-slate-800 bg-[#080d1a] shadow-inner"
+            className="my-2 rounded-xl overflow-hidden border border-slate-800 bg-[#080d1a] shadow-inner"
           >
             <div className="flex items-center justify-between px-3 py-1.5 bg-slate-900/90 border-b border-slate-800/80 text-[10px] text-slate-400 font-mono">
-              <span className="flex items-center gap-1.5 uppercase font-bold text-slate-400">
-                <Terminal className="w-3 h-3 text-blue-400" />
-                {codeLang}
-              </span>
               <button
                 type="button"
-                onClick={() => handleCopy(codeString, currentCodeIdx)}
-                className="flex items-center gap-1 text-slate-400 hover:text-white px-2 py-0.5 rounded bg-slate-800/60 transition-colors"
+                onClick={() =>
+                  setExpandedCodeBlocks((prev) => ({
+                    ...prev,
+                    [currentCodeIdx]: !isExpanded,
+                  }))
+                }
+                className="flex items-center gap-1.5 font-bold text-slate-400 hover:text-slate-200 transition-colors"
               >
-                {copiedIndex === currentCodeIdx ? (
-                  <>
-                    <Check className="w-3 h-3 text-emerald-400" />
-                    <span className="text-emerald-400">Copied</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3 h-3" />
-                    <span>Copy</span>
-                  </>
+                {isExpanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+                <Terminal className="w-3 h-3 text-blue-400" />
+                <span className="uppercase">{codeLang}</span>
+                {!isExpanded && (
+                  <span className="text-[9.5px] font-sans font-normal text-slate-500 ml-1">
+                    (Server executes via AWS SDK — click to view technical reference)
+                  </span>
                 )}
               </button>
+              {isExpanded && (
+                <button
+                  type="button"
+                  onClick={() => handleCopy(codeString, currentCodeIdx)}
+                  className="flex items-center gap-1 text-slate-400 hover:text-white px-2 py-0.5 rounded bg-slate-800/60 transition-colors"
+                >
+                  {copiedIndex === currentCodeIdx ? (
+                    <>
+                      <Check className="w-3 h-3 text-emerald-400" />
+                      <span className="text-emerald-400">Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3" />
+                      <span>Copy</span>
+                    </>
+                  )}
+                </button>
+              )}
             </div>
-            <pre className="p-3 text-[11px] font-mono text-cyan-200 overflow-x-auto leading-relaxed">
-              <code>{codeString}</code>
-            </pre>
+            {isExpanded && (
+              <pre className="p-3 text-[11px] font-mono text-cyan-200 overflow-x-auto leading-relaxed">
+                <code>{codeString}</code>
+              </pre>
+            )}
           </div>
         );
       }
@@ -209,15 +248,18 @@ export default function MarkdownViewer({ content, className = '' }: MarkdownView
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60">
-                {bodyRows.map((row, rIdx) => (
-                  <tr key={rIdx} className="hover:bg-slate-900/40 transition-colors">
-                    {row.map((cell, cIdx) => (
-                      <td key={cIdx} className="px-3 py-1.5 text-slate-300">
-                        {renderInlineText(cell)}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
+                {bodyRows.map((row, rIdx) => {
+                  const fullRowContext = row.join(' | ');
+                  return (
+                    <tr key={rIdx} className="hover:bg-slate-900/40 transition-colors">
+                      {row.map((cell, cIdx) => (
+                        <td key={cIdx} className="px-3 py-1.5 text-slate-300">
+                          {renderInlineText(cell, fullRowContext)}
+                        </td>
+                      ))}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

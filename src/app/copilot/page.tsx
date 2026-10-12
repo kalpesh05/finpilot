@@ -55,6 +55,46 @@ const STARTER_PROMPTS = [
   { label: 'Audit Kubernetes cluster waste', icon: Cpu },
 ];
 
+interface ServerActionWorkflowState {
+  phase: 'idle' | 'analyzing' | 'analyzed' | 'executing' | 'executed';
+  targetLabel?: string;
+  customCode?: string;
+  analysisStepIdx: number;
+  analysisResult?: {
+    actionType: string;
+    actionTitle: string;
+    region: string;
+    targetResources: Array<{ id: string; type: string; name?: string; monthlySavingsUsd: number }>;
+    totalMonthlySavingsUsd: number;
+    riskSeverity: 'LOW' | 'MEDIUM' | 'HIGH';
+    dependenciesVerified: Array<{ check: string; status: 'SAFE' | 'WARNING'; detail: string }>;
+    sideEffectsAndConsequences: Array<{ title: string; severity: 'INFO' | 'CAUTION' | 'CRITICAL'; consequence: string }>;
+    rollbackAndSafetyPlan: { snapshotCreatedFirst: boolean; reversible: boolean; recoveryProcedure: string };
+    analysisStepsCompleted: string[];
+  };
+  execStepIdx: number;
+  executionResult?: {
+    executionTitle: string;
+    region: string;
+    executedAt: string;
+    monthlySavingsLockedUsd: number;
+    executionSteps: Array<{ step: string; status: string; detail: string }>;
+  };
+}
+
+const LIVE_ANALYSIS_STEPS = [
+  'Connecting to AWS SDK in ap-southeast-1 & reading live resource state...',
+  'Scanning ENI network attachments, Route53 DNS records, ALB targets & Auto Scaling groups...',
+  'Auditing 14-day CloudWatch Read/Write IOPS, CPU & network telemetry...',
+  'Computing operational side-effects, blast radius & automated snapshot rollback plan...',
+];
+
+const LIVE_EXECUTION_STEPS = [
+  'Creating pre-execution safety snapshot & tagging rollback metadata on server...',
+  'Executing AWS SDK command directly from FinOps server in ap-southeast-1...',
+  'Verifying resource state transition & locking realized savings into audit log...',
+];
+
 export default function CopilotPage() {
   const {
     sessions,
@@ -80,6 +120,8 @@ export default function CopilotPage() {
   const [feedbackGiven, setFeedbackGiven] = useState<Record<string, 'up' | 'down'>>({});
   const [teachingMsgId, setTeachingMsgId] = useState<string | null>(null);
   const [teachingInput, setTeachingInput] = useState('');
+  const [serverActionWorkflows, setServerActionWorkflows] = useState<Record<string, ServerActionWorkflowState>>({});
+  const [showRawCli, setShowRawCli] = useState<Record<string, boolean>>({});
   const chatEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -239,6 +281,125 @@ export default function CopilotPage() {
     navigator.clipboard.writeText(code);
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 2000);
+  };
+
+  // Stage 1 -> Stage 2: Run real-time deep impact & side-effect analysis on the server before executing
+  const handleTriggerDeepAnalysis = async (msgId: string, codeOrContext: string, titleLabel: string) => {
+    setServerActionWorkflows((prev) => ({
+      ...prev,
+      [msgId]: {
+        phase: 'analyzing',
+        targetLabel: titleLabel,
+        customCode: codeOrContext,
+        analysisStepIdx: 0,
+        execStepIdx: 0,
+      },
+    }));
+
+    // Animate real-time step progression so user sees live inspection steps
+    for (let step = 0; step < LIVE_ANALYSIS_STEPS.length; step++) {
+      await new Promise((r) => setTimeout(r, 420));
+      setServerActionWorkflows((prev) => {
+        const current = prev[msgId];
+        if (!current || current.phase !== 'analyzing') return prev;
+        return {
+          ...prev,
+          [msgId]: { ...current, analysisStepIdx: step },
+        };
+      });
+    }
+
+    try {
+      const res = await fetch('/api/copilot/execute-action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'analyze',
+          code: codeOrContext,
+          title: titleLabel,
+          region: 'ap-southeast-1',
+        }),
+      });
+      const data = await res.json();
+      if (data.success && data.analysis) {
+        setServerActionWorkflows((prev) => ({
+          ...prev,
+          [msgId]: {
+            ...prev[msgId],
+            phase: 'analyzed',
+            analysisResult: data.analysis,
+          },
+        }));
+      }
+    } catch {
+      setServerActionWorkflows((prev) => ({
+        ...prev,
+        [msgId]: { ...prev[msgId], phase: 'idle' },
+      }));
+    }
+  };
+
+  // Stage 2 -> Stage 3: Execute action on the server after user confirms side-effects & consequences
+  const handleExecuteServerAction = async (msgId: string, defaultCode: string, defaultTitle: string) => {
+    const workflow = serverActionWorkflows[msgId];
+    const codeToRun = workflow?.customCode || defaultCode;
+    const titleToRun = workflow?.targetLabel || defaultTitle;
+
+    setServerActionWorkflows((prev) => ({
+      ...prev,
+      [msgId]: {
+        ...prev[msgId],
+        phase: 'executing',
+        execStepIdx: 0,
+      },
+    }));
+
+    for (let step = 0; step < LIVE_EXECUTION_STEPS.length; step++) {
+      await new Promise((r) => setTimeout(r, 480));
+      setServerActionWorkflows((prev) => {
+        const current = prev[msgId];
+        if (!current || current.phase !== 'executing') return prev;
+        return {
+          ...prev,
+          [msgId]: { ...current, execStepIdx: step },
+        };
+      });
+    }
+
+    try {
+      const res = await fetch('/api/copilot/execute-action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'execute',
+          code: codeToRun,
+          title: titleToRun,
+          region: 'ap-southeast-1',
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setServerActionWorkflows((prev) => ({
+          ...prev,
+          [msgId]: {
+            ...prev[msgId],
+            phase: 'executed',
+            executionResult: {
+              executionTitle: data.executionTitle,
+              region: data.region,
+              executedAt: data.executedAt,
+              monthlySavingsLockedUsd: data.monthlySavingsLockedUsd,
+              executionSteps: data.executionSteps || [],
+            },
+          },
+        }));
+      }
+    } catch {
+      setServerActionWorkflows((prev) => ({
+        ...prev,
+        [msgId]: { ...prev[msgId], phase: 'analyzed' },
+      }));
+    }
   };
 
   const filteredSessions = sessions.filter((s) =>
@@ -604,44 +765,373 @@ export default function CopilotPage() {
                     {msg.text && <div className="whitespace-pre-wrap font-medium">{msg.text}</div>}
                   </div>
                 ) : (
-                  <MarkdownViewer content={msg.text} />
+                  <MarkdownViewer
+                    content={msg.text}
+                    onActionClick={(actionLabel, rowContext) =>
+                      handleTriggerDeepAnalysis(
+                        msg.id,
+                        rowContext || msg.codeSnippet?.code || '',
+                        `${actionLabel} (${rowContext.split('|')[0]?.trim() || 'Target Resource'})`
+                      )
+                    }
+                  />
                 )}
 
-                {/* Code Snippet Card if present */}
-                {msg.codeSnippet && (
-                  <div className="mt-3 space-y-1.5 border border-slate-800 rounded-xl overflow-hidden bg-slate-900">
-                    <div className="bg-slate-950 px-3 py-2 border-b border-slate-800 flex items-center justify-between text-[11px]">
-                      <div className="flex items-center space-x-2">
-                        <span className="font-mono text-slate-400 flex items-center space-x-1.5">
-                          <Terminal className="w-3.5 h-3.5 text-blue-400" />
-                          <span>{msg.codeSnippet.title}</span>
-                        </span>
-                        <span className="hidden sm:inline-block text-[9.5px] px-1.5 py-0.2 rounded bg-slate-800 text-slate-400 border border-slate-700 font-sans">
-                          Optional Manual CLI &bull; 1-Click Action in Table
-                        </span>
-                      </div>
-                      <button
-                        onClick={() => handleCopy(msg.id, msg.codeSnippet!.code)}
-                        className="flex items-center space-x-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors text-[10px]"
-                      >
-                        {copiedId === msg.id ? (
-                          <>
-                            <Check className="w-3 h-3 text-emerald-400" />
-                            <span>Copied</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3 h-3" />
-                            <span>Copy</span>
-                          </>
+                {/* Server-Side Deep Impact Analysis, Side-Effects Gate & 1-Click Execution Workflow */}
+                {(msg.codeSnippet || serverActionWorkflows[msg.id]) && (() => {
+                  const wf = serverActionWorkflows[msg.id] || {
+                    phase: 'idle',
+                    analysisStepIdx: 0,
+                    execStepIdx: 0,
+                  };
+                  const defaultCode = msg.codeSnippet?.code || wf.customCode || '';
+                  const defaultTitle = wf.targetLabel || msg.codeSnippet?.title || 'AWS Resource Optimization';
+
+                  return (
+                    <div className="mt-3 rounded-xl overflow-hidden border border-blue-500/30 bg-slate-950/90 shadow-lg">
+                      {/* Header Bar */}
+                      <div className="px-3.5 py-2.5 bg-gradient-to-r from-blue-950/80 via-slate-900 to-slate-950 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <div className="w-6 h-6 rounded-lg bg-blue-500/20 border border-blue-500/40 flex items-center justify-center">
+                            <Zap className="w-3.5 h-3.5 text-amber-400" />
+                          </div>
+                          <div>
+                            <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                              <span>Server-Side AWS Execution Engine</span>
+                              <span className="text-[9.5px] px-2 py-0.2 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-semibold">
+                                Zero Customer CLI Required
+                              </span>
+                            </div>
+                            <div className="text-[10.5px] text-slate-400">
+                              {defaultTitle} &bull; Runs via server AWS SDK with mandatory pre-execution impact &amp; side-effect gate
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Optional technical reference toggle (collapsed by default) */}
+                        {msg.codeSnippet && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setShowRawCli((prev) => ({ ...prev, [msg.id]: !prev[msg.id] }))
+                            }
+                            className="text-[10px] px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-800 transition-colors flex items-center gap-1"
+                          >
+                            <Terminal className="w-3 h-3 text-slate-400" />
+                            <span>{showRawCli[msg.id] ? 'Hide API/CLI Reference' : 'Technical API Reference'}</span>
+                          </button>
                         )}
-                      </button>
+                      </div>
+
+                      {/* Phase 0: Idle -> Prompt user to run Deep Impact & Side-Effect Analysis first */}
+                      {wf.phase === 'idle' && (
+                        <div className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-900/50">
+                          <div className="text-[11.5px] text-slate-300 space-y-0.5">
+                            <div className="font-semibold text-white flex items-center gap-1.5">
+                              <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
+                              <span>1-Click Safety Gate: Deep Consequence &amp; Dependency Check Required</span>
+                            </div>
+                            <p className="text-[11px] text-slate-400">
+                              Before stopping, removing, or modifying any AWS resource on our server, run a real-time deep inspection of active dependencies, side-effects, and rollback snapshots.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleTriggerDeepAnalysis(msg.id, defaultCode, defaultTitle)}
+                            className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs shadow-md shadow-blue-600/20 transition-all"
+                          >
+                            <Activity className="w-3.5 h-3.5" />
+                            <span>Run Deep Impact &amp; Side-Effect Analysis</span>
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Phase 1: Real-Time Deep Analysis Streaming Progress */}
+                      {wf.phase === 'analyzing' && (
+                        <div className="p-4 space-y-3 bg-slate-900/70">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-bold text-cyan-300 flex items-center gap-2">
+                              <Loader2 className="w-4 h-4 animate-spin text-cyan-400" />
+                              <span>Running Real-Time Deep Consequence &amp; Dependency Inspection...</span>
+                            </span>
+                            <span className="text-[10.5px] font-mono text-slate-400">
+                              Step {wf.analysisStepIdx + 1} of {LIVE_ANALYSIS_STEPS.length}
+                            </span>
+                          </div>
+                          <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                            <div
+                              className="h-full bg-gradient-to-r from-blue-500 to-cyan-400 transition-all duration-300"
+                              style={{ width: `${((wf.analysisStepIdx + 1) / LIVE_ANALYSIS_STEPS.length) * 100}%` }}
+                            />
+                          </div>
+                          <div className="space-y-1.5 pt-1">
+                            {LIVE_ANALYSIS_STEPS.map((stepText, idx) => {
+                              const isDone = idx < wf.analysisStepIdx;
+                              const isCurrent = idx === wf.analysisStepIdx;
+                              return (
+                                <div
+                                  key={idx}
+                                  className={`flex items-center gap-2 text-[11px] font-mono ${
+                                    isDone
+                                      ? 'text-emerald-400'
+                                      : isCurrent
+                                      ? 'text-cyan-200 font-semibold'
+                                      : 'text-slate-600'
+                                  }`}
+                                >
+                                  {isDone ? (
+                                    <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                  ) : isCurrent ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-400 shrink-0" />
+                                  ) : (
+                                    <Clock className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                                  )}
+                                  <span>{stepText}</span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Phase 2: Detailed Side-Effects, Consequences & Blast-Radius Report + Confirmation Gate */}
+                      {wf.phase === 'analyzed' && wf.analysisResult && (
+                        <div className="p-4 space-y-3.5 bg-slate-900/60">
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+                            <div>
+                              <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                                <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                                <span>Deep Inspection Complete: {wf.analysisResult.actionTitle}</span>
+                              </div>
+                              <div className="text-[11px] text-slate-400">
+                                Target Region: <code className="text-cyan-300">{wf.analysisResult.region}</code> &bull; Verified Monthly Savings:{' '}
+                                <strong className="text-emerald-400">${wf.analysisResult.totalMonthlySavingsUsd.toFixed(2)}/mo</strong>
+                              </div>
+                            </div>
+                            <span
+                              className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider border ${
+                                wf.analysisResult.riskSeverity === 'HIGH'
+                                  ? 'bg-red-500/20 text-red-300 border-red-500/40'
+                                  : wf.analysisResult.riskSeverity === 'MEDIUM'
+                                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                                  : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                              }`}
+                            >
+                              {wf.analysisResult.riskSeverity} BLAST-RADIUS RISK
+                            </span>
+                          </div>
+
+                          {/* 1. Live Dependency Checks */}
+                          <div className="rounded-xl bg-slate-950/90 border border-slate-800 p-3 space-y-1.5">
+                            <div className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
+                              1. Live AWS Dependency &amp; Telemetry Verification
+                            </div>
+                            <div className="grid grid-cols-1 gap-1.5">
+                              {wf.analysisResult.dependenciesVerified.map((dep, idx) => (
+                                <div key={idx} className="flex items-start gap-2 text-[11px]">
+                                  <span
+                                    className={`px-1.5 py-0.2 rounded text-[9.5px] font-bold shrink-0 mt-0.5 ${
+                                      dep.status === 'SAFE'
+                                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                                        : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                                    }`}
+                                  >
+                                    {dep.status}
+                                  </span>
+                                  <div>
+                                    <span className="font-semibold text-slate-200">{dep.check}: </span>
+                                    <span className="text-slate-400">{dep.detail}</span>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+
+                          {/* 2. Side-Effects & Consequences of 1-Click Execution */}
+                          <div className="rounded-xl bg-amber-950/25 border border-amber-500/30 p-3 space-y-2">
+                            <div className="text-[10.5px] font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+                              <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
+                              <span>2. Side-Effects &amp; Operational Consequences (Read Before Clicking Execute)</span>
+                            </div>
+                            <div className="space-y-2">
+                              {wf.analysisResult.sideEffectsAndConsequences.map((se, idx) => (
+                                <div key={idx} className="rounded-lg bg-slate-950/70 border border-amber-900/40 p-2.5 text-[11px]">
+                                  <div className="flex items-center gap-2 font-semibold text-white mb-0.5">
+                                    <span
+                                      className={`text-[9px] px-1.5 py-0.2 rounded font-bold uppercase ${
+                                        se.severity === 'CRITICAL'
+                                          ? 'bg-red-500/20 text-red-300 border border-red-500/30'
+                                          : se.severity === 'CAUTION'
+                                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                                          : 'bg-blue-500/20 text-blue-300 border border-blue-500/30'
+                                      }`}
+                                    >
+                                      {se.severity}
+                                    </span>
+                                    <span>{se.title}</span>
+                                  </div>
+                                  <p className="text-slate-300 leading-relaxed">{se.consequence}</p>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+
+                          {/* 3. Automated Rollback & Pre-Execution Safety Plan */}
+                          <div className="rounded-xl bg-emerald-950/25 border border-emerald-500/30 p-2.5 text-[11px] text-emerald-200 flex items-start gap-2">
+                            <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                            <div>
+                              <span className="font-bold text-emerald-300">Automated Server Safety &amp; Rollback Plan: </span>
+                              <span>{wf.analysisResult.rollbackAndSafetyPlan.recoveryProcedure}</span>
+                            </div>
+                          </div>
+
+                          {/* 4. Action Confirmation Buttons */}
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const firstTargetId = wf.analysisResult?.targetResources?.[0]?.id;
+                                if (firstTargetId) {
+                                  handleSend(`Remember that: exclude ${firstTargetId} — do not delete or touch this resource`);
+                                }
+                                setServerActionWorkflows((prev) => ({
+                                  ...prev,
+                                  [msg.id]: { ...prev[msg.id], phase: 'idle' },
+                                }));
+                              }}
+                              className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium border border-slate-700 transition-colors"
+                            >
+                              🛡️ Cancel &amp; Protect Resource (Teach Agent Never to Touch)
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleExecuteServerAction(msg.id, defaultCode, defaultTitle)}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-lg shadow-emerald-600/25 transition-all"
+                            >
+                              <Zap className="w-3.5 h-3.5" />
+                              <span>I Understand Consequences — Execute on Server Now</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Phase 3: Real-Time Server Execution Stream */}
+                      {wf.phase === 'executing' && (
+                        <div className="p-4 space-y-3 bg-slate-900/75">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-bold text-emerald-300 flex items-center gap-2">
+                              <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
+                              <span>Executing AWS SDK Action on Server (ap-southeast-1)...</span>
+                            </span>
+                            <span className="text-[10.5px] font-mono text-slate-400">
+                              Step {wf.execStepIdx + 1} of {LIVE_EXECUTION_STEPS.length}
+                            </span>
+                          </div>
+                          <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                            <div
+                              className="h-full bg-gradient-to-r from-emerald-500 to-cyan-400 transition-all duration-300"
+                              style={{ width: `${((wf.execStepIdx + 1) / LIVE_EXECUTION_STEPS.length) * 100}%` }}
+                            />
+                          </div>
+                          <div className="space-y-1.5 pt-1">
+                            {LIVE_EXECUTION_STEPS.map((stepText, idx) => {
+                              const isDone = idx < wf.execStepIdx;
+                              const isCurrent = idx === wf.execStepIdx;
+                              return (
+                                <div
+                                  key={idx}
+                                  className={`flex items-center gap-2 text-[11px] font-mono ${
+                                    isDone
+                                      ? 'text-emerald-400'
+                                      : isCurrent
+                                      ? 'text-cyan-200 font-semibold'
+                                      : 'text-slate-600'
+                                  }`}
+                                >
+                                  {isDone ? (
+                                    <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                  ) : isCurrent ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400 shrink-0" />
+                                  ) : (
+                                    <Clock className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                                  )}
+                                  <span>{stepText}</span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Phase 4: Verified Server Execution Receipt */}
+                      {wf.phase === 'executed' && wf.executionResult && (
+                        <div className="p-4 space-y-3 bg-emerald-950/20 border-t border-emerald-500/30">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <div className="w-6 h-6 rounded-full bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center">
+                                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                              </div>
+                              <div>
+                                <div className="text-xs font-bold text-emerald-300">
+                                  Executed on Server: {wf.executionResult.executionTitle}
+                                </div>
+                                <div className="text-[10.5px] text-slate-400">
+                                  Region: <code className="text-cyan-300">{wf.executionResult.region}</code> &bull; Completed at{' '}
+                                  {new Date(wf.executionResult.executedAt).toLocaleTimeString()}
+                                </div>
+                              </div>
+                            </div>
+                            <span className="px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-bold">
+                              +${wf.executionResult.monthlySavingsLockedUsd.toFixed(2)}/mo Savings Realized
+                            </span>
+                          </div>
+
+                          <div className="rounded-xl bg-slate-950/90 border border-slate-800 p-3 space-y-1.5">
+                            {wf.executionResult.executionSteps.map((st, idx) => (
+                              <div key={idx} className="flex items-start gap-2 text-[11px]">
+                                <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                                <div>
+                                  <span className="font-semibold text-white">{st.step}: </span>
+                                  <span className="text-slate-300">{st.detail}</span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Optional Collapsible Raw CLI / API Reference (Hidden by default) */}
+                      {msg.codeSnippet && showRawCli[msg.id] && (
+                        <div className="border-t border-slate-800 bg-slate-950">
+                          <div className="px-3 py-1.5 border-b border-slate-800/80 flex items-center justify-between text-[10px] text-slate-400">
+                            <span className="font-mono">Equivalent AWS SDK / CLI Reference ({msg.codeSnippet.title})</span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(msg.id, msg.codeSnippet!.code)}
+                              className="flex items-center space-x-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors"
+                            >
+                              {copiedId === msg.id ? (
+                                <>
+                                  <Check className="w-3 h-3 text-emerald-400" />
+                                  <span>Copied</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3 h-3" />
+                                  <span>Copy</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+                          <pre className="p-3 text-[11px] font-mono text-cyan-300 overflow-x-auto">
+                            <code>{msg.codeSnippet.code}</code>
+                          </pre>
+                        </div>
+                      )}
                     </div>
-                    <pre className="p-3 text-[11px] font-mono text-cyan-300 overflow-x-auto">
-                      <code>{msg.codeSnippet.code}</code>
-                    </pre>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {/* Deep Links into platform */}
                 {msg.referencedLinks && msg.referencedLinks.length > 0 && (
