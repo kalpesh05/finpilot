@@ -109,7 +109,9 @@ export async function POST(req: Request) {
             const target = allActions.find((a) => a.id === itemResult.actionId);
             if (target) {
               const liveOutcome = await executeLiveAwsAutopilotAction(target, auth);
-              if (liveOutcome.awsMessage) {
+              if (liveOutcome.error) {
+                itemResult.message = `${itemResult.message} [AWS Error: ${liveOutcome.error}]`;
+              } else if (liveOutcome.awsMessage) {
                 itemResult.message = `${itemResult.message} [${liveOutcome.awsMessage}]`;
               }
 
@@ -121,13 +123,14 @@ export async function POST(req: Request) {
                     resourceId: target.resourceId,
                     resourceType: target.resourceType,
                     actionType: target.actionType,
-                    status: 'success',
-                    savingsUsd: target.monthlySavingsUsd,
+                    status: liveOutcome.error ? 'failed' : 'success',
+                    savingsUsd: liveOutcome.error ? 0 : target.monthlySavingsUsd,
                     executedBy: 'user_autopilot_batch',
                     details: JSON.stringify({
                       title: target.title,
                       rollbackToken: itemResult.rollbackToken,
                       liveOutcome,
+                      error: liveOutcome.error || undefined,
                     }),
                   },
                 })
@@ -150,7 +153,9 @@ export async function POST(req: Request) {
 
       if (singleResult.success && tenant?.id) {
         const liveOutcome = await executeLiveAwsAutopilotAction(targetAction, auth);
-        if (liveOutcome.awsMessage) {
+        if (liveOutcome.error) {
+          singleResult.message = `${singleResult.message} [AWS Error: ${liveOutcome.error}]`;
+        } else if (liveOutcome.awsMessage) {
           singleResult.message = `${singleResult.message} [${liveOutcome.awsMessage}]`;
         }
 
@@ -162,13 +167,14 @@ export async function POST(req: Request) {
               resourceId: targetAction.resourceId,
               resourceType: targetAction.resourceType,
               actionType: targetAction.actionType,
-              status: 'success',
-              savingsUsd: targetAction.monthlySavingsUsd,
+              status: liveOutcome.error ? 'failed' : 'success',
+              savingsUsd: liveOutcome.error ? 0 : targetAction.monthlySavingsUsd,
               executedBy: 'user_autopilot_single',
               details: JSON.stringify({
                 title: targetAction.title,
                 rollbackToken: singleResult.rollbackToken,
                 liveOutcome,
+                error: liveOutcome.error || undefined,
               }),
             },
           })

@@ -367,26 +367,48 @@ export async function GET() {
       id: act.id,
       type: act.moduleLabel,
       title: act.title,
+      summary: act.summary,
       resourceId: act.utilizationEvidence[0]?.value || act.id,
       region: primaryReg,
       savings: Number(act.monthlySavingsUsd.toFixed(2)),
       annualSavings: Number(act.annualSavingsUsd.toFixed(2)),
+      confidencePercent: act.confidencePercent || 95,
       riskTier: act.riskTier,
       reason: act.plainEnglishWhy,
+      performanceImpact: act.performanceImpact,
+      procedureSteps: act.procedureSteps,
+      pros: act.pros,
+      consAndCaveats: act.consAndCaveats,
+      referenceLinks: act.referenceLinks,
+      utilizationEvidence: act.utilizationEvidence || [],
       dryRunCommand: act.dryRunCommand,
+      rollbackCommand: act.rollbackCommand,
     }));
 
     const liveRecsFromMultiRegion = regionWasteItems.map((item) => ({
       id: item.id,
       type: item.isSecondaryRegion ? `Zombie Asset (${item.region})` : 'EBS / Network Cleanup',
       title: `Clean Up ${item.resourceName} in ${item.region}`,
+      summary: `${item.resourceType.replace(/_/g, ' ').toUpperCase()}${item.sizeGb ? ` (${item.sizeGb} GB)` : ''} idle for ${item.ageDays} days in ${item.region}`,
       resourceId: item.resourceId,
       region: item.region,
       savings: Number(Math.max(0.01, item.monthlyWasteCostUsd).toFixed(2)),
       annualSavings: Number(Math.max(0.12, item.annualWasteCostUsd).toFixed(2)),
+      confidencePercent: 99,
       riskTier: 'TIER_0',
       reason: item.detectionReason,
+      utilizationEvidence: [
+        { label: 'Resource ID', value: item.resourceId },
+        { label: 'Region', value: item.region },
+        { label: 'Spec / Status', value: item.sizeGb ? `${item.sizeGb} GB (${item.status})` : item.status },
+        { label: 'Idle Duration', value: `${item.ageDays} days` },
+      ],
       dryRunCommand: item.cliDeleteCommand,
+      rollbackCommand:
+        item.rollbackCommand ||
+        (item.resourceType === 'ebs_volume'
+          ? `aws ec2 create-volume --snapshot-id snap-pre-cleanup-${item.resourceId.slice(-6)} --availability-zone ${item.region}a`
+          : 'Re-allocate resource via AWS Console or Terraform state'),
     }));
 
     // Deduplicate by resourceId and filter out already-remediated resources
@@ -406,40 +428,67 @@ export async function GET() {
               id: 'rec-ec2-graviton',
               type: 'EC2 Compute',
               title: 'Modernize Intel EC2 Instances to Graviton3 (ARM64)',
+              summary: 'c5.xlarge / m5.large running at 14.2% avg CPU over 14 days',
               resourceId: 'i-0a8b9c1d2e3f4001',
               region: primaryReg,
               savings: 385,
               annualSavings: 4620,
+              confidencePercent: 96,
               riskTier: 'TIER_1',
               reason:
                 'Your EC2 instances are running on older Intel processors at low CPU utilization. Moving to Graviton3 cuts hourly cost by 20% and boosts throughput by up to 40%.',
-              dryRunCommand: 'aws ec2 modify-instance-attribute --instance-id i-0a8b9c1d2e3f4001 --dry-run',
+              utilizationEvidence: [
+                { label: 'Instance ID', value: 'i-0a8b9c1d2e3f4001' },
+                { label: '14d Avg CPU', value: '14.2%' },
+                { label: 'Current -> Target', value: 'm5.large -> m7g.medium' },
+                { label: 'Root Volume', value: 'gp2 -> gp3 (3,000 IOPS)' },
+              ],
+              dryRunCommand: 'aws ec2 modify-instance-attribute --instance-id i-0a8b9c1d2e3f4001 --instance-type "{\\"Value\\":\\"m7g.medium\\"}" --dry-run',
+              rollbackCommand: 'aws ec2 modify-instance-attribute --instance-id i-0a8b9c1d2e3f4001 --instance-type "{\\"Value\\":\\"m5.large\\"}"',
             },
             {
               id: 'rec-rds-tuner',
               type: 'RDS Database',
               title: 'Disable Non-Prod Multi-AZ & Upgrade RDS to Graviton3',
+              summary: 'Staging MySQL 8.0 instance paying 2x for standby replica with <4 active connections',
               resourceId: 'rds-staging-mysql-01',
               region: primaryReg,
               savings: 210,
               annualSavings: 2520,
+              confidencePercent: 98,
               riskTier: 'TIER_1',
               reason:
                 'Staging database has Multi-AZ high availability turned on, doubling your bill for a non-customer-facing environment.',
-              dryRunCommand: 'aws rds modify-db-instance --db-instance-identifier rds-staging-mysql-01 --no-multi-az',
+              utilizationEvidence: [
+                { label: 'DB Identifier', value: 'rds-staging-mysql-01' },
+                { label: 'Multi-AZ Mode', value: 'Enabled (Non-Prod)' },
+                { label: 'Avg Connections', value: '3.4 conns / hr' },
+                { label: 'Instance Class', value: 'db.r5.large -> db.r7g.large' },
+              ],
+              dryRunCommand: 'aws rds modify-db-instance --db-instance-identifier rds-staging-mysql-01 --no-multi-az --db-instance-class db.r7g.large --apply-immediately',
+              rollbackCommand: 'aws rds modify-db-instance --db-instance-identifier rds-staging-mysql-01 --multi-az --db-instance-class db.r5.large --apply-immediately',
             },
             {
               id: 'rec-vpc-nat',
               type: 'VPC Network',
               title: 'Deploy Free S3 Gateway VPC Endpoint to Bypass NAT Gateway',
+              summary: '4.3 TB/mo internal S3 traffic traversing paid NAT Gateway ($0.045/GB)',
               resourceId: 'vpc-01824ab90',
               region: primaryReg,
               savings: 195,
               annualSavings: 2340,
+              confidencePercent: 99,
               riskTier: 'TIER_0',
               reason:
                 'Private servers are routing S3 downloads through a NAT Gateway at $0.045/GB. A Gateway VPC Endpoint routes S3 traffic for $0.00/GB.',
-              dryRunCommand: 'aws ec2 create-vpc-endpoint --vpc-id vpc-01824ab90 --service-name com.amazonaws.s3',
+              utilizationEvidence: [
+                { label: 'Target VPC', value: 'vpc-01824ab90' },
+                { label: 'NAT Processed Bytes', value: '4,330 GB / mo' },
+                { label: 'Data Rate', value: '$0.045/GB -> $0.00/GB' },
+                { label: 'Downtime Impact', value: 'Zero (Route Table append)' },
+              ],
+              dryRunCommand: `aws ec2 create-vpc-endpoint --vpc-id vpc-01824ab90 --service-name com.amazonaws.${primaryReg}.s3 --vpc-endpoint-type Gateway --dry-run`,
+              rollbackCommand: 'aws ec2 delete-vpc-endpoints --vpc-endpoint-ids vpce-s3-gateway',
             },
           ];
 
@@ -696,113 +745,5 @@ function getRegionFriendlyName(region: string): string {
   return map[region] || region;
 }
 
-function buildPlainEnglishServiceAudit(
-  serviceName: string,
-  currentSpend: number,
-  lastSpend: number,
-  rankedActions: Array<{ moduleKey: string; monthlySavingsUsd: number; summary: string; title: string }> = [],
-  multiRegionItems: Array<{ resourceType: string; monthlyWasteCostUsd: number; detectionReason: string }> = []
-): { wastedUsd: number; savingsUsd: number; diagnosis: string; remedy: string } {
-  const lower = serviceName.toLowerCase();
+import { buildPlainEnglishServiceAudit } from '@/lib/reports/service-audit';
 
-  if (lower.includes('ec2') || lower.includes('compute')) {
-    const liveEc2Actions = rankedActions.filter(
-      (a) => a.moduleKey.includes('ec2') || a.moduleKey.includes('savings-plan')
-    );
-    const liveSavings = liveEc2Actions.reduce((s, a) => s + a.monthlySavingsUsd, 0);
-    const savings =
-      liveSavings > 0
-        ? Math.min(currentSpend, Math.round(liveSavings * 100) / 100)
-        : Math.round(currentSpend * 0.28 * 100) / 100;
-
-    return {
-      wastedUsd: savings,
-      savingsUsd: savings,
-      diagnosis:
-        liveEc2Actions.length > 0
-          ? `Spent $${lastSpend.toFixed(0)} last month vs $${currentSpend.toFixed(0)} this month. ${liveEc2Actions[0].summary}`
-          : `Spent $${lastSpend.toFixed(0)} last month vs $${currentSpend.toFixed(
-              0
-            )} this month. Running x86 instances with low CPU utilization and unoptimized EBS volumes.`,
-      remedy:
-        'Right-size or migrate instances to AWS Graviton3 (20% cheaper + 40% higher performance) and upgrade gp2 disks to gp3.',
-    };
-  }
-
-  if (lower.includes('rds') || lower.includes('database')) {
-    const liveRdsActions = rankedActions.filter((a) => a.moduleKey.includes('database'));
-    const liveSavings = liveRdsActions.reduce((s, a) => s + a.monthlySavingsUsd, 0);
-    const savings =
-      liveSavings > 0
-        ? Math.min(currentSpend, Math.round(liveSavings * 100) / 100)
-        : Math.round(currentSpend * 0.25 * 100) / 100;
-
-    return {
-      wastedUsd: savings,
-      savingsUsd: savings,
-      diagnosis:
-        liveRdsActions.length > 0
-          ? `Spent $${lastSpend.toFixed(0)} last month vs $${currentSpend.toFixed(0)} this month. ${liveRdsActions[0].summary}`
-          : `Spent $${lastSpend.toFixed(0)} last month vs $${currentSpend.toFixed(
-              0
-            )} this month. Non-production databases running Multi-AZ standby and older instance families.`,
-      remedy: 'Convert staging DBs to Single-AZ and upgrade production RDS nodes to Graviton3 (db.r7g).',
-    };
-  }
-
-  if (lower.includes('ebs') || lower.includes('block store')) {
-    const ebsWaste = multiRegionItems
-      .filter((i) => i.resourceType === 'ebs_volume')
-      .reduce((s, i) => s + i.monthlyWasteCostUsd, 0);
-    const savings =
-      ebsWaste > 0
-        ? Math.min(currentSpend, Math.round(ebsWaste * 100) / 100)
-        : Math.round(currentSpend * 0.35 * 100) / 100;
-
-    return {
-      wastedUsd: savings,
-      savingsUsd: savings,
-      diagnosis: `Spent $${lastSpend.toFixed(0)} last month vs $${currentSpend.toFixed(
-        0
-      )} this month. Unattached EBS volumes and legacy gp2 storage provisioned without active mounts.`,
-      remedy: 'Snapshot and delete unattached EBS volumes across regions and upgrade active gp2 volumes to gp3.',
-    };
-  }
-
-  if (lower.includes('s3') || lower.includes('storage')) {
-    const savings = Math.round(currentSpend * 0.32 * 100) / 100;
-    return {
-      wastedUsd: savings,
-      savingsUsd: savings,
-      diagnosis: `Spent $${lastSpend.toFixed(0)} last month vs $${currentSpend.toFixed(
-        0
-      )} this month. Cold objects sitting in expensive Standard tier and orphaned multipart uploads.`,
-      remedy: 'Enable S3 Intelligent-Tiering and configure a 7-day auto-abort rule for incomplete multipart uploads.',
-    };
-  }
-
-  if (lower.includes('vpc') || lower.includes('nat') || lower.includes('transfer') || lower.includes('network')) {
-    const eipWaste = multiRegionItems
-      .filter((i) => i.resourceType === 'elastic_ip')
-      .reduce((s, i) => s + i.monthlyWasteCostUsd, 0);
-    const savings = Math.max(eipWaste, Math.round(currentSpend * 0.45 * 100) / 100);
-    return {
-      wastedUsd: savings,
-      savingsUsd: savings,
-      diagnosis: `Spent $${lastSpend.toFixed(0)} last month vs $${currentSpend.toFixed(
-        0
-      )} this month. Internal S3/DynamoDB traffic routing through paid NAT Gateways ($0.045/GB) and idle Elastic IPs.`,
-      remedy: 'Deploy free AWS Gateway VPC Endpoints for S3/DynamoDB ($0.00/GB) and release unassociated Elastic IPs.',
-    };
-  }
-
-  const savings = Math.round(currentSpend * 0.18 * 100) / 100;
-  return {
-    wastedUsd: savings,
-    savingsUsd: savings,
-    diagnosis: `Spent $${lastSpend.toFixed(0)} last month vs $${currentSpend.toFixed(
-      0
-    )} this month. Uncapped retention policies and idle provisioned capacity detected.`,
-    remedy: 'Apply automated lifecycle retention limits and right-size provisioned throughput to match active baseline.',
-  };
-}

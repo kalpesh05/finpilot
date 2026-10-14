@@ -40,28 +40,51 @@ export default async function DevOpsHubPage() {
     console.error('Error fetching recommendations in DevOpsHubPage:', err);
   }
 
-  // If DB has no recommendations yet, load from comprehensive inventory engine
+  // Merge or populate from comprehensive inventory engine so all DevOps pillars (including IPv4 -> IPv6 Dual-Stack) are surfaced with procedure, pros & caveats
   const inventory = await getAwsServiceOriginInventory(tenantId);
-  if (recommendations.length === 0 && inventory.devopsInsights.length > 0) {
-    recommendations = inventory.devopsInsights.map((ins) => ({
+  if (inventory.devopsInsights.length > 0) {
+    const mappedInsights = inventory.devopsInsights.map((ins) => ({
       id: ins.id,
       tenantId,
       awsAccountId: inventory.summary.accountIdentifier,
       resourceType: ins.resourceType,
       resourceArn: `arn:aws:ec2:${inventory.summary.regionsUsed[0] || 'us-east-1'}:${inventory.summary.accountIdentifier}:resource/${ins.resourceId}`,
       resourceId: ins.resourceId,
+      title: ins.title,
       category: ins.category,
       riskLevel: ins.riskLevel,
       currentSpec: JSON.stringify({ resourceId: ins.resourceId, type: ins.resourceType, pillar: ins.pillar }),
       recommendedSpec: JSON.stringify({ action: ins.title, impact: ins.performanceImpact, blastRadius: ins.blastRadius }),
       estimatedMonthlySavingsUsd: ins.estimatedMonthlySavingsUsd,
       findingReason: ins.findingReason,
+      devopsRationale: ins.devopsRationale,
+      performanceImpact: ins.performanceImpact,
+      blastRadius: ins.blastRadius,
+      procedureSteps: ins.procedureSteps,
+      pros: ins.pros,
+      consAndCaveats: ins.consAndCaveats,
+      referenceLinks: ins.referenceLinks,
       cliPlaybook: ins.cliPlaybook,
       terraformPlaybook: ins.terraformPlaybook,
       consolePlaybook: ins.consolePlaybook,
       isActive: true,
       syncedAt: new Date(),
     }));
+
+    if (recommendations.length === 0) {
+      recommendations = mappedInsights;
+    } else {
+      const existingResources = new Set(recommendations.map((r) => r.resourceId));
+      recommendations = recommendations.map((r) => {
+        const match = mappedInsights.find((m) => m.resourceId === r.resourceId || m.id === r.id);
+        return match ? { ...match, ...r, procedureSteps: match.procedureSteps, pros: match.pros, consAndCaveats: match.consAndCaveats, performanceImpact: match.performanceImpact, devopsRationale: match.devopsRationale, referenceLinks: match.referenceLinks, title: match.title } : r;
+      });
+      for (const m of mappedInsights) {
+        if (!existingResources.has(m.resourceId)) {
+          recommendations.push(m);
+        }
+      }
+    }
   }
 
   const totalMonthlySavings = recommendations.reduce(

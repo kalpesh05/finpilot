@@ -63,16 +63,20 @@ export function generateIsmPolicy(hotDays: number = 7, warmDays: number = 30, de
 
 export function evaluateOpenSearchOptimizations(domain: OpenSearchDomain): OpenSearchOptimization {
   const recommendations: OpenSearchRecommendation[] = [];
+  let residualMonthlyCost = domain.monthlyCostUsd;
+  let remainingHotStorageGb = domain.storage.hotStorageGb;
 
   // 1. UltraWarm Storage Migration (for domains storing >1TB hot data without ISM)
   if (domain.storage.hotStorageGb >= 1000 && !domain.hasIsmPolicy) {
     // Migrate ~75% of historical hot data to UltraWarm (logs > 7 days)
-    const historicalHotGb = Math.round(domain.storage.hotStorageGb * 0.75);
+    const historicalHotGb = Math.round(remainingHotStorageGb * 0.75);
     const currentHotCost = historicalHotGb * STORAGE_PRICING.hotGp3PerGb;
     const ultraWarmCost = (historicalHotGb * STORAGE_PRICING.ultraWarmPerGb) + (0.20 * 730 * 2); // 2 warm nodes
-    const savings = Math.max(currentHotCost - ultraWarmCost, 0);
+    const savings = Math.min(residualMonthlyCost, Math.max(currentHotCost - ultraWarmCost, 0));
 
     if (savings > 20) {
+      residualMonthlyCost = Math.max(0, residualMonthlyCost - savings);
+      remainingHotStorageGb = Math.max(0, remainingHotStorageGb - historicalHotGb);
       recommendations.push({
         type: 'ultrawarm_migration',
         title: 'Migrate Historical Logs to UltraWarm Tier (80% Storage Cut)',
@@ -87,12 +91,14 @@ export function evaluateOpenSearchOptimizations(domain: OpenSearchDomain): OpenS
     }
   }
 
-  // 2. Cold Storage Tiering (for long-term compliance logs)
+  // 2. Cold Storage Tiering (for long-term compliance logs, applied to remaining storage & residual cost)
   if (domain.storage.hotStorageGb >= 2000 && domain.storage.coldStorageGb === 0) {
-    const coldTargetGb = Math.round(domain.storage.hotStorageGb * 0.30);
+    const coldTargetGb = Math.min(remainingHotStorageGb, Math.round(domain.storage.hotStorageGb * 0.30));
     const currentHotCost = coldTargetGb * STORAGE_PRICING.hotGp3PerGb;
     const coldCost = coldTargetGb * STORAGE_PRICING.coldStoragePerGb;
-    const savings = currentHotCost - coldCost;
+    const savings = Math.min(residualMonthlyCost, Math.max(currentHotCost - coldCost, 0));
+    residualMonthlyCost = Math.max(0, residualMonthlyCost - savings);
+    remainingHotStorageGb = Math.max(0, remainingHotStorageGb - coldTargetGb);
 
     recommendations.push({
       type: 'cold_storage',
@@ -106,10 +112,11 @@ export function evaluateOpenSearchOptimizations(domain: OpenSearchDomain): OpenS
     });
   }
 
-  // 3. Graviton3 Data Node Modernization
+  // 3. Graviton3 Data Node Modernization (applied to residual compute cost)
   if (!domain.topology.isDataGraviton) {
     const targetType = getEquivalentGravitonSearchNodeType(domain.topology.dataNodeType);
-    const savings = domain.monthlyCostUsd * 0.20; // 20% direct reduction on compute
+    const savings = residualMonthlyCost * 0.20; // 20% reduction on residual compute cost
+    residualMonthlyCost = Math.max(0, residualMonthlyCost - savings);
 
     recommendations.push({
       type: 'graviton_upgrade',
@@ -123,14 +130,15 @@ export function evaluateOpenSearchOptimizations(domain: OpenSearchDomain): OpenS
     });
   }
 
-  // 4. Dedicated Master Node Rightsizing
+  // 4. Dedicated Master Node Rightsizing (applied to residual cost)
   if (
     domain.topology.dataNodeCount <= 4 &&
     domain.topology.masterNodeCount >= 3 &&
     domain.environment !== 'production'
   ) {
     // Non-prod cluster with <= 4 nodes does not need dedicated master nodes
-    const masterCostMonthly = 0.096 * 730 * domain.topology.masterNodeCount;
+    const masterCostMonthly = Math.min(residualMonthlyCost, 0.096 * 730 * domain.topology.masterNodeCount);
+    residualMonthlyCost = Math.max(0, residualMonthlyCost - masterCostMonthly);
     recommendations.push({
       type: 'master_downsize',
       title: 'Remove Dedicated Master Nodes on Small Non-Prod Cluster',
@@ -143,7 +151,10 @@ export function evaluateOpenSearchOptimizations(domain: OpenSearchDomain): OpenS
     });
   }
 
-  const totalSavings = recommendations.reduce((acc, r) => acc + r.monthlySavingsUsd, 0);
+  const totalSavings = Math.min(
+    domain.monthlyCostUsd,
+    recommendations.reduce((acc, r) => acc + r.monthlySavingsUsd, 0)
+  );
 
   return {
     domainId: domain.domainId,

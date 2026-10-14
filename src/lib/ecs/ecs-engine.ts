@@ -44,6 +44,10 @@ export function evaluateEcsOptimizations(service: EcsService): EcsOptimization {
   const currentCpuUnits = parseInt(service.taskDefinition.cpu, 10);
   const currentMemoryMb = parseInt(service.taskDefinition.memory, 10);
   const currentCost = service.monthlyCostUsd;
+  let residualMonthlyCost = currentCost;
+  let effectiveCpuUnits = currentCpuUnits;
+  let effectiveMemoryMb = currentMemoryMb;
+  let effectiveArch: EcsCpuArch = service.taskDefinition.cpuArchitecture;
 
   // 1. Task Definition Rightsizing (CPU & Memory)
   // If peak CPU < 20% and peak Memory < 30%, downsize task tier
@@ -62,6 +66,13 @@ export function evaluateEcsOptimizations(service: EcsService): EcsOptimization {
       : currentMemoryMb;
 
     if (recCpuUnits !== currentCpuUnits || recMemoryMb !== currentMemoryMb) {
+      const baselineCalculatedCost = calculateMonthlyFargateCost(
+        currentCpuUnits,
+        currentMemoryMb,
+        service.taskDefinition.cpuArchitecture,
+        service.desiredCount,
+        service.capacityStrategy.currentSpotPercent / 100
+      );
       const rightsizedMonthlyCost = calculateMonthlyFargateCost(
         recCpuUnits,
         recMemoryMb,
@@ -69,15 +80,23 @@ export function evaluateEcsOptimizations(service: EcsService): EcsOptimization {
         service.desiredCount,
         service.capacityStrategy.currentSpotPercent / 100
       );
-      const savings = Math.max(currentCost - rightsizedMonthlyCost, 0);
+      const rightsizeReductionRatio = baselineCalculatedCost > 0
+        ? Math.max(0, (baselineCalculatedCost - rightsizedMonthlyCost) / baselineCalculatedCost)
+        : 0.50;
+      const savings = Math.max(residualMonthlyCost * rightsizeReductionRatio, 0);
 
       if (savings > 10) {
+        const stepSavingsPct = Math.round(rightsizeReductionRatio * 100);
+        residualMonthlyCost = Math.max(0, residualMonthlyCost - savings);
+        effectiveCpuUnits = recCpuUnits;
+        effectiveMemoryMb = recMemoryMb;
+
         recommendations.push({
           type: 'rightsize_task',
           title: `Rightsize Task Definition (${recCpuUnits / 1024} vCPU / ${recMemoryMb / 1024} GB)`,
-          description: `Task currently requests ${currentCpuUnits / 1024} vCPU & ${currentMemoryMb / 1024} GB RAM, but CloudWatch telemetry shows peak CPU is ${service.telemetry.peakCpuPercent}% and peak memory is only ${service.telemetry.peakMemoryMb} MB. Downsizing preserves a 40% headroom buffer while saving ${Math.round((savings / currentCost) * 100)}%.`,
+          description: `Task currently requests ${currentCpuUnits / 1024} vCPU & ${currentMemoryMb / 1024} GB RAM, but CloudWatch telemetry shows peak CPU is ${service.telemetry.peakCpuPercent}% and peak memory is only ${service.telemetry.peakMemoryMb} MB. Downsizing preserves a 40% headroom buffer while saving ${stepSavingsPct}%.`,
           monthlySavingsUsd: Math.round(savings * 100) / 100,
-          savingsPercent: Math.round((savings / currentCost) * 100),
+          savingsPercent: stepSavingsPct,
           recommendedCpu: String(recCpuUnits),
           recommendedMemory: String(recMemoryMb),
           terraformHcl: `resource "aws_ecs_task_definition" "app" {\n  family                   = "${service.taskDefinition.family}"\n  cpu                      = "${recCpuUnits}"\n  memory                   = "${recMemoryMb}"\n  requires_compatibilities = ["FARGATE"]\n}`,
@@ -87,16 +106,11 @@ export function evaluateEcsOptimizations(service: EcsService): EcsOptimization {
     }
   }
 
-  // 2. Graviton ARM64 Architecture Modernization
+  // 2. Graviton ARM64 Architecture Modernization (applied to residual cost after rightsizing)
   if (service.taskDefinition.cpuArchitecture === 'X86_64') {
-    const gravitonCost = calculateMonthlyFargateCost(
-      currentCpuUnits,
-      currentMemoryMb,
-      'ARM64',
-      service.desiredCount,
-      service.capacityStrategy.currentSpotPercent / 100
-    );
-    const savings = Math.max(currentCost - gravitonCost, 0);
+    const savings = Math.max(residualMonthlyCost * 0.20, 0);
+    residualMonthlyCost = Math.max(0, residualMonthlyCost - savings);
+    effectiveArch = 'ARM64';
 
     recommendations.push({
       type: 'graviton_arm64',
@@ -110,31 +124,47 @@ export function evaluateEcsOptimizations(service: EcsService): EcsOptimization {
     });
   }
 
-  // 3. Fargate Spot Capacity Provider Split
+  // 3. Fargate Spot Capacity Provider Split (applied to residual cost after rightsizing & Graviton)
   if (service.capacityStrategy.currentSpotPercent < 50 && service.desiredCount >= 2) {
     // Keep 2 base tasks on On-Demand, route all remaining tasks to Spot (70% off)
     const targetSpotRatio = service.environment === 'production' ? 0.70 : 1.0;
+    const preSpotCost = calculateMonthlyFargateCost(
+      effectiveCpuUnits,
+      effectiveMemoryMb,
+      effectiveArch,
+      service.desiredCount,
+      service.capacityStrategy.currentSpotPercent / 100
+    );
     const spotOptimizedCost = calculateMonthlyFargateCost(
-      currentCpuUnits,
-      currentMemoryMb,
-      service.taskDefinition.cpuArchitecture,
+      effectiveCpuUnits,
+      effectiveMemoryMb,
+      effectiveArch,
       service.desiredCount,
       targetSpotRatio
     );
-    const savings = Math.max(currentCost - spotOptimizedCost, 0);
+    const spotDelta = Math.max(0, targetSpotRatio - (service.capacityStrategy.currentSpotPercent / 100));
+    const spotReductionRatio = preSpotCost > 0
+      ? Math.max(0, (preSpotCost - spotOptimizedCost) / preSpotCost)
+      : spotDelta * 0.70;
+    const savings = Math.max(residualMonthlyCost * spotReductionRatio, 0);
+    const stepSavingsPct = Math.round(spotReductionRatio * 100);
+    residualMonthlyCost = Math.max(0, residualMonthlyCost - savings);
 
     recommendations.push({
       type: 'fargate_spot',
       title: 'Enable Fargate Spot Strategy (70% Compute Discount)',
       description: `Configure a mixed capacity provider strategy with base = 2 on Fargate On-Demand (guaranteeing baseline SLA) and weight = 4 on Fargate Spot for burst tasks. Slashes horizontal task scaling bills by up to 70%.`,
       monthlySavingsUsd: Math.round(savings * 100) / 100,
-      savingsPercent: Math.round((savings / currentCost) * 100),
+      savingsPercent: stepSavingsPct,
       terraformHcl: `resource "aws_ecs_service" "app" {\n  capacity_provider_strategy {\n    capacity_provider = "FARGATE"\n    weight            = 1\n    base              = 2 # SLA baseline\n  }\n  capacity_provider_strategy {\n    capacity_provider = "FARGATE_SPOT"\n    weight            = 4 # 70% discount burst\n  }\n}`,
       cliCommand: `aws ecs update-service \\\n  --cluster "${service.clusterName}" \\\n  --service "${service.serviceName}" \\\n  --capacity-provider-strategy "capacityProvider=FARGATE,weight=1,base=2" "capacityProvider=FARGATE_SPOT,weight=4"`,
     });
   }
 
-  const totalSavings = recommendations.reduce((acc, r) => acc + r.monthlySavingsUsd, 0);
+  const totalSavings = Math.min(
+    currentCost,
+    recommendations.reduce((acc, r) => acc + r.monthlySavingsUsd, 0)
+  );
 
   return {
     serviceName: service.serviceName,
@@ -280,9 +310,12 @@ export function calculateEcsSummary(fleet: EcsService[]): EcsFleetSummary {
   const spotPct = Math.round((totalSpotTasks / totalTasks) * 100);
 
   const allOptimizations = fleet.map(evaluateEcsOptimizations);
-  const totalMonthlySavings = allOptimizations.reduce(
-    (acc, o) => acc + o.totalPotentialMonthlySavingsUsd,
-    0
+  const totalMonthlySavings = Math.min(
+    totalSpend,
+    allOptimizations.reduce(
+      (acc, o) => acc + Math.min(o.totalPotentialMonthlySavingsUsd, o.currentMonthlyCostUsd),
+      0
+    )
   );
 
   return {

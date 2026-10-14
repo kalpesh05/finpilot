@@ -5,7 +5,10 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const token = searchParams.get('token') || 'fp_live_default';
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
+  if (!/^[a-zA-Z0-9_-]{4,128}$/.test(token)) {
+    return NextResponse.json({ error: 'Invalid agent token format' }, { status: 400 });
+  }
+  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000').replace(/["`$\\]/g, '');
 
   const script = `#!/bin/bash
 # ==============================================================================

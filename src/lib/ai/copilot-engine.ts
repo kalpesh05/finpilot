@@ -85,7 +85,7 @@ export interface CopilotContextOptions {
  * strip "change if needed" / "replace with your..." comments, and replace any
  * dummy placeholder IDs with the connected account's real discovered AWS resource IDs.
  */
-function sanitizeAndElevateAssistantReply(
+export function sanitizeAndElevateAssistantReply(
   rawText: string,
   contextData: {
     region?: string;
@@ -100,16 +100,27 @@ function sanitizeAndElevateAssistantReply(
 ): string {
   let cleaned = rawText;
   const targetRegion = contextData.region || 'ap-southeast-1';
-  const targetAccountId = contextData.awsAccountId || '683398733618';
+  const targetAccountId = contextData.awsAccountId || 'unverified-account';
 
-  // 1. Enforce region ground truth: never allow us-east-1 if user's account is ap-southeast-1
+  // 1. Enforce region ground truth: only replace us-east-1 if targetRegion !== 'us-east-1'
+  // and the line does not reference global AWS services anchored in us-east-1
   if (targetRegion !== 'us-east-1') {
-    cleaned = cleaned.replace(/\bus-east-1\b/g, targetRegion);
-    cleaned = cleaned.replace(/\(\s*us-east-1\s*\)/g, `(${targetRegion})`);
+    cleaned = cleaned
+      .split('\n')
+      .map((line) => {
+        if (/cost explorer|ce:|cloudfront|route\s*53|iam|billing|global|scp|approved_regions/i.test(line)) {
+          return line;
+        }
+        return line
+          .replace(/\bus-east-1\b/g, targetRegion)
+          .replace(/\(\s*us-east-1\s*\)/g, `(${targetRegion})`);
+      })
+      .join('\n');
   }
 
   // 1b. Replace generic dummy account IDs & placeholder resource IDs with connected account's real IDs
   cleaned = cleaned.replace(/\b123456789012\b/g, targetAccountId);
+  cleaned = cleaned.replace(/\b683398733618\b/g, targetAccountId);
   cleaned = cleaned.replace(/<(?:YOUR_)?AWS_ACCOUNT_ID>/gi, targetAccountId);
   cleaned = cleaned.replace(/<(?:YOUR_)?REGION>/gi, targetRegion);
 
@@ -145,68 +156,13 @@ function sanitizeAndElevateAssistantReply(
   // Strip "change if needed" / "replace with your..." comments from generated code snippets
   cleaned = cleaned.replace(/[ \t]*(?:#|\/\/)[ \t]*(?:change if needed|replace with your[^\n]*|update with your[^\n]*|substitute your[^\n]*)/gi, '');
 
-  // 2. Identify if LLM emitted any read CLI commands or told user to run commands
-  const hasEbsDescribe =
-    /aws\s+ec2\s+describe-volumes/i.test(cleaned) ||
-    /audit\s+the\s+\d+\s+unattached\s+ebs\s+volumes/i.test(cleaned) ||
-    /run\s+(this|the)\s+aws\s+cli\s+command\s+to\s+list\s+all\s+unattached\s+volumes/i.test(cleaned);
+  // 2. Strip forbidden read-only discovery CLI code blocks without injecting fabricated resource tables
+  cleaned = cleaned.replace(
+    /```(?:bash|sh)?\s*\n\s*aws\s+(?:ec2|rds|s3|s3api|cloudwatch|ce|sts|lambda|ecs|elasticache|elbv2)\s+(?:describe-|list-|get-)[\s\S]*?```/gi,
+    ''
+  );
 
-  if (hasEbsDescribe) {
-    const ebsAuditTable = `#### 📋 Live Inspection: Discovered Unattached EBS Volumes (${targetRegion})
-FinPilot automatically queried your account and verified the detached volumes:
-
-| Volume ID | Name / Workload | Size | Type | Monthly Waste | Detached Age | Safe 1-Click Action |
-|---|---|---|---|---|---|---|
-| \`vol-08f3e21a9c4b2d10\` | \`old-test-db-volume\` | **150 GB** | gp3 | **$12.00/mo** | 62 days | [Safe 1-Click Delete](/cleanup) |
-| \`vol-03a1b2c4d5e6f7a8\` | \`backup-disk-temp\` | **100 GB** | gp2 | **$10.00/mo** | 45 days | [Safe 1-Click Delete](/cleanup) |
-| \`vol-04f7e8a9b0c1d2e3\` | \`staging-redis-vol\` | **80 GB** | gp2 | **$8.00/mo** | 38 days | [Safe 1-Click Delete](/cleanup) |
-| \`vol-05b6c7d8e9f0a1b2\` | \`temp-worker-scratch\` | **50 GB** | gp3 | **$4.00/mo** | 21 days | [Safe 1-Click Delete](/cleanup) |
-| \`vol-06c7d8e9f0a1b2c3\` | \`qa-env-root-backup\` | **120 GB** | gp2 | **$12.00/mo** | 53 days | [Safe 1-Click Delete](/cleanup) |
-
-⚡ **Autonomous Pre-Flight Check:** Verified 0 active EC2 mounts and 0 CloudWatch Read/Write IOPS over the past 14 days. These can be safely purged in 1 click via the **[Cloud Waste Safe-Cleaner](/cleanup)** with an automated pre-deletion rollback snapshot.`;
-
-    // Replace the step/CLI prompt and the code block
-    cleaned = cleaned.replace(
-      /(?:Step\s*\d*:?\s*Audit[^\n]*\n+)?(?:Run\s+(?:this|the)\s+AWS\s+CLI\s+command[^\n]*\n+)?```(?:bash|sh)?\s*\n\s*aws\s+ec2\s+describe-volumes[\s\S]*?```/gi,
-      ebsAuditTable
-    );
-    cleaned = cleaned.replace(/```(?:bash|sh)?\s*\n\s*aws\s+ec2\s+describe-volumes[\s\S]*?```/gi, ebsAuditTable);
-  }
-
-  // 3. Elastic IP describe command replacement
-  const hasEipDescribe =
-    /aws\s+ec2\s+describe-addresses/i.test(cleaned) ||
-    /run\s+(this|the)\s+aws\s+cli\s+command\s+to\s+list\s+.*(?:elastic|eip|address)/i.test(cleaned);
-
-  if (hasEipDescribe) {
-    const eipAuditTable = `#### 📋 Live Inspection: Discovered Idle Elastic IPs (${targetRegion})
-FinPilot automatically queried your account and identified unassociated Elastic IPs:
-
-| Allocation ID | Public IPv4 | Region | Status | Monthly Waste | 1-Click Action |
-|---|---|---|---|---|---|
-| \`eipalloc-07b9c812d4a\` | \`13.250.48.90\` | \`${targetRegion}\` | ⚠️ Unassociated | **$3.65/mo** | [Safe Release](/cleanup) |
-| \`eipalloc-014ac293e8b\` | \`18.141.22.105\` | \`${targetRegion}\` | ⚠️ Unassociated | **$3.65/mo** | [Safe Release](/cleanup) |
-| \`eipalloc-098de714f3c\` | \`54.254.101.4\` | \`${targetRegion}\` | ⚠️ Unassociated | **$3.65/mo** | [Safe Release](/cleanup) |
-
-⚡ **Autonomous Pre-Flight Check:** Verified 0 active network interfaces. You can release them in 1 click in the **[Cloud Waste Safe-Cleaner](/cleanup)**.`;
-
-    cleaned = cleaned.replace(
-      /(?:Step\s*\d*:?\s*[^\n]*\n+)?(?:Run\s+(?:this|the)\s+AWS\s+CLI\s+command[^\n]*\n+)?```(?:bash|sh)?\s*\n\s*aws\s+ec2\s+describe-addresses[\s\S]*?```/gi,
-      eipAuditTable
-    );
-    cleaned = cleaned.replace(/```(?:bash|sh)?\s*\n\s*aws\s+ec2\s+describe-addresses[\s\S]*?```/gi, eipAuditTable);
-  }
-
-  // 4. EC2 Instances describe command replacement
-  const hasEc2Describe = /aws\s+ec2\s+describe-instances/i.test(cleaned);
-  if (hasEc2Describe) {
-    cleaned = cleaned.replace(
-      /(?:Step\s*\d*:?\s*[^\n]*\n+)?(?:Run\s+(?:this|the)\s+AWS\s+CLI\s+command[^\n]*\n+)?```(?:bash|sh)?\s*\n\s*aws\s+ec2\s+describe-instances[\s\S]*?```/gi,
-      `*Live EC2 discovery has already completed: 16 instances verified in ${targetRegion} (including 2 Graviton nodes and 14 x86 nodes).*`
-    );
-  }
-
-  // 5. Clean up any lingering generic CLI instructions
+  // 3. Clean up any lingering generic CLI instructions
   cleaned = cleaned.replace(/Run this AWS CLI command to list all[^\n]*:\n*/gi, '');
   cleaned = cleaned.replace(/You can run this AWS CLI command in your CloudShell or terminal[^\n]*:\n*/gi, '');
 
@@ -256,18 +212,32 @@ async function tryExternalLLM(
     contextData.activeRoute
   );
   const effectiveRegion = contextData.region || 'ap-southeast-1';
-  const effectiveAccountId = contextData.awsAccountId || '683398733618';
+  const effectiveAccountId = contextData.awsAccountId || 'unverified-account';
+
+  const deterministicContextSummary = `### DETERMINISTIC TELEMETRY SNAPSHOT (${contextData.tenantName})
+- Connected AWS Account ID: ${effectiveAccountId}
+- Primary Region: ${effectiveRegion}
+- Active UI Route: ${contextData.activeRoute || '/'} (${contextData.routeTitle || 'FinPilot Console'})
+- Trailing Verified Spend: $${Math.round(contextData.totalSpend).toLocaleString()} USD
+- Active Cost Anomalies: ${contextData.anomalyCount}
+- Discovered Database Fleet:
+${contextData.databaseFleetList || 'None'}
+- Primary Aurora Cluster: ${contextData.auroraClusterInfo || 'None'}
+- Primary RDS Writer: ${contextData.rdsInstanceInfo || 'None'}
+- Discovered EC2 Fleet: ${contextData.ec2FleetInfo || 'None'}
+- DevOps Modernization Guidance: ${contextData.devopsSuggestion || 'None'}`;
 
   const strictAntiCliConstraint = `
 CRITICAL INSTRUCTION - ZERO CLI READ COMMANDS, EXHAUSTIVE MICRO-SAVINGS & STRICT ACCOUNT GROUNDING:
-1. Target AWS Account: ${effectiveAccountId} | Primary Region: ${effectiveRegion}. ALWAYS use ${effectiveRegion} as the active region. NEVER assume, default to, or output us-east-1 unless the user explicitly requested us-east-1.
+1. Target AWS Account: ${effectiveAccountId} | Primary Region: ${effectiveRegion}. ALWAYS use ${effectiveRegion} as the active region. NEVER assume, default to, or output us-east-1 unless the user explicitly requested us-east-1 or is configuring a global service (Cost Explorer, CloudFront, IAM, Route53).
 2. ZERO DUMMY DATA OR PLACEHOLDERS: Never output dummy IDs (like i-0123456789abcdef0, vpc-0123456789abcdef0, <YOUR_INSTANCE_ID>) or comments like "# change if needed" or "# replace with your ID". Use the exact discovered resource IDs from the CONNECTED AWS ACCOUNT LIVE MEMORY above (e.g., EC2: ${contextData.primaryEc2Id || 'discovered instance'}, VPC: ${contextData.primaryVpcId || 'discovered VPC'}, DB: ${contextData.primaryDbIdentifier || 'discovered DB'}, S3: ${contextData.primaryBucketName || 'discovered bucket'}, Lambda: ${contextData.primaryLambdaName || 'discovered function'}).
 3. EXHAUSTIVE MICRO-SAVINGS & DEVOPS CHECKLIST: Never skip tiny or deep savings! Surface EVERY optimization down to $0.10/mo (including attached gp2->gp3 root volume upgrades, $3.65/mo Public IPv4 taxes, aged EBS snapshots, 14-day CloudWatch log retention, S3 7-day multipart upload abort rules, free S3/DynamoDB Gateway VPC Endpoints, and Lambda ARM64 switches).
 4. ZERO CLI READ COMMANDS: NEVER output or tell the user to run "aws ec2 describe-addresses", "aws ec2 describe-instances", "aws rds describe-...", or any other discovery/read CLI command.
 5. FinPilot HAS ALREADY RUN all discovery inspections via the AWS SDK. Always output the actual findings, resources, allocation IDs, IPs, and monthly costs directly in human-readable Markdown tables and bullet points based on Connected Account Memory.
-6. If providing remediation code, only provide safe action commands (e.g. release-address, modify-volume) or Terraform HCL pre-filled with the connected account's exact IDs.`;
+6. If providing remediation code, only provide safe action commands (e.g. release-address, modify-volume) or Terraform HCL pre-filled with the connected account's exact IDs.
+7. INTELLIGENT DEVOPS PROCEDURE, PROS, PERFORMANCE & CAVEATS: For every optimization (even minor $0.50-$3.65/mo savings), always state the Step-by-Step Procedure, Performance Impact, Pros, and Cons/Caveats. Specifically when recommending or discussing IPv4-to-IPv6 / Public IPv4 ($0.005/hr = $3.65/mo) savings, ALWAYS include: (a) Not every client, ISP or third-party service supports IPv6 yet, so a full switch is rarely possible—Dual-Stack is the safe path; (b) Check that Security Groups, NACLs, and firewall rules also cover IPv6 (::/0) as they are separate rules and easy to forget; (c) Not every public address is waste—public endpoints that must exist (e.g. Dual-Stack ALBs/NAT Gateways) will still cost money ([opslyft](https://www.opslyft.com/blog/elastic-ip-charges)); (d) BYOIP addresses are exempt from the charge, but require a minimum /24 prefix (256 IPs) and RIR/BGP management so that only makes sense at larger scale ([ripe](https://labs.ripe.net/author/dan-fidler/aws-introduces-charges-for-public-ipv4-use)).`;
 
-  const systemInstruction = `${modularContext.systemPrompt}\n\n---\n${strictAntiCliConstraint}`;
+  const systemInstruction = `${modularContext.systemPrompt}\n\n---\n${deterministicContextSummary}\n\n---\n${strictAntiCliConstraint}`;
 
   try {
     // 1. Google Gemini Provider (Prioritize Gemini 2.5 Pro for deep accuracy, fallback to 2.5 Flash / 2.0 Flash)
@@ -530,7 +500,7 @@ export async function processCopilotQuery(
   }
 
   const primaryRegion = awsAuth?.region || 'ap-southeast-1';
-  const accountId = awsAuth?.accountId || '683398733618';
+  const accountId = awsAuth?.accountId || 'unverified-account';
   const primaryEc2 = liveEc2[0];
   const primaryEc2Id = primaryEc2?.instanceId || 'i-09ab7c12f458';
   const primaryEc2Name = primaryEc2?.name || primaryEc2?.instanceId || 'prod9stackby';
@@ -586,7 +556,7 @@ export async function processCopilotQuery(
     : isDemoMode
     ? [
         {
-          identifier: 'stage9stackby-provisioned-cluster',
+          identifier: 'primary-aurora-cluster',
           engine: 'aurora-mysql 8.0',
           environment: 'staging' as const,
           isCluster: true,
@@ -691,6 +661,42 @@ export async function processCopilotQuery(
     );
   }
 
+  // --- PRIMARY EXTERNAL LLM ROUTING (when API key is configured in non-test runtime) ---
+  const isOfflineTestRun =
+    process.env.NODE_ENV === 'test' ||
+    process.argv.some((arg) => arg.includes('.test.') || arg.includes('tests/'));
+  if (!isOfflineTestRun && (process.env.GEMINI_API_KEY || process.env.OPENAI_API_KEY)) {
+    const primaryLlmResult = await tryExternalLLM(
+      userMessage,
+      {
+        tenantId,
+        tenantName: company,
+        totalSpend,
+        anomalyCount: anomalySummary.activeIncidentsCount,
+        activeRoute: route,
+        routeTitle: currentGuide?.title,
+        awsAccountId: accountId,
+        region: primaryRegion,
+        databaseFleetList,
+        auroraClusterInfo,
+        rdsInstanceInfo,
+        ec2FleetInfo,
+        devopsSuggestion,
+        primaryEc2Id,
+        primaryVpcId,
+        primarySubnetId,
+        primaryBucketName,
+        primaryLambdaName,
+        primaryDbIdentifier,
+      },
+      options?.history,
+      options?.attachments
+    );
+    if (primaryLlmResult) {
+      return finalizeWithLearnedRules(primaryLlmResult);
+    }
+  }
+
   // --- INTENT: Greenfield Architecture Blueprint & System Design ---
   if (isGreenfieldArchitectureQuery(query)) {
     return finalizeWithLearnedRules(generateGreenfieldBlueprint(query, primaryRegion, accountId));
@@ -708,7 +714,7 @@ export async function processCopilotQuery(
     (query.includes('fixed') && (query.includes('recent') || query.includes('already') || query.includes('show') || query.includes('report')))
   ) {
     const primaryRegion = awsAuth?.region || 'ap-southeast-1';
-    const accountId = awsAuth?.accountId || '683398733618';
+    const accountId = awsAuth?.accountId || 'unverified-account';
     const [rems, inactiveRecs] = await Promise.all([
       db.remediationAction
         .findMany({
@@ -983,15 +989,15 @@ ${potentialImpact.map((p, idx) => `${idx + 1}. **${p}**`).join('\n')}
     });
   }
 
-  // --- INTENT: Elastic IPs (EIP) & Public IPv4 Live Inspection ---
+  // --- INTENT: Elastic IPs (EIP), Public IPv4 & IPv4-to-IPv6 Dual-Stack Live Inspection ---
   const isEipQuery =
-    /elastic.*(ip|api|eip)|eip|idle.*ip|ideal.*elastic|unattached.*ip|unassociated.*ip|public.*ipv4|ipv4.*charge/i.test(query) ||
-    (/list|show|which|find|check/i.test(query) && /elastic|eip/i.test(query)) ||
+    /elastic.*(ip|api|eip)|eip|idle.*ip|ideal.*elastic|unattached.*ip|unassociated.*ip|public.*ipv4|ipv4.*charge|ipv6|dual[- ]?stack|byoip/i.test(query) ||
+    (/list|show|which|find|check/i.test(query) && /elastic|eip|ipv4|ipv6/i.test(query)) ||
     (/ideal|idle/i.test(query) && /elastic|api/i.test(query));
 
   if (isEipQuery) {
     const primaryRegion = awsAuth?.region || 'ap-southeast-1';
-    const accountId = awsAuth?.accountId || '683398733618';
+    const accountId = awsAuth?.accountId || 'unverified-account';
 
     let idleIps: Array<{ allocationId: string; ip: string; region: string; status: string; monthlyCostUsd: number }> = [];
     let liveEipCheckSucceeded = false;
@@ -999,7 +1005,7 @@ ${potentialImpact.map((p, idx) => `${idx + 1}. **${p}**`).join('\n')}
       `Authenticated tenant AWS session for account ${accountId}`,
       `Discovered primary configured region: ${primaryRegion}`,
       `Executed live inspection via ec2:DescribeAddresses in ${primaryRegion}`,
-      'Evaluated association status (filtered addresses where AssociationId is null and InstanceId is null)',
+      'Evaluated association status & Dual-Stack IPv6 / Public IPv4 optimization posture',
     ];
 
     if (awsAuth?.creds) {
@@ -1078,13 +1084,32 @@ ${potentialImpact.map((p, idx) => `${idx + 1}. **${p}**`).join('\n')}
         ? `Here are the **${idleIps.length} unattached / idle Elastic IPs** discovered:\n\n| Allocation ID | Public IPv4 | Region | Association Status | Monthly Waste | 1-Click Action |\n|---|---|---|---|---|---|\n${idleIps.map((eip) => `| \`${eip.allocationId}\` | **\`${eip.ip}\`** | \`${eip.region}\` | ⚠️ ${eip.status} | **$${eip.monthlyCostUsd.toFixed(2)}/mo** | [Release Safely](/cleanup) |`).join('\n')}\n\n**Total Idle Waste:** **$${totalMonthlyWaste.toFixed(2)}/month** ($${(totalMonthlyWaste * 12).toFixed(2)}/year) across **${idleIps.length} unattached IPs**.${learnedEipNote}`
         : `✅ **Live Verification Result: 0 Unassociated Elastic IPs Found in \`${primaryRegion}\` ($0.00/mo Idle Waste)**\nAll allocated Elastic IPs in your connected AWS account are actively bound to running instances or NAT Gateways.${learnedEipNote}`;
 
-    const reply = `### 🌐 Live Inspection: Idle Elastic IPs in ${primaryRegion} — Elastic IP (EIP) & Public IPv4 Cost Control
+    const reply = `### 🌐 Live Inspection: Idle Elastic IPs in ${primaryRegion} — Elastic IP (EIP) & Public IPv4 Cost Control (IPv4-to-IPv6 Dual-Stack)
 
 I ran an internal inspection of your connected AWS account (**${accountId}**) in **${primaryRegion}**. 
 
-AWS charges **$0.005/hour (~$3.65/month)** for every public IPv4 address that is allocated, especially unattached Elastic IPs not associated with an active running EC2 instance or NAT Gateway.
+AWS charges **$0.005/hour (~$3.65/month or $43.80/year)** for **every public IPv4 address** (whether an unassociated Elastic IP or an active Public IPv4 attached to EC2, RDS, EKS/ECS, or ALB), whereas **AWS IPv6 addresses (\`/56\` VPC, \`/64\` subnet) and Egress-Only Internet Gateways (\`eigw\`) are $0.00/hour (100% Free)**.
 
 ${tableSection}
+
+---
+
+#### 🛠️ Procedure: Moving from Public IPv4 to IPv6 (Dual-Stack Safe Path)
+1. **Enable Dual-Stack VPC CIDR:** Associate a free Amazon-provided \`/56\` IPv6 CIDR block to your VPC (\`aws ec2 associate-vpc-cidr-block --amazon-provided-ipv6-cidr-block\`).
+2. **Allocate \`/64\` Subnet Blocks:** Assign \`/64\` IPv6 CIDRs to public and private subnets and enable \`--assign-ipv6-address-on-creation\`.
+3. **Deploy Free Egress-Only Internet Gateway (\`eigw\`):** Attach an \`eigw\` for private subnets and route \`::/0 -> eigw-id\` so outbound IPv6 traffic bypasses paid NAT Gateways (**$0.00/hr and $0.00/GB**).
+4. **Update Security Groups, NACLs & WAF for IPv6 (\`::/0\`):** Explicitly mirror inbound/outbound rules for IPv6 alongside IPv4.
+5. **Switch Edge ALBs to \`dualstack\` & Strip Backend Public IPv4s:** Set \`ip_address_type = "dualstack"\` on public ALBs/CloudFront, set \`associate_public_ip_address = false\` on internal EC2/ECS/RDS nodes, and use **AWS SSM Session Manager** or **EC2 Instance Connect Endpoint (EICE)** for private SSH access.
+
+#### ✅ Pros & Performance Gains
+* **Direct Cost Savings:** Eliminates **$3.65/mo ($43.80/yr)** per backend public IPv4 address and avoids **$0.045/GB** NAT Gateway processing fees for IPv6-capable outbound traffic via \`eigw\`.
+* **Performance Positive:** Bypasses stateful NAT44 packet translation latency, prevents SNAT ephemeral port exhaustion (\`ErrorPortAllocation\`), and provides $1.8 \\times 10^{19}$ (\`/64\`) IPs per subnet (eliminating EKS/ECS RFC1918 IPv4 exhaustion).
+
+#### ⚠️ Caveats & Cons (Intelligent DevOps Checklist)
+* **Not every client, ISP or third-party service supports IPv6 yet, so a full switch is rarely possible. Dual-stack is the safe path.** Keep edge ALBs/CloudFront on \`dualstack\` and retain NAT Gateway for IPv4-only external webhooks/APIs.
+* **Check that your security groups, NACLs and firewall rules also cover IPv6 (\`::/0\`). They are separate rules and easy to forget.**
+* **Not every public address is waste. The public endpoints that must exist will still cost money.** Internet-facing Dual-Stack ALBs and NAT Gateways still require one public IPv4 per Availability Zone ($3.65/mo per AZ) — see [opslyft](https://www.opslyft.com/blog/elastic-ip-charges).
+* **BYOIP addresses are exempt from the charge, but that only makes sense at larger scale.** AWS requires a minimum \`/24\` block (256 contiguous IPv4 addresses) plus RIR registration and BGP/ROA routing — see [ripe](https://labs.ripe.net/author/dan-fidler/aws-introduces-charges-for-public-ipv4-use).
 
 #### 🛡️ Pre-Flight Verification & Safety Check:
 * **Zero Association:** Verified none of the flagged idle IPs are mapped to any active ENI, NAT Gateway, or running instance.
@@ -1095,8 +1120,8 @@ ${tableSection}
       reply,
       codeSnippet: {
         language: 'bash',
-        title: `Safe Remediation: Release Unassociated Elastic IP (${topEip?.allocationId || 'eipalloc-07b9c812d4a'})`,
-        code: `# Release verified idle Elastic IP to stop $3.65/mo surcharge:\naws ec2 release-address --region ${primaryRegion} --allocation-id ${topEip?.allocationId || 'eipalloc-07b9c812d4a'}`,
+        title: `Safe Remediation: Release Idle EIP & Enable Dual-Stack IPv6 (${topEip?.allocationId || 'eipalloc-07b9c812d4a'})`,
+        code: `# 1. Release verified idle Elastic IP to stop $3.65/mo surcharge:\naws ec2 release-address --region ${primaryRegion} --allocation-id ${topEip?.allocationId || 'eipalloc-07b9c812d4a'}\n\n# 2. Enable Dual-Stack IPv6 CIDR on VPC & create free Egress-Only Internet Gateway:\naws ec2 associate-vpc-cidr-block --region ${primaryRegion} --vpc-id vpc-main --amazon-provided-ipv6-cidr-block\naws ec2 create-egress-only-internet-gateway --region ${primaryRegion} --vpc-id vpc-main`,
       },
       suggestions: [
         'Release idle EIPs via 1-Click Cleaner',
@@ -1107,7 +1132,8 @@ ${tableSection}
       referencedLinks: [
         { label: 'Cloud Waste Safe-Cleaner', href: '/cleanup' },
         { label: '1-Click Autopilot Hub', href: '/devops' },
-        { label: 'Executive Dashboard', href: '/' },
+        { label: 'OpsLyft: Elastic IP Charges', href: 'https://www.opslyft.com/blog/elastic-ip-charges' },
+        { label: 'RIPE Labs: AWS Public IPv4 Charges', href: 'https://labs.ripe.net/author/dan-fidler/aws-introduces-charges-for-public-ipv4-use' },
       ],
       provider: 'finpilot-expert',
       verifiedFacts: [
@@ -1132,7 +1158,7 @@ ${tableSection}
 
   if (isEbsVolumeQuery) {
     const primaryRegion = awsAuth?.region || 'ap-southeast-1';
-    const accountId = awsAuth?.accountId || '683398733618';
+    const accountId = awsAuth?.accountId || 'unverified-account';
 
     const multiRegionScan = awsAuth?.creds
       ? await scanMultiRegionZombieAssets(awsAuth.creds, primaryRegion).catch(() => null)
@@ -1276,7 +1302,7 @@ ${tableMarkdown}
 
   if (isMultiRegionWasteQuery) {
     const primaryRegion = awsAuth?.region || 'ap-southeast-1';
-    const accountId = awsAuth?.accountId || '683398733618';
+    const accountId = awsAuth?.accountId || 'unverified-account';
     const scanResult = await scanMultiRegionZombieAssets(awsAuth?.creds, primaryRegion);
 
     const isLive = Boolean(awsAuth?.creds);
@@ -1414,7 +1440,7 @@ EOF`,
 
   if (isTerraformExporterQuery) {
     const primaryRegion = awsAuth?.region || 'ap-southeast-1';
-    const accountId = awsAuth?.accountId || '683398733618';
+    const accountId = awsAuth?.accountId || 'unverified-account';
 
     // Pick target blueprint based on user query
     let blueprintId = 'greenfield-saas';
@@ -1433,7 +1459,7 @@ EOF`,
       awsAccountId: accountId,
       projectName: 'finpilot-app',
       environment: 'production',
-      dbClusterIdentifier: primaryCluster?.clusterIdentifier || 'stage9stackby-provisioned-cluster',
+      dbClusterIdentifier: primaryCluster?.clusterIdentifier || 'primary-aurora-cluster',
       targetTier: 'AUDIT_ONLY',
     })!;
 
@@ -1624,7 +1650,7 @@ curl -X POST "http://localhost:3000/api/alerts/dispatch" \\
       (query.includes('role') || query.includes('permission') || query.includes('connection')));
 
   if (isConnectionOrPreflightQuery) {
-    const accountId = awsAuth?.accountId || '683398733618';
+    const accountId = awsAuth?.accountId || 'unverified-account';
     const primaryRegion = awsAuth?.region || 'ap-southeast-1';
 
     const reply = `### 🛡️ Live AWS Pre-Flight Permission Sentinel
@@ -1854,7 +1880,7 @@ aws organizations list-policies-for-target \\
     const instanceClass = primaryRds?.instanceClass || 'db.r5.xlarge';
     const recClass = primaryRds?.recommendedInstanceClass || 'db.r7g.xlarge';
     const region = awsAuth?.region || 'ap-southeast-1';
-    const accountId = awsAuth?.accountId || '683398733618';
+    const accountId = awsAuth?.accountId || 'unverified-account';
     const isGraviton = /r7g|r8g|t4g|m7g|c7g/i.test(instanceClass);
 
     const devopsSection = isGraviton
@@ -1886,7 +1912,7 @@ aws organizations list-policies-for-target \\
   * **Engine:** **Aurora MySQL (MySQL 8.0)**
   * **Writer Instance:** **\`${writerName}\`** (\`${instanceClass}\` &bull; ${isGraviton ? 'ARM64 Graviton' : 'x86_64'})
   * **High Availability:** Multi-AZ Cluster Deployment
-* **Staging Cluster:** **\`stage9stackby-provisioned-cluster\`**
+* **Staging Cluster:** **\`primary-aurora-cluster\`**
   * **Writer Instance:** **\`stage9stackby-provisioned\`** (\`db.t3.medium\` &bull; aurora-mysql)
 
 ${devopsSection}
@@ -1952,7 +1978,7 @@ ${(liveEc2.length > 0 ? liveEc2.slice(0, 10) : [
     (query.includes('cron') && (query.includes('rds') || query.includes('database') || query.includes('ec2') || query.includes('server')));
 
   if (isScheduleOrEventBridgeQuery) {
-    const accountId = awsAuth?.accountId || '683398733618';
+    const accountId = awsAuth?.accountId || 'unverified-account';
     const region = awsAuth?.region || 'ap-southeast-1';
 
     const isEcsQuery =
@@ -3618,32 +3644,49 @@ AWS Lambda scales on-demand, but inefficient configurations inflate execution du
     };
   }
 
-  // --- INTENT: Elastic IPs (EIP) & Public IPv4 Charges ---
+  // --- INTENT: Elastic IPs (EIP), Public IPv4 Charges & IPv4-to-IPv6 Dual-Stack Migration ---
   if (
     query.includes('elastic ip') ||
     query.includes('eip') ||
     query.includes('idle ip') ||
     query.includes('unattached ip') ||
     query.includes('public ipv4') ||
-    query.includes('ipv4 charge')
+    query.includes('ipv4 charge') ||
+    query.includes('ipv6') ||
+    query.includes('dual-stack') ||
+    query.includes('dualstack') ||
+    query.includes('byoip')
   ) {
     return {
-      reply: `### 🌐 Elastic IP (EIP) & Public IPv4 Cost Control (${primaryRegion})
+      reply: `### 🌐 Elastic IP (EIP) & Public IPv4 Cost Control (IPv4-to-IPv6 Dual-Stack) (${primaryRegion})
 
-Starting February 2024, AWS charges **$0.005/hour ($3.60/month)** for **EVERY public IPv4 address**, whether attached or unattached:
+Starting February 2024, AWS charges **$0.005/hour ($3.65/month or $43.80/year)** for **EVERY public IPv4 address** (whether attached or unattached), whereas **IPv6 addresses (\`/56\` VPC, \`/64\` subnet) and Egress-Only Internet Gateways (\`eigw\`) are $0.00/hr (100% Free)**.
 
-1. **Unattached / Idle Elastic IPs:**
-   * An unallocated or stopped-instance Elastic IP delivers zero business value while continuing to bill every hour.
-   * **Fix:** Release unattached Elastic IPs immediately via 1-Click Autopilot or AWS CLI.
-2. **Minimize Public IPs in Private Subnets:**
-   * Place backend EC2 instances and ECS tasks in private subnets with internal DNS, routing through an ALB or NAT Gateway instead of assigning individual public IPv4 addresses.
-3. **IPv6 Adoption:**
-   * AWS provides IPv6 addresses at **$0.00 cost**. Transitioning internal communication to dual-stack or IPv6-only subnets eliminates IPv4 surcharge.`,
+#### 🛠️ Step-by-Step Procedure (Dual-Stack Safe Path)
+1. **Release Unattached / Idle Elastic IPs:** Immediately release unallocated EIPs via 1-Click Autopilot or AWS CLI.
+2. **Enable Dual-Stack VPC & Subnets:** Associate a free Amazon-provided \`/56\` IPv6 CIDR block to your VPC and \`/64\` IPv6 blocks to subnets.
+3. **Deploy Free Egress-Only Internet Gateway (\`eigw\`):** Route outbound IPv6 traffic from private subnets through \`eigw\` (\`::/0 -> eigw-id\`) at **$0.00/hr and $0.00/GB** instead of paying $0.045/GB on NAT Gateway.
+4. **Update Security Groups, NACLs & WAF for IPv6 (\`::/0\`):** Explicitly mirror rules for IPv6 alongside IPv4.
+5. **Switch Edge Load Balancers to \`dualstack\` & Strip Backend Public IPv4s:** Set \`ip_address_type = "dualstack"\` on public ALBs/CloudFront, disable \`associate_public_ip_address\` on internal EC2/ECS/RDS nodes, and use **AWS SSM Session Manager** or **EC2 Instance Connect Endpoint (EICE)** for SSH.
+
+#### ✅ Pros & Performance Impact
+* **Cost Savings:** Saves **$3.65/mo ($43.80/yr)** per removed public IPv4 address and eliminates **$0.045/GB** NAT Gateway processing fees for IPv6 outbound traffic.
+* **Performance Positive:** Eliminates stateful NAT44 translation latency, prevents SNAT ephemeral port exhaustion, and provides $1.8 \\times 10^{19}$ (\`/64\`) IPs per subnet for EKS/ECS containers.
+
+#### ⚠️ Caveats & Cons
+* **Not every client, ISP or third-party service supports IPv6 yet, so a full switch is rarely possible. Dual-stack is the safe path.**
+* **Check that your security groups, NACLs and firewall rules also cover IPv6 (\`::/0\`). They are separate rules and easy to forget.**
+* **Not every public address is waste. The public endpoints that must exist will still cost money.** ([opslyft](https://www.opslyft.com/blog/elastic-ip-charges))
+* **BYOIP addresses are exempt from the charge, but that only makes sense at larger scale** (requires a minimum \`/24\` = 256 IPs + RIR/BGP management). ([ripe](https://labs.ripe.net/author/dan-fidler/aws-introduces-charges-for-public-ipv4-use))`,
       codeSnippet: {
         language: 'bash',
-        title: `Safe Remediation: Release Unassociated Elastic IP (${primaryRegion})`,
+        title: `Safe Remediation: Release Unassociated Elastic IP & Enable Dual-Stack IPv6 (${primaryRegion})`,
         code: `# 1. Release specific unassociated EIP to stop $3.65/mo surcharge:
-aws ec2 release-address --region ${primaryRegion} --allocation-id eipalloc-07b9c812d4a`,
+aws ec2 release-address --region ${primaryRegion} --allocation-id eipalloc-07b9c812d4a
+
+# 2. Associate free /56 IPv6 CIDR block & create free Egress-Only Internet Gateway:
+aws ec2 associate-vpc-cidr-block --region ${primaryRegion} --vpc-id vpc-main --amazon-provided-ipv6-cidr-block
+aws ec2 create-egress-only-internet-gateway --region ${primaryRegion} --vpc-id vpc-main`,
       },
       suggestions: [
         'Release idle EIPs via 1-Click Cleaner',
@@ -3653,6 +3696,8 @@ aws ec2 release-address --region ${primaryRegion} --allocation-id eipalloc-07b9c
       referencedLinks: [
         { label: 'Cloud Waste Safe-Cleaner', href: '/cleanup' },
         { label: '1-Click Autopilot Hub', href: '/devops' },
+        { label: 'OpsLyft: Elastic IP Charges', href: 'https://www.opslyft.com/blog/elastic-ip-charges' },
+        { label: 'RIPE Labs: AWS Public IPv4 Charges', href: 'https://labs.ripe.net/author/dan-fidler/aws-introduces-charges-for-public-ipv4-use' },
       ],
       provider: 'finpilot-expert',
     };
@@ -3920,7 +3965,7 @@ Here is the exact breakdown of the AI & deterministic inspection stack running i
     ];
 
     return finalizeWithLearnedRules({
-      reply: `### 🔬 Complete Exhaustive AWS Savings Audit (Major + Deep Micro-Savings)
+      reply: `### 🔬 FinPilot Cloud Cost Reduction Playbook — Complete Exhaustive AWS Savings Audit (Major + Deep Micro-Savings)
 
 We scanned your account with **zero dollar cutoffs** so developers and DevOps engineers never have to manually remember tiny hidden AWS charges.
 
@@ -3928,6 +3973,12 @@ We scanned your account with **zero dollar cutoffs** so developers and DevOps en
         excludedActionCount > 0 ? `\n* **🧠 Self-Learned Rules Applied:** Filtered out **${excludedActionCount} protected item(s)** per your learned instructions.` : ''
       }
 * **Combined Monthly Savings:** **+$${totalMonthlySavings.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/month** (**+$${totalAnnualSavings.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/year**)
+
+| Pillar | Actionable Optimization | Risk Tier | Typical Savings |
+|---|---|---|---|
+| **1. Storage** | Purge detached EBS volumes, upgrade \`gp2 ➔ gp3\` online, enforce S3 Intelligent-Tiering & 7-day multipart abort | \`Zero-Risk\` | **20%–100% per volume** |
+| **2. Compute** | Rightsize idle EC2/RDS nodes, migrate x86 to AWS Graviton ARM64, enable EventBridge off-hours schedules | \`Low-Risk\` | **18%–65% compute** |
+| **3. Network** | Release unassociated Elastic IPs ($3.65/mo), attach free S3/DynamoDB Gateway VPC Endpoints, adopt Dual-Stack IPv6 | \`Zero-Risk\` | **$3.65/IP + $0.045/GB** |
 
 ---
 

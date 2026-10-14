@@ -443,51 +443,85 @@ export function getTrustedAdvisorSummary(
     const ec2Check = checks.find((c) => c.id === 'ta-cost-ec2-idle');
     if (ec2Check) {
       ec2Check.resourcesSummary.total = liveData.liveFleet.length;
-      ec2Check.flaggedResources = liveData.liveFleet.slice(0, 3).map((inst) => ({
-        id: inst.instanceId,
-        region: inst.region,
-        status: 'Yellow' as const,
-        details: [
-          inst.name ? `Name: ${inst.name}` : 'EC2 Instance',
-          inst.instanceType,
-          inst.architecture === 'arm64' ? 'Graviton (arm64)' : 'x86_64',
-          'Live Discovered Fleet Instance',
-        ],
-      }));
-      ec2Check.resourcesSummary.flagged = ec2Check.flaggedResources.length;
+      const idleInstances = liveData.liveFleet.filter(
+        (inst) => (inst as any).cpuUtilizationAvg !== undefined && (inst as any).cpuUtilizationAvg < 10
+      );
+      if (idleInstances.length === 0) {
+        ec2Check.status = 'ok';
+        ec2Check.resourcesSummary.flagged = 0;
+        (ec2Check as any).flaggedResourcesCount = 0;
+        ec2Check.estimatedMonthlySavingsUsd = 0;
+        ec2Check.flaggedResources = [];
+      } else {
+        ec2Check.status = 'warning';
+        ec2Check.flaggedResources = idleInstances.map((inst) => ({
+          id: inst.instanceId,
+          region: inst.region,
+          status: 'Yellow' as const,
+          details: [
+            inst.name ? `Name: ${inst.name}` : 'EC2 Instance',
+            inst.instanceType,
+            `14d Avg CPU: ${(inst as any).cpuUtilizationAvg}%`,
+            inst.architecture === 'arm64' || inst.currentArch === 'arm64' ? 'Graviton (arm64)' : 'x86_64',
+          ],
+        }));
+        ec2Check.resourcesSummary.flagged = ec2Check.flaggedResources.length;
+        (ec2Check as any).flaggedResourcesCount = ec2Check.flaggedResources.length;
+        ec2Check.estimatedMonthlySavingsUsd = Number(
+          idleInstances.reduce((sum, inst) => sum + (inst.monthlyCostUsd || 0), 0).toFixed(2)
+        );
+      }
     }
   }
 
   if (liveData?.liveWaste?.detachedVolumes && liveData.liveWaste.detachedVolumes.length > 0) {
     const ebsCheck = checks.find((c) => c.id === 'ta-cost-ebs-underutilized');
     if (ebsCheck) {
-      ebsCheck.flaggedResources = liveData.liveWaste.detachedVolumes.map((vol) => ({
-        id: vol.volumeId,
-        region: vol.region,
-        status: 'Yellow' as const,
-        details: [
-          vol.name ? `Name: ${vol.name}` : 'Unattached EBS Volume',
-          `${vol.sizeGb} GB ${vol.volumeType}`,
-          `Unattached Storage ($${vol.monthlyCostUsd}/mo)`,
-        ],
-      }));
+      const detachedEbs = liveData.liveWaste.detachedVolumes;
+      ebsCheck.flaggedResources = detachedEbs.map((vol) => {
+        const cost = vol.monthlyWasteCostUsd ?? vol.monthlyCostUsd ?? 0;
+        return {
+          id: vol.volumeId || vol.resourceId || vol.id,
+          region: vol.region,
+          status: 'Yellow' as const,
+          details: [
+            vol.name || vol.resourceName ? `Name: ${vol.name || vol.resourceName}` : 'Unattached EBS Volume',
+            `${vol.sizeGb || 20} GB ${vol.volumeType || 'gp3'}`,
+            `Unattached Storage ($${cost}/mo)`,
+          ],
+        };
+      });
       ebsCheck.resourcesSummary.flagged = ebsCheck.flaggedResources.length;
+      ebsCheck.resourcesSummary.total = Math.max(ebsCheck.resourcesSummary.total, ebsCheck.flaggedResources.length);
+      ebsCheck.estimatedMonthlySavingsUsd = Number(
+        detachedEbs.reduce((sum, vol) => sum + (vol.monthlyWasteCostUsd ?? vol.monthlyCostUsd ?? 0), 0).toFixed(2)
+      );
+      ebsCheck.status = ebsCheck.flaggedResources.length > 0 ? 'warning' : 'ok';
     }
   }
 
   if (liveData?.liveWaste?.unassociatedIps && liveData.liveWaste.unassociatedIps.length > 0) {
     const eipCheck = checks.find((c) => c.id === 'ta-cost-eip-unattached');
     if (eipCheck) {
-      eipCheck.flaggedResources = liveData.liveWaste.unassociatedIps.map((ip) => ({
-        id: ip.allocationId || ip.publicIp,
-        region: ip.region,
-        status: 'Yellow' as const,
-        details: [
-          `Public IP: ${ip.publicIp}`,
-          'Unassociated Elastic IP ($3.65/mo idle fee)',
-        ],
-      }));
+      const unattachedEips = liveData.liveWaste.unassociatedIps;
+      eipCheck.flaggedResources = unattachedEips.map((ip) => {
+        const cost = ip.monthlyWasteCostUsd ?? ip.monthlyCostUsd ?? 3.65;
+        return {
+          id: ip.allocationId || ip.publicIp || ip.resourceId || ip.id,
+          region: ip.region,
+          status: 'Yellow' as const,
+          details: [
+            `Public IP: ${ip.publicIp || ip.resourceName || ip.resourceId}`,
+            `Unassociated Elastic IP ($${cost}/mo idle fee)`,
+          ],
+        };
+      });
       eipCheck.resourcesSummary.flagged = eipCheck.flaggedResources.length;
+      eipCheck.resourcesSummary.total = Math.max(eipCheck.resourcesSummary.total, eipCheck.flaggedResources.length);
+      eipCheck.estimatedMonthlySavingsUsd = Number(
+        unattachedEips.reduce((sum, ip) => sum + (ip.monthlyWasteCostUsd ?? ip.monthlyCostUsd ?? 3.65), 0).toFixed(2)
+      );
+      eipCheck.status = eipCheck.flaggedResources.length > 0 ? 'warning' : 'ok';
     }
   }
 

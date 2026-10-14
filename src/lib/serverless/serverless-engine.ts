@@ -24,6 +24,8 @@ export function evaluateLambdaOptimizations(fn: LambdaFunction): ServerlessRecom
   const rate = fn.architecture === 'arm64'
     ? SERVERLESS_PRICING.lambdaArm64PerGbSecond
     : SERVERLESS_PRICING.lambdaX86PerGbSecond;
+  let residualMonthlyCost = fn.monthlyCostUsd;
+  let effectiveMemoryMb = fn.memorySizeMb;
 
   // 1. Memory Rightsizing Heuristic (p99 memory + 25% safety buffer)
   const targetBufferMemoryMb = Math.round(fn.p99MemoryUsedMb * 1.25);
@@ -33,9 +35,13 @@ export function evaluateLambdaOptimizations(fn: LambdaFunction): ServerlessRecom
   if (recommendedMemoryMb <= fn.memorySizeMb * 0.70) {
     const currentGbSeconds = (fn.memorySizeMb / 1024) * (fn.averageDurationMs / 1000) * fn.monthlyInvocations;
     const targetGbSeconds = (recommendedMemoryMb / 1024) * (fn.averageDurationMs / 1000) * fn.monthlyInvocations;
-    const durationSavingsUsd = (currentGbSeconds - targetGbSeconds) * rate;
+    const rawDurationSavingsUsd = (currentGbSeconds - targetGbSeconds) * rate;
+    const durationSavingsUsd = Math.min(residualMonthlyCost, Math.max(0, rawDurationSavingsUsd));
 
     if (durationSavingsUsd > 5.0) {
+      residualMonthlyCost = Math.max(0, residualMonthlyCost - durationSavingsUsd);
+      effectiveMemoryMb = recommendedMemoryMb;
+
       recommendations.push({
         id: `rec-mem-${fn.functionName}`,
         resourceId: fn.functionName,
@@ -54,14 +60,20 @@ export function evaluateLambdaOptimizations(fn: LambdaFunction): ServerlessRecom
     }
   }
 
-  // 2. ARM64 Graviton Modernization Heuristic (20% Direct Price Cut)
+  // 2. ARM64 Graviton Modernization Heuristic (20% Direct Price Cut on residual compute cost)
   if (fn.architecture === 'x86_64') {
-    const currentGbSeconds = (fn.memorySizeMb / 1024) * (fn.averageDurationMs / 1000) * fn.monthlyInvocations;
-    const currentDurationCost = currentGbSeconds * SERVERLESS_PRICING.lambdaX86PerGbSecond;
-    const gravitonDurationCost = currentGbSeconds * SERVERLESS_PRICING.lambdaArm64PerGbSecond;
-    const gravitonSavingsUsd = currentDurationCost - gravitonDurationCost;
+    const baselineGbSeconds = (fn.memorySizeMb / 1024) * (fn.averageDurationMs / 1000) * fn.monthlyInvocations;
+    const baselineGravitonDelta = baselineGbSeconds * (SERVERLESS_PRICING.lambdaX86PerGbSecond - SERVERLESS_PRICING.lambdaArm64PerGbSecond);
+    const effectiveGbSeconds = (effectiveMemoryMb / 1024) * (fn.averageDurationMs / 1000) * fn.monthlyInvocations;
+    const effectiveDurationCost = effectiveGbSeconds * SERVERLESS_PRICING.lambdaX86PerGbSecond;
+    const effectiveGravitonCost = effectiveGbSeconds * SERVERLESS_PRICING.lambdaArm64PerGbSecond;
+    const gravitonSavingsUsd = Math.min(
+      residualMonthlyCost * 0.20,
+      Math.max(0, effectiveDurationCost - effectiveGravitonCost)
+    );
 
-    if (gravitonSavingsUsd > 5.0) {
+    if (baselineGravitonDelta > 5.0 && gravitonSavingsUsd > 0) {
+      residualMonthlyCost = Math.max(0, residualMonthlyCost - gravitonSavingsUsd);
       const isInterpreted = fn.runtime.includes('node') || fn.runtime.includes('python');
       recommendations.push({
         id: `rec-arm64-${fn.functionName}`,
@@ -81,7 +93,7 @@ export function evaluateLambdaOptimizations(fn: LambdaFunction): ServerlessRecom
     }
   }
 
-  // 3. Idle Provisioned Concurrency Waste Heuristic (Little's Law concurrency check)
+  // 3. Idle Provisioned Concurrency Waste Heuristic (Little's Law concurrency check, applied to residual cost)
   if (fn.hasProvisionedConcurrency && fn.provisionedConcurrencyCount > 0) {
     const monthlySeconds = 730 * 3600;
     const arrivalRatePerSec = fn.monthlyInvocations / monthlySeconds;
@@ -90,9 +102,11 @@ export function evaluateLambdaOptimizations(fn: LambdaFunction): ServerlessRecom
     // If provisioned concurrency exceeds 2.5x average concurrency needed, flag waste
     if (fn.provisionedConcurrencyCount > Math.max(2, averageConcurrencyNeeded * 2.5)) {
       const monthlyHours = 730;
-      const hourlyPerInstance = (fn.memorySizeMb / 1024) * SERVERLESS_PRICING.lambdaProvisionedConcurrencyPerGbSecond * 3600;
+      const hourlyPerInstance = (effectiveMemoryMb / 1024) * SERVERLESS_PRICING.lambdaProvisionedConcurrencyPerGbSecond * 3600;
       const totalMonthlyConcurrencyCost = hourlyPerInstance * fn.provisionedConcurrencyCount * monthlyHours;
-      const potentialSavingsUsd = totalMonthlyConcurrencyCost * 0.70; // 70% saved by disabling during low-traffic off-hours
+      const rawPotentialSavingsUsd = totalMonthlyConcurrencyCost * 0.70; // 70% saved by disabling during low-traffic off-hours
+      const potentialSavingsUsd = Math.min(residualMonthlyCost, rawPotentialSavingsUsd);
+      residualMonthlyCost = Math.max(0, residualMonthlyCost - potentialSavingsUsd);
 
       recommendations.push({
         id: `rec-concurrency-${fn.functionName}`,

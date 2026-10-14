@@ -43,6 +43,8 @@ export function generateMySQLMigrationBlueprint(
   const targetHost = request.targetHost || 'mysql-primary.internal.targetcloud.com';
 
   const metrics = calculateTransferMetrics(databaseSizeGb);
+  const estimatedCatchupSeconds = Math.max(1, Math.round(((averageWriteRateMbPerSec || 1) * 5) / 10));
+  const cdcCatchupMinutes = Math.max(5, Math.round(10 + (averageWriteRateMbPerSec || 1) * 2));
   const steps: MySQLRunbookStep[] = [];
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -50,7 +52,21 @@ export function generateMySQLMigrationBlueprint(
   // ───────────────────────────────────────────────────────────────────────────
 
   let paramGroupSnippet = '';
-  if (sourceType === 'rds_mysql' || sourceType === 'aurora_mysql') {
+  if (sourceType === 'aurora_mysql') {
+    paramGroupSnippet = `# 1. Update AWS Aurora DB Cluster Parameter Group (CLI or AWS Console)
+# Ensure the DB Cluster Parameter Group attached to ${sourceHost} has:
+aws rds modify-db-cluster-parameter-group \\
+  --db-cluster-parameter-group-name custom-aurora-mysql-migration-cpg \\
+  --parameters \\
+    "ParameterName=binlog_format,ParameterValue=ROW,ApplyMethod=immediate" \\
+    "ParameterName=binlog_checksum,ParameterValue=NONE,ApplyMethod=immediate"
+
+# 2. On AWS Aurora MySQL, configure binlog retention period (Prevents log purge during dump)
+mysql -h ${sourceHost} -u admin -p"$SOURCE_DB_PASSWORD" -e "CALL mysql.rds_set_configuration('binlog retention hours', ${metrics.retentionHours});"
+
+# 3. Verify binlog retention and GTID configuration
+mysql -h ${sourceHost} -u admin -p"$SOURCE_DB_PASSWORD" -e "CALL mysql.rds_show_configuration; SHOW GLOBAL VARIABLES LIKE 'gtid_mode'; SHOW GLOBAL VARIABLES LIKE 'binlog_format';"`;
+  } else if (sourceType === 'rds_mysql') {
     paramGroupSnippet = `# 1. Update AWS RDS Parameter Group (CLI or AWS Console)
 # Ensure the DB Parameter Group attached to ${sourceHost} has:
 aws rds modify-db-parameter-group \\
@@ -59,11 +75,11 @@ aws rds modify-db-parameter-group \\
     "ParameterName=binlog_format,ParameterValue=ROW,ApplyMethod=immediate" \\
     "ParameterName=binlog_checksum,ParameterValue=NONE,ApplyMethod=immediate"
 
-# 2. On AWS RDS/Aurora, configure binlog retention period (Prevents log purge during dump)
-mysql -h ${sourceHost} -u admin -p -e "CALL mysql.rds_set_configuration('binlog retention hours', ${metrics.retentionHours});"
+# 2. On AWS RDS, configure binlog retention period (Prevents log purge during dump)
+mysql -h ${sourceHost} -u admin -p"$SOURCE_DB_PASSWORD" -e "CALL mysql.rds_set_configuration('binlog retention hours', ${metrics.retentionHours});"
 
 # 3. Verify binlog retention and GTID configuration
-mysql -h ${sourceHost} -u admin -p -e "CALL mysql.rds_show_configuration; SHOW GLOBAL VARIABLES LIKE 'gtid_mode'; SHOW GLOBAL VARIABLES LIKE 'binlog_format';"`;
+mysql -h ${sourceHost} -u admin -p"$SOURCE_DB_PASSWORD" -e "CALL mysql.rds_show_configuration; SHOW GLOBAL VARIABLES LIKE 'gtid_mode'; SHOW GLOBAL VARIABLES LIKE 'binlog_format';"`;
   } else {
     paramGroupSnippet = `# On Self-Hosted EC2 MySQL (/etc/mysql/my.cnf or /etc/my.cnf)
 [mysqld]
@@ -77,7 +93,7 @@ expire_logs_days         = 3
 
 # Restart or reload MySQL service
 sudo systemctl restart mysql
-mysql -u root -p -e "SHOW GLOBAL VARIABLES LIKE 'gtid_mode'; SHOW MASTER STATUS;"`;
+mysql -u root -p"$SOURCE_DB_PASSWORD" -e "SHOW GLOBAL VARIABLES LIKE 'gtid_mode'; SHOW MASTER STATUS;"`;
   }
 
   steps.push({
@@ -94,7 +110,8 @@ mysql -u root -p -e "SHOW GLOBAL VARIABLES LIKE 'gtid_mode'; SHOW MASTER STATUS;
   });
 
   const repUserSnippet = `-- Connect to AWS MySQL Primary (${sourceHost})
-CREATE USER 'finpilot_migrator'@'%' IDENTIFIED BY 'STRONG_SECRET_MIGRATION_PASS_2026!';
+-- Replace $REPL_USER_PASSWORD with secret fetched from AWS Secrets Manager / Vault
+CREATE USER 'finpilot_migrator'@'%' IDENTIFIED BY '$REPL_USER_PASSWORD';
 
 -- Grant read and replication permissions
 GRANT REPLICATION SLAVE, REPLICATION CLIENT ON *.* TO 'finpilot_migrator'@'%';
@@ -131,7 +148,7 @@ SELECT user, host, ssl_type FROM mysql.user WHERE user = 'finpilot_migrator';`;
 mydumper \\
   --host=${sourceHost} \\
   --user=finpilot_migrator \\
-  --password='STRONG_SECRET_MIGRATION_PASS_2026!' \\
+  --password="$REPL_USER_PASSWORD" \\
   --ssl \\
   --database=${dbName} \\
   --threads=8 \\
@@ -145,7 +162,7 @@ mydumper \\
 myloader \\
   --host=${targetHost} \\
   --user=admin \\
-  --password='TARGET_ADMIN_PASSWORD' \\
+  --password="$TARGET_DB_PASSWORD" \\
   --ssl \\
   --database=${dbName} \\
   --threads=8 \\
@@ -157,7 +174,7 @@ myloader \\
 mysqldump \\
   --host=${sourceHost} \\
   --user=finpilot_migrator \\
-  --password='STRONG_SECRET_MIGRATION_PASS_2026!' \\
+  --password="$REPL_USER_PASSWORD" \\
   --ssl-mode=REQUIRED \\
   --single-transaction \\
   --quick \\
@@ -171,7 +188,7 @@ mysqldump \\
   mysql \\
     --host=${targetHost} \\
     --user=admin \\
-    --password='TARGET_ADMIN_PASSWORD' \\
+    --password="$TARGET_DB_PASSWORD" \\
     --ssl-mode=REQUIRED \\
     ${dbName}`;
   }
@@ -199,7 +216,7 @@ mysqldump \\
 # Link Cloud SQL as an external read replica of AWS RDS:
 gcloud sql instances create ${dbName}-gcp-replica \\
   --master-username=finpilot_migrator \\
-  --master-password='STRONG_SECRET_MIGRATION_PASS_2026!' \\
+  --master-password="$REPL_USER_PASSWORD" \\
   --source-ip-address=$(dig +short ${sourceHost} | tail -n1) \\
   --source-port=3306 \\
   --ssl-mode=VERIFY_CA \\
@@ -211,7 +228,7 @@ CHANGE REPLICATION SOURCE TO
   SOURCE_HOST='${sourceHost}',
   SOURCE_PORT=3306,
   SOURCE_USER='finpilot_migrator',
-  SOURCE_PASSWORD='STRONG_SECRET_MIGRATION_PASS_2026!',
+  SOURCE_PASSWORD='$REPL_USER_PASSWORD',
   SOURCE_AUTO_POSITION=1,
   SOURCE_SSL=1;
 
@@ -222,7 +239,7 @@ SHOW REPLICA STATUS\\G`;
 CALL mysql.az_replication_change_master(
   '${sourceHost}',
   'finpilot_migrator',
-  'STRONG_SECRET_MIGRATION_PASS_2026!',
+  '$REPL_USER_PASSWORD',
   3306,
   '', -- Master_Log_File (empty when using GTID)
   0,  -- Master_Log_Pos (0 when using GTID)
@@ -239,7 +256,7 @@ CHANGE REPLICATION SOURCE TO
   SOURCE_HOST='${sourceHost}',
   SOURCE_PORT=3306,
   SOURCE_USER='finpilot_migrator',
-  SOURCE_PASSWORD='STRONG_SECRET_MIGRATION_PASS_2026!',
+  SOURCE_PASSWORD='$REPL_USER_PASSWORD',
   SOURCE_AUTO_POSITION=1,
   SOURCE_SSL=1,
   SOURCE_CONNECT_RETRY=10;
@@ -255,11 +272,11 @@ SHOW REPLICA STATUS\\G`;
     phase: 'continuous_cdc',
     phaseDisplayName: 'Phase 3: Continuous GTID Replication',
     title: 'Engage Sub-Second GTID CDC Replication',
-    description: 'Target connects directly to AWS MySQL master and replays all transactions that occurred during and after the dump.',
+    description: `Target connects directly to AWS MySQL master and replays all transactions that occurred during and after the dump (at ${averageWriteRateMbPerSec} MB/s write rate, final binlog catch-up takes ~${estimatedCatchupSeconds}s).`,
     commandType: 'sql',
     codeSnippet: cdcSnippet,
     riskLevel: 'safe',
-    estimatedMinutes: 15,
+    estimatedMinutes: cdcCatchupMinutes,
     validationCheck: 'Replica_IO_Running: Yes, Replica_SQL_Running: Yes, and Seconds_Behind_Source countdown towards 0.',
   });
 
@@ -273,7 +290,7 @@ python3 verify_mysql_divergence.py \\
   --target-host=${targetHost} \\
   --db=${dbName} \\
   --user=finpilot_migrator \\
-  --password='STRONG_SECRET_MIGRATION_PASS_2026!'
+  --password="$REPL_USER_PASSWORD"
 
 # Or run fast SQL comparison query across both instances:
 SELECT 
@@ -303,16 +320,23 @@ ORDER BY TABLE_NAME;`;
   // PHASE 5: Zero-Downtime Cutover
   // ───────────────────────────────────────────────────────────────────────────
 
+  const rdsReadOnlyCmd =
+    sourceType === 'aurora_mysql'
+      ? `aws rds modify-db-cluster-parameter-group --db-cluster-parameter-group-name custom-aurora-mysql-migration-cpg --parameters "ParameterName=read_only,ParameterValue=1,ApplyMethod=immediate"\nmysql -h ${sourceHost} -u admin -p"$SOURCE_DB_PASSWORD" -e "SET GLOBAL read_only = ON;"`
+      : sourceType === 'rds_mysql'
+      ? `aws rds modify-db-parameter-group --db-parameter-group-name custom-mysql-migration-pg --parameters "ParameterName=read_only,ParameterValue=1,ApplyMethod=immediate"\nmysql -h ${sourceHost} -u admin -p"$SOURCE_DB_PASSWORD" -e "SET GLOBAL read_only = ON;"`
+      : `mysql -h ${sourceHost} -u admin -p"$SOURCE_DB_PASSWORD" -e "SET GLOBAL super_read_only = ON; SET GLOBAL read_only = ON;"`;
+
   const cutoverSnippet = `# 1. Lower application DNS TTL to 60 seconds (Completed 24h prior in Route 53)
 
-# 2. Put AWS RDS into Read-Only to flush in-flight transactions (Duration: ~15 seconds)
-mysql -h ${sourceHost} -u admin -p -e "SET GLOBAL read_only = ON; FLUSH TABLES WITH READ LOCK;"
+# 2. Put AWS MySQL into persistent Read-Only mode to drain in-flight transactions (Estimated catchup: ~${estimatedCatchupSeconds}s at ${averageWriteRateMbPerSec} MB/s)
+${rdsReadOnlyCmd}
 
 # 3. Wait until target completely catches up to current transaction
-mysql -h ${targetHost} -u admin -p -e "SHOW REPLICA STATUS\\G" | grep "Seconds_Behind_Source: 0"
+mysql -h ${targetHost} -u admin -p"$TARGET_DB_PASSWORD" -e "SHOW REPLICA STATUS\\G" | grep "Seconds_Behind_Source: 0"
 
 # 4. Promote Target to Primary
-mysql -h ${targetHost} -u admin -p -e "STOP REPLICA; RESET REPLICA ALL; SET GLOBAL read_only = OFF;"
+mysql -h ${targetHost} -u admin -p"$TARGET_DB_PASSWORD" -e "STOP REPLICA; RESET REPLICA ALL; SET GLOBAL read_only = OFF;"
 
 # 5. Flip Application Connection String / DNS CNAME from AWS to Target (${targetHost})
 # Your application is now serving 100% live traffic from the new provider!`;
@@ -322,7 +346,7 @@ mysql -h ${targetHost} -u admin -p -e "STOP REPLICA; RESET REPLICA ALL; SET GLOB
     phase: 'cutover',
     phaseDisplayName: 'Phase 5: Planned Cutover Gate',
     title: 'Atomic Primary Promotion & DNS Cutover',
-    description: 'Safely flushes active writes on AWS, validates zero lag on target, promotes target to read-write primary, and updates application routing.',
+    description: `Safely flushes active writes on AWS (~${estimatedCatchupSeconds}s binlog drain at ${averageWriteRateMbPerSec} MB/s), validates zero lag on target, promotes target to read-write primary, and updates application routing.`,
     commandType: 'bash',
     codeSnippet: cutoverSnippet,
     riskLevel: 'critical_gate',
@@ -344,7 +368,7 @@ CALL mysql.rds_set_external_source(
   '${targetHost}',
   3306,
   'finpilot_migrator',
-  'STRONG_SECRET_MIGRATION_PASS_2026!',
+  '$REPL_USER_PASSWORD',
   'mysql-bin.000001', -- Or auto GTID
   4,
   0
@@ -360,7 +384,7 @@ CHANGE REPLICATION SOURCE TO
   SOURCE_HOST='${targetHost}',
   SOURCE_PORT=3306,
   SOURCE_USER='finpilot_migrator',
-  SOURCE_PASSWORD='STRONG_SECRET_MIGRATION_PASS_2026!',
+  SOURCE_PASSWORD='$REPL_USER_PASSWORD',
   SOURCE_AUTO_POSITION=1,
   SOURCE_SSL=1;
 
@@ -391,13 +415,14 @@ FinPilot MySQL Zero-Loss Reconciliation Tool
 Compares table schemas, row counts, and auto-increment values between AWS MySQL and Target MySQL.
 """
 
+import os
 import sys
 import pymysql
 
 SOURCE_CONFIG = {
     'host': '${sourceHost}',
     'user': 'finpilot_migrator',
-    'password': 'STRONG_SECRET_MIGRATION_PASS_2026!',
+    'password': os.environ.get('REPL_USER_PASSWORD', '$REPL_USER_PASSWORD'),
     'database': '${dbName}',
     'ssl': {'ssl_mode': 'REQUIRED'}
 }
@@ -405,7 +430,7 @@ SOURCE_CONFIG = {
 TARGET_CONFIG = {
     'host': '${targetHost}',
     'user': 'admin',
-    'password': 'TARGET_ADMIN_PASSWORD',
+    'password': os.environ.get('TARGET_DB_PASSWORD', '$TARGET_DB_PASSWORD'),
     'database': '${dbName}',
     'ssl': {'ssl_mode': 'REQUIRED'}
 }

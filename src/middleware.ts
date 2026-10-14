@@ -28,7 +28,7 @@ export function middleware(req: NextRequest) {
   if (
     pathname.startsWith('/_next') ||
     pathname.startsWith('/static') ||
-    pathname.includes('.')
+    /\.(svg|png|jpg|jpeg|gif|webp|ico|css|js|map|woff|woff2|ttf|yaml|yml|txt|xml)$/i.test(pathname)
   ) {
     return NextResponse.next();
   }
@@ -43,7 +43,7 @@ export function middleware(req: NextRequest) {
     hostname.startsWith('admin-');
 
   const sessionCookie = req.cookies.get(SESSION_COOKIE_NAME)?.value;
-  const isAuthenticated = Boolean(sessionCookie);
+  const isAuthenticated = /^[0-9a-f]{24}:[0-9a-f]{32}:[0-9a-f]+$/i.test(sessionCookie || '');
 
   // 3. Subdomain-based routing: On admin subdomain, rewrite root '/' directly to '/admin'
   if (isAdminDomain && pathname === '/') {

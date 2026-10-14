@@ -34,7 +34,8 @@ export interface PermissionCheckResult {
 }
 
 // FinPilot AWS Trust Account ID (Used for cross-account IAM role assumption)
-export const FINPILOT_AWS_ACCOUNT_ID = '123456789012';
+export const FINPILOT_AWS_ACCOUNT_ID =
+  process.env.PLATFORM_AWS_ACCOUNT_ID || process.env.FINPILOT_AWS_ACCOUNT_ID || '123456789012';
 export const DEFAULT_ROLE_NAME = 'FinPilotCrossAccountRole';
 
 export const IAM_TIER_DEFINITIONS: Record<PermissionTier, IamTierDefinition> = {

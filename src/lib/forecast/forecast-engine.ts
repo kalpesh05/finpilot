@@ -63,15 +63,13 @@ export function runMonteCarloForecast(
   const currentYear = now.getFullYear();
   const currentMonth = now.getMonth();
 
-  let cumP10 = 0;
-  let cumP50 = 0;
-  let cumP80 = 0;
-  let cumP95 = 0;
+  let cumMean = 0;
+  let cumVar = 0;
 
   let breachDayP80: number | undefined = undefined;
   let breachDateP80: string | undefined = undefined;
 
-  // Run 90-day stochastic projection (Months 1, 2, 3)
+  // Run 90-day stochastic projection (Months 1, 2, 3) with sqrt(N) variance scaling
   for (let day = 1; day <= 90; day++) {
     const projDate = new Date(currentYear, currentMonth, day);
     const dayOfWeek = projDate.getDay(); // 0 = Sunday, 6 = Saturday
@@ -81,19 +79,18 @@ export function runMonteCarloForecast(
     const dayFactor = isWeekend ? 0.86 : 1.05;
 
     // Daily variance factor based on standard deviations (Z-scores)
-    // P10 = -1.282 * sigma, P50 = 0, P80 = +0.842 * sigma, P95 = +1.645 * sigma
+    // P10 = -1.2816 * stdDev, P50 = 0, P80 = +0.8416 * stdDev, P95 = +1.6449 * stdDev
     const dailyBase = adjustedDailyBurn * dayFactor;
-    const sigma = 0.082; // 8.2% daily volatility
+    const sigma = 0.45; // Daily volatility parameter scaled by sqrt(N) across cumulative horizon
 
-    const dayP10 = dailyBase * (1 - 1.282 * sigma);
-    const dayP50 = dailyBase;
-    const dayP80 = dailyBase * (1 + 0.842 * sigma);
-    const dayP95 = dailyBase * (1 + 1.645 * sigma);
+    cumMean += dailyBase;
+    cumVar += Math.pow(dailyBase * sigma, 2);
+    const cumStdDev = Math.sqrt(cumVar);
 
-    cumP10 += dayP10;
-    cumP50 += dayP50;
-    cumP80 += dayP80;
-    cumP95 += dayP95;
+    const cumP10 = Math.max(0, cumMean - 1.2816 * cumStdDev);
+    const cumP50 = cumMean;
+    const cumP80 = cumMean + 0.8416 * cumStdDev;
+    const cumP95 = cumMean + 1.6449 * cumStdDev;
 
     const dateStr = projDate.toISOString().split('T')[0];
 
@@ -134,17 +131,18 @@ export function runMonteCarloForecast(
   const quarterEndProjectionP50 = day90.p50Amount;
   const quarterEndProjectionP80 = day90.p80Amount;
 
-  // Budget Overrun Alert status
+  // Budget Overrun Alert status & smooth normal-CDF logistic breach probability
   const projectedOverrunAmountP80 = Math.max(0, simulatedMonthEndP80 - effectiveTargetBudget);
-  let status: 'healthy' | 'warning' | 'critical' = 'healthy';
-  let probabilityOfBreachPercent = 22;
+  const day30StdDev = Math.max(1, (simulatedMonthEndP80 - simulatedMonthEndP50) / 0.8416);
+  const zScoreP80 = (simulatedMonthEndP80 - effectiveTargetBudget) / day30StdDev;
+  const rawBreachProb = 100 / (1 + Math.exp(-1.702 * (zScoreP80 + 0.65)));
+  const probabilityOfBreachPercent = Math.max(1, Math.min(99, Math.round(rawBreachProb)));
 
+  let status: 'healthy' | 'warning' | 'critical' = 'healthy';
   if (simulatedMonthEndP80 > effectiveTargetBudget) {
     status = 'critical';
-    probabilityOfBreachPercent = 78;
   } else if (simulatedMonthEndP95 > effectiveTargetBudget) {
     status = 'warning';
-    probabilityOfBreachPercent = 45;
   }
 
   const overrunAlert: BudgetOverrunAlert = {

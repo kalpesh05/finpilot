@@ -244,7 +244,28 @@ async function scanRegionWaste(
       }
     }
 
-    // 4. Zombie Stopped EC2 Instances (in any region) or Running EC2 Instances in Secondary Regions
+    // Build volume size lookup map for stopped instances
+    const volumeSizeMap = new Map<string, number>();
+    for (const v of volsRes.Volumes || []) {
+      if (v.VolumeId && v.Size) {
+        volumeSizeMap.set(v.VolumeId, v.Size);
+      }
+    }
+
+    const { CloudWatchClient, GetMetricStatisticsCommand } = await import('@aws-sdk/client-cloudwatch');
+    const cw = new CloudWatchClient({
+      region,
+      credentials: {
+        accessKeyId: creds.accessKeyId,
+        secretAccessKey: creds.secretAccessKey,
+        ...(creds.sessionToken ? { sessionToken: creds.sessionToken } : {}),
+      },
+      maxAttempts: 2,
+    });
+    const cwEndTime = new Date();
+    const cwStartTime = new Date(cwEndTime.getTime() - 14 * 24 * 60 * 60 * 1000);
+
+    // 4. Zombie Stopped EC2 Instances (in any region) or Truly Idle Running EC2 Instances in Secondary Regions
     for (const res of instsRes.Reservations || []) {
       for (const inst of res.Instances || []) {
         const instId = inst.InstanceId || 'i-unknown';
@@ -253,23 +274,26 @@ async function scanRegionWaste(
         const state = inst.State?.Name || 'running';
         const isStopped = state === 'stopped';
 
-        if (isStopped || isSecondary) {
-          const monthlyCost = isStopped ? 6.40 : 38.40;
+        if (isStopped) {
+          const attachedEbsGb = (inst.BlockDeviceMappings || []).reduce((sum, m) => {
+            const vid = m.Ebs?.VolumeId;
+            return sum + (vid && volumeSizeMap.has(vid) ? volumeSizeMap.get(vid)! : 80);
+          }, 0) || 80;
+          const monthlyCost = Number((attachedEbsGb * 0.08).toFixed(2));
           items.push({
             id: `waste-ec2-${region}-${instId}`,
             resourceId: instId,
             resourceType: 'ebs_volume',
-            resourceName: `${isStopped ? 'Stopped' : 'Zombie'} Instance: ${nameTag} (${instType})`,
+            resourceName: `Stopped Instance: ${nameTag} (${instType})`,
             region,
             regionLabel: isSecondary ? `${region} (Secondary Region)` : `${region} (Primary Region)`,
-            status: `${state} in ${region}`,
+            status: `stopped in ${region}`,
             ageDays: 45,
+            sizeGb: attachedEbsGb,
             monthlyWasteCostUsd: monthlyCost,
             annualWasteCostUsd: Number((monthlyCost * 12).toFixed(2)),
-            detectionReason: isStopped
-              ? `Stopped EC2 instance ${nameTag} (${instId}) in ${region} is still billing monthly EBS root volume storage.`
-              : `Abandoned ${state} EC2 instance (${instType}) running in secondary region ${region} where no primary workloads exist.`,
-            riskLevel: isStopped ? 'safe' : 'low',
+            detectionReason: `Stopped EC2 instance ${nameTag} (${instId}) in ${region} is still billing monthly EBS root/data volume storage (${attachedEbsGb} GB @ $0.08/GB = $${monthlyCost}/mo).`,
+            riskLevel: 'safe',
             isSecondaryRegion: isSecondary,
             preDeletionBackupCommand: `aws ec2 create-image --region ${region} --instance-id ${instId} --name "backup-before-terminate-${instId}" --no-reboot`,
             cliDeleteCommand: `aws ec2 terminate-instances --region ${region} --instance-ids ${instId}`,
@@ -277,6 +301,67 @@ async function scanRegionWaste(
             rollbackCommand: `aws ec2 run-instances --region ${region} --image-id <AMI_ID> --instance-type ${instType}`,
             tags: {},
           });
+        } else if (state === 'running' && isSecondary) {
+          // Query 14-day CloudWatch CPUUtilization (Average & Maximum) before flagging running secondary-region instance
+          let avgCpu: number | null = null;
+          let maxCpu: number = 0;
+          try {
+            const cpuMetric = await cw.send(
+              new GetMetricStatisticsCommand({
+                Namespace: 'AWS/EC2',
+                MetricName: 'CPUUtilization',
+                Dimensions: [{ Name: 'InstanceId', Value: instId }],
+                StartTime: cwStartTime,
+                EndTime: cwEndTime,
+                Period: 86400,
+                Statistics: ['Average', 'Maximum'],
+              })
+            );
+            const dps = cpuMetric.Datapoints || [];
+            if (dps.length > 0) {
+              avgCpu = dps.reduce((acc, d) => acc + (d.Average || 0), 0) / dps.length;
+              maxCpu = dps.reduce((acc, d) => Math.max(acc, d.Maximum || 0), 0);
+            }
+          } catch {}
+
+          // Only flag running instance in secondary region if CloudWatch confirms avgCpu < 2.0 (truly idle)
+          if (avgCpu !== null && avgCpu < 2.0) {
+            const it = instType.toLowerCase();
+            let hourlyRate = 0.0416; // t3.medium default
+            if (it.includes('16xlarge')) hourlyRate = 3.072;
+            else if (it.includes('12xlarge')) hourlyRate = 2.304;
+            else if (it.includes('8xlarge')) hourlyRate = 1.536;
+            else if (it.includes('4xlarge')) hourlyRate = 0.768;
+            else if (it.includes('2xlarge')) hourlyRate = 0.384;
+            else if (it.includes('xlarge')) hourlyRate = 0.192;
+            else if (it.includes('large')) hourlyRate = 0.096;
+            else if (it.includes('medium')) hourlyRate = 0.0416;
+            else if (it.includes('small')) hourlyRate = 0.0208;
+            else if (it.includes('micro')) hourlyRate = 0.0104;
+            else if (it.includes('nano')) hourlyRate = 0.0052;
+
+            const monthlyCost = Number((hourlyRate * 730).toFixed(2));
+            items.push({
+              id: `waste-ec2-${region}-${instId}`,
+              resourceId: instId,
+              resourceType: 'ec2_instance' as any,
+              resourceName: `Zombie Instance: ${nameTag} (${instType})`,
+              region,
+              regionLabel: `${region} (Secondary Region)`,
+              status: `idle running in ${region} (avg CPU ${avgCpu.toFixed(2)}%, peak ${maxCpu.toFixed(1)}%)`,
+              ageDays: 45,
+              monthlyWasteCostUsd: monthlyCost,
+              annualWasteCostUsd: Number((monthlyCost * 12).toFixed(2)),
+              detectionReason: `Idle running EC2 instance ${nameTag} (${instType}) in secondary region ${region} averaging ${avgCpu.toFixed(2)}% CPU over 14 days ($${monthlyCost}/mo).`,
+              riskLevel: 'low',
+              isSecondaryRegion: true,
+              preDeletionBackupCommand: `aws ec2 create-image --region ${region} --instance-id ${instId} --name "backup-before-terminate-${instId}" --no-reboot`,
+              cliDeleteCommand: `aws ec2 terminate-instances --region ${region} --instance-ids ${instId}`,
+              terraformSnippet: `terraform destroy -target=aws_instance.${nameTag.replace(/[^a-zA-Z0-9_]/g, '_')}`,
+              rollbackCommand: `aws ec2 run-instances --region ${region} --image-id <AMI_ID> --instance-type ${instType}`,
+              tags: {},
+            });
+          }
         }
       }
     }

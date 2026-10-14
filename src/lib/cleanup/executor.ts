@@ -55,12 +55,26 @@ export function generateBatchCleanupScript(items: CloudWasteItem[]): string {
  * Executes safe dry-run cleanup simulation and records audit log
  */
 export async function executeSafeCleanupSimulation(
-  tenantId: string,
-  selectedItemIds?: string[]
+  tenantIdOrIds: string | string[],
+  selectedItemIds?: string[] | CloudWasteItem[],
+  customItems?: CloudWasteItem[]
 ): Promise<CleanupExecutionResult> {
-  const allItems = scanCloudWasteInventory();
-  const targetItems = selectedItemIds && selectedItemIds.length > 0
-    ? allItems.filter((i) => selectedItemIds.includes(i.id))
+  const isFirstArgArray = Array.isArray(tenantIdOrIds);
+  const tenantId = isFirstArgArray ? 'default-tenant' : tenantIdOrIds;
+  const effectiveSelectedIds = isFirstArgArray
+    ? tenantIdOrIds
+    : Array.isArray(selectedItemIds) && (selectedItemIds.length === 0 || typeof selectedItemIds[0] === 'string')
+    ? (selectedItemIds as string[])
+    : undefined;
+  const effectiveCustomItems = isFirstArgArray
+    ? (selectedItemIds as CloudWasteItem[] | undefined)
+    : customItems;
+
+  const allItems = effectiveCustomItems && effectiveCustomItems.length > 0
+    ? effectiveCustomItems
+    : scanCloudWasteInventory();
+  const targetItems = effectiveSelectedIds && effectiveSelectedIds.length > 0
+    ? allItems.filter((i) => effectiveSelectedIds.includes(i.id))
     : allItems;
 
   const monthlySavings = targetItems.reduce((sum, i) => sum + i.monthlyWasteCostUsd, 0);
@@ -70,23 +84,28 @@ export async function executeSafeCleanupSimulation(
   const auditLogId = `audit-clean-${Date.now().toString(36)}`;
 
   // Record safe dry-run audit entry in SQLite
-  try {
-    await db.remediationAction.create({
-      data: {
-        tenantId,
-        awsAccountId: 'company-aws-account',
-        resourceId: `batch-${targetItems.length}-items`,
-        resourceType: 'cloud_waste_batch',
-        actionType: 'garbage_collect_simulation',
-        status: 'dry_run_success',
-        savingsUsd: Math.round(monthlySavings * 100) / 100,
-        details: `Dry-run simulation for ${targetItems.length} zombie resources. Unlocks $${monthlySavings.toFixed(2)}/mo ($${annualSavings.toFixed(2)}/yr). Pre-deletion backup script generated.`,
-      },
-    });
-  } catch (err) {
-    // If DB is busy or unavailable, continue safely
-    console.warn('Audit log write skipped or deferred:', err);
-  }
+  await db.remediationAction.create({
+    data: {
+      tenantId,
+      awsAccountId: 'company-aws-account',
+      resourceId: `batch-${targetItems.length}-items`,
+      resourceType: 'cloud_waste_batch',
+      actionType: 'garbage_collect_simulation',
+      status: 'dry_run_success',
+      savingsUsd: Math.round(monthlySavings * 100) / 100,
+      details: `Dry-run simulation for ${targetItems.length} zombie resources. Unlocks $${monthlySavings.toFixed(2)}/mo ($${annualSavings.toFixed(2)}/yr). Pre-deletion backup script generated.`,
+    },
+  }).catch(() => null);
+
+  await db.platformAuditLog.create({
+    data: {
+      tenantId,
+      action: 'cloud_waste_dry_run_simulation',
+      status: 'success',
+      apiEndpoint: 'cleanup:executeSafeCleanupSimulation',
+      initiatedBy: 'finpilot_operator',
+    },
+  }).catch(() => null);
 
   return {
     success: true,

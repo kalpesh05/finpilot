@@ -74,16 +74,33 @@ export default function ActionRankedHomeDeck({ actions }: ActionRankedHomeDeckPr
 
   const generateJiraTask = (item: RankedActionItem) => {
     const telemetry = item.utilizationEvidence.map((e) => `* **${e.label}:** \`${e.value}\``).join('\n');
+    const procedureMd =
+      item.procedureSteps && item.procedureSteps.length > 0
+        ? `\n#### 🛠️ Step-by-Step Procedure:\n${item.procedureSteps.map((s, i) => `${i + 1}. ${s.replace(/^\d+\.\s*/, '')}`).join('\n')}\n`
+        : '';
+    const prosMd =
+      item.pros && item.pros.length > 0
+        ? `\n#### ✅ Pros & Performance Gains:\n${item.pros.map((p) => `* ${p}`).join('\n')}\n`
+        : '';
+    const caveatsMd =
+      item.consAndCaveats && item.consAndCaveats.length > 0
+        ? `\n#### ⚠️ Caveats & Cons to Check:\n${item.consAndCaveats.map((c) => `* ${c}`).join('\n')}\n`
+        : '';
+    const refsMd =
+      item.referenceLinks && item.referenceLinks.length > 0
+        ? `\n#### 🔗 References:\n${item.referenceLinks.map((r) => `* [${r.label}](${r.url})`).join('\n')}\n`
+        : '';
+
     return `### [AWS Cost Optimization] ${item.title}
 
 * **Estimated Savings:** $${formatUsd(item.monthlySavingsUsd)}/month ($${formatUsd(item.annualSavingsUsd)}/year)
 * **Confidence Level:** ${item.confidencePercent}%
 * **Risk Tier / Safety:** ${item.riskTier} (Zero Downtime, Reversible within 24h)
 * **Service Module:** ${item.moduleLabel}
-
+${item.performanceImpact ? `* **Performance Impact:** ${item.performanceImpact}\n` : ''}
 #### 💡 Business Rationale:
 ${item.plainEnglishWhy}
-
+${procedureMd}${prosMd}${caveatsMd}${refsMd}
 #### 📊 CloudWatch Evidence:
 ${telemetry}
 
@@ -452,7 +469,72 @@ ${item.rollbackCommand}
                         <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
                           {item.plainEnglishWhy}
                         </p>
+                        {item.performanceImpact && (
+                          <div className="mt-2 pt-2 border-t border-slate-800/80 text-xs text-cyan-300 flex items-start gap-2">
+                            <Zap className="w-3.5 h-3.5 text-cyan-400 shrink-0 mt-0.5" />
+                            <span>
+                              <strong className="text-white">Performance Impact:</strong> {item.performanceImpact}
+                            </span>
+                          </div>
+                        )}
                       </div>
+
+                      {/* Pros & Caveats / Cons Advisory */}
+                      {((item.pros && item.pros.length > 0) || (item.consAndCaveats && item.consAndCaveats.length > 0)) && (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                          {item.pros && item.pros.length > 0 && (
+                            <div className="rounded-xl bg-emerald-950/20 border border-emerald-800/40 p-3.5 space-y-1.5">
+                              <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Pros &amp; Performance Gains
+                              </span>
+                              <ul className="space-y-1 text-slate-200">
+                                {item.pros.map((pro, pIdx) => (
+                                  <li key={pIdx} className="flex items-start gap-1.5 leading-relaxed">
+                                    <span className="text-emerald-400 font-bold mt-0.5">✓</span>
+                                    <span>{pro}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+
+                          {item.consAndCaveats && item.consAndCaveats.length > 0 && (
+                            <div className="rounded-xl bg-amber-950/20 border border-amber-800/40 p-3.5 space-y-1.5">
+                              <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+                                <AlertTriangle className="w-3.5 h-3.5" />
+                                Caveats &amp; Cons (Intelligent DevOps Check)
+                              </span>
+                              <ul className="space-y-1 text-slate-200">
+                                {item.consAndCaveats.map((con, cIdx) => (
+                                  <li key={cIdx} className="flex items-start gap-1.5 leading-relaxed">
+                                    <span className="text-amber-400 font-bold mt-0.5">⚠</span>
+                                    <span>{con}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {item.referenceLinks && item.referenceLinks.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="text-[11px] font-semibold text-slate-400">References &amp; Proof:</span>
+                          {item.referenceLinks.map((ref, rIdx) => (
+                            <a
+                              key={rIdx}
+                              href={ref.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-cyan-400 border border-slate-800 transition-colors"
+                            >
+                              <span>{ref.label}</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          ))}
+                        </div>
+                      )}
 
                       {/* Safety & Action Card for Non-Tech / Founders */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
@@ -472,7 +554,7 @@ ${item.rollbackCommand}
                             Delegate to Your Engineering Team
                           </span>
                           <p className="text-xs text-slate-300">
-                            Don&apos;t run scripts yourself? Generate a complete task with CLI and proof ready to paste into Jira or Slack.
+                            Don&apos;t run scripts yourself? Generate a complete task with CLI, procedure, pros/cons, and proof ready to paste into Jira or Slack.
                           </p>
                           <button
                             type="button"
@@ -490,6 +572,53 @@ ${item.rollbackCommand}
                   {/* TAB 2: DevOps & IaC Blueprint */}
                   {currentTab === 'devops' && (
                     <div className="space-y-4 animate-in fade-in duration-150">
+                      {/* Step-by-Step Procedure */}
+                      {item.procedureSteps && item.procedureSteps.length > 0 && (
+                        <div className="rounded-xl bg-slate-900/80 border border-blue-500/20 p-3.5 space-y-2">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-blue-400 flex items-center gap-1.5">
+                            <Terminal className="w-3.5 h-3.5" />
+                            Step-by-Step DevOps Execution Procedure:
+                          </span>
+                          <ol className="space-y-1 text-xs text-slate-200 list-decimal list-inside">
+                            {item.procedureSteps.map((step, sIdx) => (
+                              <li key={sIdx} className="leading-relaxed">
+                                {step.replace(/^\d+\.\s*/, '')}
+                              </li>
+                            ))}
+                          </ol>
+                        </div>
+                      )}
+
+                      {/* Pros & Caveats in DevOps Tab */}
+                      {((item.pros && item.pros.length > 0) || (item.consAndCaveats && item.consAndCaveats.length > 0)) && (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                          {item.pros && item.pros.length > 0 && (
+                            <div className="rounded-xl bg-emerald-950/20 border border-emerald-800/40 p-3 space-y-1">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 block">
+                                ✓ Pros &amp; Performance Gains
+                              </span>
+                              <ul className="space-y-1 text-slate-200">
+                                {item.pros.map((pro, pIdx) => (
+                                  <li key={pIdx} className="leading-relaxed">• {pro}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                          {item.consAndCaveats && item.consAndCaveats.length > 0 && (
+                            <div className="rounded-xl bg-amber-950/20 border border-amber-800/40 p-3 space-y-1">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400 block">
+                                ⚠ Cons &amp; Production Caveats
+                              </span>
+                              <ul className="space-y-1 text-slate-200">
+                                {item.consAndCaveats.map((con, cIdx) => (
+                                  <li key={cIdx} className="leading-relaxed">• {con}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
                       {/* CloudWatch Utilization Evidence */}
                       <div>
                         <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-2">

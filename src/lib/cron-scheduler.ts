@@ -59,10 +59,14 @@ export async function runDailyFinOpsSyncAndAlert(targetTenantId?: string): Promi
         orderBy: { usageDate: 'desc' },
       });
 
-      // Calculate total 30-day spend
-      runResult.totalSpendAnalyzed = Math.round(
-        snapshots.reduce((acc, curr) => acc + curr.amountUsd, 0) * 100
-      ) / 100;
+      // Calculate total 30-day spend (strictly bounded to trailing 30 days)
+      const thirtyDaysAgo = new Date();
+      thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+      const thirtyDaysAgoStr = thirtyDaysAgo.toISOString().split('T')[0];
+      const recent30dSnapshots = snapshots.filter((s) => s.usageDate >= thirtyDaysAgoStr);
+
+      runResult.totalSpendAnalyzed =
+        Math.round(recent30dSnapshots.reduce((acc, curr) => acc + curr.amountUsd, 0) * 100) / 100;
 
       // 2. Anomaly Detection: Group spend by day
       const dailySpendMap = new Map<string, number>();

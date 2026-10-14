@@ -252,20 +252,22 @@ export async function auditTenantResilience(tenantId: string): Promise<Resilienc
   const strategies = getDrStrategies(2500);
 
   // Persist latest audit to DB
-  await db.resilienceAudit.create({
-    data: {
-      tenantId,
-      overallScore,
-      resilienceGrade,
-      currentRtoHours: 4.0,
-      currentRpoMinutes: 60.0,
-      spofCount: spofFindings.length,
-      crossAzLeakageUsd,
-      recommendedStrategy: 'Warm Standby',
-      drOverheadMonthlyUsd: 185.00,
-      findingsJson: JSON.stringify(spofFindings),
-    },
-  });
+  await db.resilienceAudit
+    .create({
+      data: {
+        tenantId,
+        overallScore,
+        resilienceGrade,
+        currentRtoHours: 4.0,
+        currentRpoMinutes: 60.0,
+        spofCount: spofFindings.length,
+        crossAzLeakageUsd,
+        recommendedStrategy: 'Warm Standby',
+        drOverheadMonthlyUsd: 185.0,
+        findingsJson: JSON.stringify(spofFindings),
+      },
+    })
+    .catch(() => null);
 
   return {
     overallScore,

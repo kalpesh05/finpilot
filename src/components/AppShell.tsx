@@ -110,9 +110,9 @@ export default function AppShell({
       <PersonaProvider>
         <ToastProvider>
           <ChatProvider>
-            <div className="flex h-screen overflow-hidden bg-[#090d16]">
+            <div className="flex h-screen overflow-hidden bg-[#090d16] print:block print:h-auto print:overflow-visible print:bg-white">
             {/* ── Desktop Sidebar ───────────────────────────────────────────────── */}
-            <div className="hidden md:flex">
+            <div className="hidden md:flex print:hidden">
               <Sidebar
                 connectionStatus={connectionStatus}
                 isDemoMode={isDemoMode}
@@ -127,10 +127,10 @@ export default function AppShell({
             {isMobileOpen && (
               <>
                 <div
-                  className="fixed inset-0 bg-black/60 z-40 backdrop-blur-sm md:hidden"
+                  className="fixed inset-0 bg-black/60 z-40 backdrop-blur-sm md:hidden print:hidden"
                   onClick={() => setIsMobileOpen(false)}
                 />
-                <div className="fixed inset-y-0 left-0 z-50 w-64 md:hidden">
+                <div className="fixed inset-y-0 left-0 z-50 w-64 md:hidden print:hidden">
                   <Sidebar
                     connectionStatus={connectionStatus}
                     isDemoMode={isDemoMode}
@@ -144,17 +144,19 @@ export default function AppShell({
             )}
 
             {/* ── Main App Content ─────────────────────────────────────────────── */}
-            <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-              <Header
-                onMenuClick={() => setIsMobileOpen((prev) => !prev)}
-                connectionStatus={connectionStatus}
-                isDemoMode={isDemoMode}
-                supportTier={supportTier}
-              />
+            <div className="flex-1 flex flex-col min-w-0 overflow-hidden print:block print:h-auto print:overflow-visible">
+              <div className="print:hidden">
+                <Header
+                  onMenuClick={() => setIsMobileOpen((prev) => !prev)}
+                  connectionStatus={connectionStatus}
+                  isDemoMode={isDemoMode}
+                  supportTier={supportTier}
+                />
+              </div>
 
               {/* AWS Basic Plan Upgrade Banner */}
               {isBasicPlan && showSupportTip && (
-                <div className="bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent border-b border-amber-500/20 px-4 py-2 flex items-center justify-between text-xs text-amber-300">
+                <div className="print:hidden bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent border-b border-amber-500/20 px-4 py-2 flex items-center justify-between text-xs text-amber-300">
                   <div className="flex items-center space-x-2">
                     <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                     <span>
@@ -180,18 +182,20 @@ export default function AppShell({
               )}
 
               {/* ── Page Canvas ─────────────────────────────────────────────────── */}
-              <main className="flex-1 overflow-y-auto overflow-x-hidden">
-                <div className="max-w-[1440px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-7">
+              <main className="flex-1 overflow-y-auto overflow-x-hidden print:overflow-visible print:h-auto">
+                <div className="max-w-[1440px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-7 print:max-w-none print:p-0">
                   {children}
                 </div>
               </main>
             </div>
           </div>
-          <ToastContainer />
-          <CommandPalette />
-          <FirstRunModal />
-          <AmbientCopilotDrawer />
-          <DevDataSourceInspector />
+          <div className="print:hidden">
+            <ToastContainer />
+            <CommandPalette />
+            <FirstRunModal />
+            <AmbientCopilotDrawer />
+            <DevDataSourceInspector />
+          </div>
           </ChatProvider>
         </ToastProvider>
       </PersonaProvider>

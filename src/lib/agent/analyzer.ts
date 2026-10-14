@@ -129,10 +129,17 @@ export function analyzeServerWaste(server: ServerTelemetryPayload): ServerWasteA
     remediationSnippet = `# Backup configs and terminate node to save $${currentCost}/mo immediately`;
   } else if (isOverprovisioned) {
     recommendedAction = 'Downsize to Lightweight Spec or Hetzner VPS';
-    recommendedTarget = 'Hetzner CPX21 (3 vCPU, 4GB RAM) or AWS Lightsail';
-    recommendedCost = 14.50;
+    if (server.memory.usedMb <= 2867) {
+      recommendedTarget = 'Hetzner CPX21 (3 vCPU, 4GB RAM) or AWS Lightsail';
+      recommendedCost = 14.50;
+    } else {
+      const targetRamGb = Math.max(8, Math.ceil((server.memory.usedMb / 0.6) / 1024));
+      const targetVcpu = Math.max(4, Math.ceil(targetRamGb / 2));
+      recommendedTarget = `Right-sized VPS (${targetVcpu} vCPU, ${targetRamGb}GB RAM)`;
+      recommendedCost = Math.min(currentCost * 0.25, Math.max(24.50, targetRamGb * 2.5));
+    }
     plainEnglish = `Allocated ${server.memory.totalMb / 1024} GB RAM, but workload only consumes ${(server.memory.usedMb / 1024).toFixed(1)} GB (${server.memory.usagePercent}%). Downsizing preserves identical performance while cutting spend by ${(100 - (recommendedCost / currentCost * 100)).toFixed(0)}%.`;
-    remediationSnippet = `# Downsize VPS tier to match actual baseline of ${Math.ceil(server.memory.usedMb / 1024)}GB RAM`;
+    remediationSnippet = `# Downsize VPS tier to match actual baseline of ${Math.ceil((server.memory.usedMb / 0.6) / 1024)}GB RAM`;
   }
 
   const monthlySavings = Math.max(currentCost - recommendedCost, 0);

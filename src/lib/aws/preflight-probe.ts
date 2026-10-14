@@ -120,8 +120,8 @@ export async function runLivePreflightProbes(options: PreflightOptions): Promise
       });
     } else {
       // Demo / simulated baseline validation
-      targetAccountId = '683398733618';
-      targetArn = 'arn:aws:iam::683398733618:role/FinPilotCrossAccountRole';
+      targetAccountId = '111122223333';
+      targetArn = 'arn:aws:iam::111122223333:role/FinPilotCrossAccountRole';
 
       probes.push({
         id: 'probe-sts',

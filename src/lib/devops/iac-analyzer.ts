@@ -99,7 +99,9 @@ function calculateResourceCost(type: string, spec: Record<string, any>): number 
     const base = EC2_MONTHLY_RATES[instType] || 45.00;
     // Add root volume if specified
     const rootVolGb = spec.root_block_device?.volume_size || spec.BlockDeviceMappings?.[0]?.Ebs?.VolumeSize || 20;
-    const volCost = rootVolGb * 0.08;
+    const rootVolType = (spec.root_block_device?.volume_type || spec.BlockDeviceMappings?.[0]?.Ebs?.VolumeType || 'gp3').toLowerCase();
+    const rootVolRate = rootVolType === 'gp2' ? 0.10 : 0.08;
+    const volCost = rootVolGb * rootVolRate;
     return Number((base + volCost).toFixed(2));
   }
 
@@ -274,15 +276,16 @@ export function evaluateFinOpsPolicies(changes: IacResourceChange[]): PolicyViol
     const spec = res.specDetails || {};
     const tags = res.tags || {};
 
-    // 1. FINOPS-001: Legacy gp2 storage
+    // 1. FINOPS-001: Legacy gp2 storage (20% savings switching $0.10/GB -> $0.08/GB gp3)
     if (type.includes('volume') || type.includes('block_device')) {
       const volType = (spec.type || spec.VolumeType || spec.volume_type || '').toLowerCase();
       if (volType === 'gp2') {
+        const gp3SavingsUsd = Math.round(res.projectedMonthlyCost * 0.20 * 100) / 100;
         violations.push({
           ruleId: 'FINOPS-001',
           severity: 'critical',
           title: 'Legacy GP2 Storage Deprecated',
-          message: `Resource '${res.address}' specifies legacy gp2 storage. gp3 provides 20% cost savings with higher baseline 3,000 IOPS.`,
+          message: `Resource '${res.address}' specifies legacy gp2 storage. gp3 provides 20% cost savings ($${gp3SavingsUsd.toFixed(2)}/mo saved) with higher baseline 3,000 IOPS.`,
           resourceAddress: res.address,
           remediation: 'Change `type = "gp2"` to `type = "gp3"` in the Terraform/CloudFormation resource block.',
         });
@@ -376,7 +379,7 @@ export function generatePrCommentMarkdown(
 
   const deltaFormatted =
     result.delta > 0
-      ? `+S$${result.delta.toFixed(2)}/mo (+${result.percent.toFixed(1)}%)`
+      ? `+$${result.delta.toFixed(2)}/mo (+${result.percent.toFixed(1)}%)`
       : result.delta < 0
       ? `-$${Math.abs(result.delta).toFixed(2)}/mo (${result.percent.toFixed(1)}%)`
       : '$0.00/mo (0.0%)';

@@ -41,7 +41,10 @@ export async function assumeCustomerRole(
   roleArn: string,
   encryptedExternalId: string
 ): Promise<AssumedCredentials> {
-  const externalId = decryptString(encryptedExternalId);
+  const externalId =
+    encryptedExternalId.split(':').length === 3
+      ? decryptString(encryptedExternalId)
+      : encryptedExternalId;
 
   // Use platform credentials or default environment credentials
   const sts = new STSClient({

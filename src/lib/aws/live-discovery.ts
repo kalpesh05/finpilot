@@ -8,9 +8,9 @@ import {
   ListObjectsV2Command,
 } from '@aws-sdk/client-s3';
 import { EC2Client, DescribeInstancesCommand, DescribeVolumesCommand, DescribeAddressesCommand, DescribeSnapshotsCommand } from '@aws-sdk/client-ec2';
-import { LambdaClient, ListFunctionsCommand } from '@aws-sdk/client-lambda';
+import { LambdaClient, ListFunctionsCommand, ListProvisionedConcurrencyConfigsCommand } from '@aws-sdk/client-lambda';
 import { ElastiCacheClient, DescribeCacheClustersCommand } from '@aws-sdk/client-elasticache';
-import { ECSClient, ListClustersCommand, DescribeClustersCommand, ListServicesCommand, DescribeServicesCommand } from '@aws-sdk/client-ecs';
+import { ECSClient, ListClustersCommand, DescribeClustersCommand, ListServicesCommand, DescribeServicesCommand, DescribeTaskDefinitionCommand } from '@aws-sdk/client-ecs';
 import { EKSClient, ListClustersCommand as EksListClustersCommand, DescribeClusterCommand } from '@aws-sdk/client-eks';
 import { CloudWatchClient, DescribeAlarmsCommand, GetMetricStatisticsCommand } from '@aws-sdk/client-cloudwatch';
 import { AssumedCredentials } from './sts-client';
@@ -56,7 +56,7 @@ export async function fetchLiveS3Buckets(
   }
 
   try {
-    const effectiveDefaultRegion = region === 'us-east-1' ? 'ap-southeast-1' : region;
+    const effectiveDefaultRegion = region || 'us-east-1';
     const s3 = new S3Client({
       region: effectiveDefaultRegion,
       followRegionRedirects: true,
@@ -396,21 +396,72 @@ export async function fetchLiveEc2Fleet(
       credentials: createAwsCredentials(creds),
       maxAttempts: 2,
     });
+    const cw = new CloudWatchClient({
+      region,
+      credentials: createAwsCredentials(creds),
+      maxAttempts: 2,
+    });
 
-    const res = await ec2.send(
-      new DescribeInstancesCommand({
-        Filters: [{ Name: 'instance-state-name', Values: ['running'] }],
-      })
-    );
+    const allReservations: any[] = [];
+    let nextToken: string | undefined = undefined;
+    do {
+      const res: any = await ec2.send(
+        new DescribeInstancesCommand({
+          Filters: [{ Name: 'instance-state-name', Values: ['running'] }],
+          NextToken: nextToken,
+        })
+      );
+      if (res.Reservations) {
+        allReservations.push(...res.Reservations);
+      }
+      nextToken = res.NextToken;
+    } while (nextToken);
+
+    // Collect attached volume IDs to inspect actual volumeType and sizeGb
+    const volumeIds: string[] = [];
+    for (const reservation of allReservations) {
+      for (const inst of reservation.Instances || []) {
+        for (const m of inst.BlockDeviceMappings || []) {
+          if (m.Ebs?.VolumeId) {
+            volumeIds.push(m.Ebs.VolumeId);
+          }
+        }
+      }
+    }
+
+    const volumeDetailsMap = new Map<string, { volumeType: string; sizeGb: number }>();
+    if (volumeIds.length > 0) {
+      try {
+        let volToken: string | undefined = undefined;
+        do {
+          const volRes: any = await ec2.send(
+            new DescribeVolumesCommand({
+              VolumeIds: volumeIds.slice(0, 200),
+              NextToken: volToken,
+            })
+          );
+          for (const v of volRes.Volumes || []) {
+            if (v.VolumeId) {
+              volumeDetailsMap.set(v.VolumeId, {
+                volumeType: v.VolumeType || 'gp3',
+                sizeGb: v.Size || 30,
+              });
+            }
+          }
+          volToken = volRes.NextToken;
+        } while (volToken);
+      } catch {}
+    }
+
     const instances: Ec2InstanceInventory[] = [];
 
-    for (const reservation of res.Reservations || []) {
+    for (const reservation of allReservations) {
       for (const inst of reservation.Instances || []) {
         const status = inst.State?.Name || 'running';
         if (status !== 'running') continue;
 
         const instanceId = inst.InstanceId || 'i-unknown';
-        const nameTag = inst.Tags?.find((t) => t.Key === 'Name')?.Value;
+        const nameTag = inst.Tags?.find((t: any) => t.Key === 'Name')?.Value;
         const instanceName = nameTag || instanceId;
         const instanceType = inst.InstanceType || 't3.medium';
         const arch: CpuArchitecture = inst.Architecture === 'arm64' ? 'arm64' : 'x86_64';
@@ -460,7 +511,7 @@ export async function fetchLiveEc2Fleet(
           region: az,
           vpcId: inst.VpcId || 'vpc-main',
           subnetId: inst.SubnetId || 'subnet-main',
-          securityGroupIds: (inst.SecurityGroups || []).map((s) => s.GroupId || '').filter(Boolean),
+          securityGroupIds: (inst.SecurityGroups || []).map((s: any) => s.GroupId || '').filter(Boolean),
           ingress: {
             type: inst.PublicIpAddress ? 'elastic_ip' : 'internal_only',
             summary: inst.PublicIpAddress ? `Public IPv4 (${inst.PublicIpAddress})` : 'Private VPC Subnet',
@@ -473,16 +524,52 @@ export async function fetchLiveEc2Fleet(
             packagesCount: 42,
             hasProprietaryX86Binary: false,
             mountedVolumes: (inst.BlockDeviceMappings || [])
-              .filter((m) => Boolean(m.Ebs?.VolumeId))
-              .map((m) => ({
-                mountPoint: m.DeviceName || '/dev/xvda',
-                sizeGb: 30,
-                volumeType: 'gp2',
-              })),
+              .filter((m: any) => Boolean(m.Ebs?.VolumeId))
+              .map((m: any) => {
+                const volId = m.Ebs?.VolumeId || '';
+                const volSpec = volumeDetailsMap.get(volId);
+                return {
+                  mountPoint: m.DeviceName || '/dev/xvda',
+                  sizeGb: volSpec?.sizeGb || 30,
+                  volumeType: volSpec?.volumeType || 'gp3',
+                };
+              }),
           },
           tags: tagMap,
         });
       }
+    }
+
+    // Query 14-day CloudWatch CPUUtilization (Average & Maximum) in parallel batches
+    const endTime = new Date();
+    const startTime = new Date(endTime.getTime() - 14 * 24 * 60 * 60 * 1000);
+    const batchSize = 10;
+    for (let i = 0; i < instances.length; i += batchSize) {
+      const batch = instances.slice(i, i + batchSize);
+      await Promise.all(
+        batch.map(async (instObj) => {
+          try {
+            const cwRes = await cw.send(
+              new GetMetricStatisticsCommand({
+                Namespace: 'AWS/EC2',
+                MetricName: 'CPUUtilization',
+                Dimensions: [{ Name: 'InstanceId', Value: instObj.instanceId }],
+                StartTime: startTime,
+                EndTime: endTime,
+                Period: 86400,
+                Statistics: ['Average', 'Maximum'],
+              })
+            );
+            const dps = cwRes.Datapoints || [];
+            if (dps.length > 0) {
+              const avgSum = dps.reduce((acc, d) => acc + (d.Average || 0), 0);
+              const maxPeak = dps.reduce((acc, d) => Math.max(acc, d.Maximum || 0), 0);
+              (instObj as any).cpuUtilizationAvg = Number((avgSum / dps.length).toFixed(2));
+              (instObj as any).cpuUtilizationPeak = Number(maxPeak.toFixed(2));
+            }
+          } catch {}
+        })
+      );
     }
 
     return instances;
@@ -513,20 +600,30 @@ export async function fetchLiveCloudWaste(
 
     const wasteItems: CloudWasteItem[] = [];
 
-    // A. Inspect ALL EBS Volumes:
+    // A. Inspect ALL EBS Volumes (paginated):
     //    1) Detached volumes (100% waste)
-    //    2) Attached legacy gp2 volumes or io1/io2 volumes (20%+ online savings by converting to gp3, even $0.40/mo!)
+    //    2) Attached legacy gp2 volumes or io1/io2 volumes (with 334GB+ throughput parity accounted for)
+    //    3) Attached gp3 volumes with over-provisioned IOPS (> 3000) or Throughput (> 125 MB/s)
     try {
-      const volRes = await ec2.send(new DescribeVolumesCommand({}));
-      for (const vol of volRes.Volumes || []) {
+      const allVolumes: any[] = [];
+      let volNextToken: string | undefined = undefined;
+      do {
+        const volRes: any = await ec2.send(new DescribeVolumesCommand({ NextToken: volNextToken }));
+        if (volRes.Volumes) {
+          allVolumes.push(...volRes.Volumes);
+        }
+        volNextToken = volRes.NextToken;
+      } while (volNextToken);
+
+      for (const vol of allVolumes) {
         const volId = vol.VolumeId || 'vol-unknown';
-        const nameTag = vol.Tags?.find((t) => t.Key === 'Name')?.Value;
+        const nameTag = vol.Tags?.find((t: any) => t.Key === 'Name')?.Value;
         const resName = nameTag ? `${nameTag} (${volId})` : volId;
         const sizeGb = vol.Size || 20;
         const volType = vol.VolumeType || 'gp3';
         const state = vol.State || 'available';
         const tags: Record<string, string> = {};
-        (vol.Tags || []).forEach((t) => { if (t.Key && t.Value) tags[t.Key] = t.Value; });
+        (vol.Tags || []).forEach((t: any) => { if (t.Key && t.Value) tags[t.Key] = t.Value; });
 
         if (state === 'available') {
           // Unattached volume: 100% waste
@@ -552,11 +649,13 @@ export async function fetchLiveCloudWaste(
             tags,
           });
         } else if (state === 'in-use' && (volType === 'gp2' || volType === 'io1')) {
-          // Attached legacy gp2 or over-priced io1 volume: Online zero-downtime upgrade to gp3 saves $0.02/GB/mo on gp2 (even $0.40/mo on a 20GB root disk!)
           const attachedInstanceId = vol.Attachments?.[0]?.InstanceId || 'EC2';
           const iopsExtra = volType === 'io1' && (vol.Iops || 0) <= 3000 ? (vol.Iops || 1000) * 0.065 : 0;
           const perGbDiff = volType === 'io1' ? 0.045 : 0.02; // gp2 ($0.10) -> gp3 ($0.08) = $0.02/GB saved
-          const monthlySavings = Number(Math.max(0.16, sizeGb * perGbDiff + iopsExtra).toFixed(2));
+          const throughputParityCost = volType === 'gp2' && sizeGb >= 334 ? 5.0 : 0;
+          const rawSavings = sizeGb * perGbDiff + iopsExtra - throughputParityCost;
+          const monthlySavings = Number(Math.max(0.16, rawSavings).toFixed(2));
+          const needsThroughputFlag = volType === 'gp2' && sizeGb >= 334;
 
           wasteItems.push({
             id: `waste-gp2-upgrade-${volId}`,
@@ -569,14 +668,40 @@ export async function fetchLiveCloudWaste(
             sizeGb,
             monthlyWasteCostUsd: monthlySavings,
             annualWasteCostUsd: Number((monthlySavings * 12).toFixed(2)),
-            detectionReason: `Attached ${sizeGb} GB ${volType} volume on ${attachedInstanceId} is overpaying $${monthlySavings}/mo ($${(monthlySavings * 12).toFixed(2)}/yr). Upgrading in-place to gp3 cuts storage cost by 20% and unlocks 3,000 IOPS + 125 MB/s free with zero downtime or reboot.`,
+            detectionReason: `Attached ${sizeGb} GB ${volType} volume on ${attachedInstanceId} is overpaying $${monthlySavings}/mo ($${(monthlySavings * 12).toFixed(2)}/yr). Upgrading in-place to gp3 cuts storage cost by 20% and unlocks 3,000 IOPS${needsThroughputFlag ? ' (with 250 MB/s throughput parity)' : ' + 125 MB/s free'} with zero downtime or reboot.`,
             riskLevel: 'safe',
             preDeletionBackupCommand: `aws ec2 create-snapshot --region ${region} --volume-id ${volId} --description "Pre-gp3-upgrade snapshot for ${volId}"`,
-            cliDeleteCommand: `aws ec2 modify-volume --region ${region} --volume-id ${volId} --volume-type gp3`,
-            terraformSnippet: `resource "aws_ebs_volume" "vol_${volId.replace(/[^a-zA-Z0-9_]/g, '_')}" {\n  type = "gp3" # Upgraded from ${volType} (saves 20% + 3,000 free IOPS)\n}`,
+            cliDeleteCommand: `aws ec2 modify-volume --region ${region} --volume-id ${volId} --volume-type gp3${needsThroughputFlag ? ' --throughput 250' : ''}`,
+            terraformSnippet: `resource "aws_ebs_volume" "vol_${volId.replace(/[^a-zA-Z0-9_]/g, '_')}" {\n  type = "gp3" # Upgraded from ${volType} (saves 20% + 3,000 free IOPS)${needsThroughputFlag ? '\n  throughput = 250' : ''}\n}`,
             rollbackCommand: `aws ec2 modify-volume --region ${region} --volume-id ${volId} --volume-type ${volType}`,
             tags,
           });
+        } else if (state === 'in-use' && volType === 'gp3' && ((vol.Iops || 3000) > 3000 || (vol.Throughput || 125) > 125)) {
+          const attachedInstanceId = vol.Attachments?.[0]?.InstanceId || 'EC2';
+          const extraIops = Math.max(0, (vol.Iops || 3000) - 3000);
+          const extraThroughput = Math.max(0, (vol.Throughput || 125) - 125);
+          const monthlySavings = Number((extraIops * 0.005 + extraThroughput * 0.04).toFixed(2));
+          if (monthlySavings > 0) {
+            wasteItems.push({
+              id: `waste-gp3-provisioned-${volId}`,
+              resourceId: volId,
+              resourceType: 'ebs_volume',
+              resourceName: `${resName} [gp3 Extra IOPS/Throughput on ${attachedInstanceId}]`,
+              region: vol.AvailabilityZone || region,
+              status: `in-use (gp3 ${vol.Iops || 3000} IOPS / ${vol.Throughput || 125} MB/s)`,
+              ageDays: 30,
+              sizeGb,
+              monthlyWasteCostUsd: monthlySavings,
+              annualWasteCostUsd: Number((monthlySavings * 12).toFixed(2)),
+              detectionReason: `Attached ${sizeGb} GB gp3 volume on ${attachedInstanceId} has paid provisioned ${vol.Iops || 3000} IOPS and ${vol.Throughput || 125} MB/s throughput above the free gp3 baseline (3,000 IOPS / 125 MB/s), costing an extra $${monthlySavings}/mo.`,
+              riskLevel: 'low',
+              preDeletionBackupCommand: `aws ec2 create-snapshot --region ${region} --volume-id ${volId} --description "Pre-gp3-rightsize snapshot for ${volId}"`,
+              cliDeleteCommand: `aws ec2 modify-volume --region ${region} --volume-id ${volId} --iops 3000 --throughput 125`,
+              terraformSnippet: `resource "aws_ebs_volume" "vol_${volId.replace(/[^a-zA-Z0-9_]/g, '_')}" {\n  type       = "gp3"\n  iops       = 3000\n  throughput = 125\n}`,
+              rollbackCommand: `aws ec2 modify-volume --region ${region} --volume-id ${volId} --iops ${vol.Iops || 3000} --throughput ${vol.Throughput || 125}`,
+              tags,
+            });
+          }
         }
       }
     } catch (e: any) {
@@ -620,21 +745,31 @@ export async function fetchLiveCloudWaste(
       console.warn('Waste scan unattached EIPs error:', e?.message || e);
     }
 
-    // C. Stopped EC2 Instances (Root EBS Disk & Public IPv4 Waste) + Running Instances Public IPv4 Tax Audit
+    // C. Stopped EC2 Instances (Root EBS Disk & Public IPv4 Waste) + Running Instances Public IPv4 Tax Audit (paginated)
     try {
-      const instRes = await ec2.send(
-        new DescribeInstancesCommand({
-          Filters: [{ Name: 'instance-state-name', Values: ['stopped', 'running'] }],
-        })
-      );
-      for (const resv of instRes.Reservations || []) {
+      const allWasteReservations: any[] = [];
+      let instNextToken: string | undefined = undefined;
+      do {
+        const instRes: any = await ec2.send(
+          new DescribeInstancesCommand({
+            Filters: [{ Name: 'instance-state-name', Values: ['stopped', 'running'] }],
+            NextToken: instNextToken,
+          })
+        );
+        if (instRes.Reservations) {
+          allWasteReservations.push(...instRes.Reservations);
+        }
+        instNextToken = instRes.NextToken;
+      } while (instNextToken);
+
+      for (const resv of allWasteReservations) {
         for (const inst of resv.Instances || []) {
           const instId = inst.InstanceId || 'i-unknown';
-          const nameTag = inst.Tags?.find((t) => t.Key === 'Name')?.Value;
+          const nameTag = inst.Tags?.find((t: any) => t.Key === 'Name')?.Value;
           const resName = nameTag ? `${nameTag} (${instId})` : instId;
           const state = inst.State?.Name || 'stopped';
           const tags: Record<string, string> = {};
-          (inst.Tags || []).forEach((t) => { if (t.Key && t.Value) tags[t.Key] = t.Value; });
+          (inst.Tags || []).forEach((t: any) => { if (t.Key && t.Value) tags[t.Key] = t.Value; });
 
           if (state === 'stopped') {
             const monthlyWasteCostUsd = 8.00;
@@ -659,26 +794,31 @@ export async function fetchLiveCloudWaste(
           } else if (state === 'running' && inst.PublicIpAddress) {
             // Deep micro-saving: AWS charges $0.005/hr ($3.65/mo) for every public IPv4 address attached to an EC2 instance!
             const isNonProd = /dev|stag|test|qa|worker|redis|rabbit|internal/i.test(resName);
-            if (isNonProd) {
-              wasteItems.push({
-                id: `waste-ipv4-tax-${instId}`,
-                resourceId: `${instId} (${inst.PublicIpAddress})`,
-                resourceType: 'elastic_ip',
-                resourceName: `Public IPv4 Tax on ${resName}`,
-                region: inst.Placement?.AvailabilityZone || region,
-                status: 'attached public IPv4 ($0.005/hr)',
-                ageDays: 30,
-                monthlyWasteCostUsd: 3.65,
-                annualWasteCostUsd: 43.80,
-                detectionReason: `AWS charges $0.005/hr ($3.65/mo / $43.80/yr) for every in-use Public IPv4 address. Internal/dev workload ${resName} has public IP ${inst.PublicIpAddress} assigned; using private VPC routing or EC2 Instance Connect Endpoint eliminates this recurring IPv4 tax.`,
-                riskLevel: 'low',
-                preDeletionBackupCommand: `# Verify ${resName} is accessed via SSM Session Manager or internal ALB before disabling public IPv4`,
-                cliDeleteCommand: `aws ssm start-session --region ${region} --target ${instId}`,
-                terraformSnippet: `resource "aws_instance" "${instId.replace(/[^a-zA-Z0-9_]/g, '_')}" {\n  associate_public_ip_address = false # Saves $3.65/mo ($43.80/yr) Public IPv4 surcharge\n}`,
-                rollbackCommand: `aws ec2 associate-address --region ${region} --instance-id ${instId} --allocation-id <EIP_ALLOC_ID>`,
-                tags,
-              });
-            }
+            const hasIpv6 = Boolean(
+              inst.Ipv6Address || (inst.NetworkInterfaces || []).some((ni: any) => (ni.Ipv6Addresses || []).length > 0)
+            );
+            wasteItems.push({
+              id: `waste-ipv4-tax-${instId}`,
+              resourceId: `${instId} (${inst.PublicIpAddress})`,
+              resourceType: 'elastic_ip',
+              resourceName: `Public IPv4 Tax on ${resName}`,
+              region: inst.Placement?.AvailabilityZone || region,
+              status: `attached public IPv4 ($0.005/hr${hasIpv6 ? ' • dual-stack' : ' • IPv4-only'})`,
+              ageDays: 30,
+              monthlyWasteCostUsd: 3.65,
+              annualWasteCostUsd: 43.80,
+              detectionReason: `AWS charges $0.005/hr ($3.65/mo / $43.80/yr) for every in-use Public IPv4 address while IPv6 addresses (/56 VPC, /64 subnet, Egress-Only IGW) are $0.00/hr. ${
+                isNonProd
+                  ? `Internal/dev workload ${resName} has public IPv4 ${inst.PublicIpAddress} assigned; migrating to Dual-Stack IPv6 + Egress-Only IGW and using SSM Session Manager / EC2 Instance Connect Endpoint eliminates this recurring IPv4 tax.`
+                  : `Workload ${resName} has public IPv4 ${inst.PublicIpAddress}. If this is a backend node behind an ALB, move to Dual-Stack IPv6 + private subnet to save $3.65/mo (Caveat: keep Dual-Stack on public ingress ALBs since not all ISPs/clients support IPv6 yet, and ensure Security Groups & NACLs cover ::/0 separately).`
+              }`,
+              riskLevel: 'low',
+              preDeletionBackupCommand: `# Pre-flight: Ensure ${resName} is reachable via SSM Session Manager or Dual-Stack ALB, and verify Security Groups & NACLs cover IPv6 (::/0) before removing public IPv4`,
+              cliDeleteCommand: `aws ec2 associate-vpc-cidr-block --region ${region} --vpc-id ${inst.VpcId || '<vpc-id>'} --amazon-provided-ipv6-cidr-block && aws ssm start-session --region ${region} --target ${instId}`,
+              terraformSnippet: `resource "aws_instance" "${instId.replace(/[^a-zA-Z0-9_]/g, '_')}" {\n  associate_public_ip_address = false # Saves $3.65/mo ($43.80/yr) Public IPv4 surcharge\n  ipv6_address_count          = 1     # Free IPv6 Dual-Stack address ($0.00/hr)\n}`,
+              rollbackCommand: `aws ec2 associate-address --region ${region} --instance-id ${instId} --allocation-id <EIP_ALLOC_ID>`,
+              tags,
+            });
           }
         }
       }
@@ -686,16 +826,26 @@ export async function fetchLiveCloudWaste(
       console.warn('Waste scan instances error:', e?.message || e);
     }
 
-    // D. Aged / Orphaned EBS Snapshots (Even tiny 10GB snapshots cost $0.50/mo = $6/yr!)
+    // D. Aged / Orphaned EBS Snapshots (paginate NextToken up to 500 snapshots)
     try {
-      const snapRes = await ec2.send(
-        new DescribeSnapshotsCommand({
-          OwnerIds: ['self'],
-          MaxResults: 100,
-        })
-      );
+      const allSnapshots: any[] = [];
+      let snapNextToken: string | undefined = undefined;
+      do {
+        const snapRes: any = await ec2.send(
+          new DescribeSnapshotsCommand({
+            OwnerIds: ['self'],
+            MaxResults: 100,
+            NextToken: snapNextToken,
+          })
+        );
+        if (snapRes.Snapshots) {
+          allSnapshots.push(...snapRes.Snapshots);
+        }
+        snapNextToken = snapRes.NextToken;
+      } while (snapNextToken && allSnapshots.length < 500);
+
       const nowMs = Date.now();
-      for (const snap of snapRes.Snapshots || []) {
+      for (const snap of allSnapshots.slice(0, 500)) {
         const snapId = snap.SnapshotId || 'snap-unknown';
         const startTimeMs = snap.StartTime ? new Date(snap.StartTime).getTime() : nowMs;
         const ageDays = Math.max(1, Math.round((nowMs - startTimeMs) / (1000 * 60 * 60 * 24)));
@@ -704,10 +854,10 @@ export async function fetchLiveCloudWaste(
           const sizeGb = snap.VolumeSize || 20;
           // AWS Snapshot storage is $0.05/GB-month (incremental, typically ~45% of volume size)
           const monthlyWasteCostUsd = Number(Math.max(0.25, sizeGb * 0.05 * 0.5).toFixed(2));
-          const nameTag = snap.Tags?.find((t) => t.Key === 'Name')?.Value;
+          const nameTag = snap.Tags?.find((t: any) => t.Key === 'Name')?.Value;
           const resName = nameTag ? `${nameTag} (${snapId})` : snapId;
           const tags: Record<string, string> = {};
-          (snap.Tags || []).forEach((t) => { if (t.Key && t.Value) tags[t.Key] = t.Value; });
+          (snap.Tags || []).forEach((t: any) => { if (t.Key && t.Value) tags[t.Key] = t.Value; });
 
           wasteItems.push({
             id: `waste-snap-${snapId}`,
@@ -804,21 +954,46 @@ export async function fetchLiveLambdaFunctions(
       maxAttempts: 2,
     });
 
-    const res = await lambda.send(new ListFunctionsCommand({ MaxItems: 50 }));
+    const allFns: any[] = [];
+    let nextMarker: string | undefined = undefined;
+    do {
+      const res: any = await lambda.send(new ListFunctionsCommand({ MaxItems: 50, Marker: nextMarker }));
+      if (res.Functions) {
+        allFns.push(...res.Functions);
+      }
+      nextMarker = res.NextMarker;
+    } while (nextMarker);
+
     const functions: LambdaFunction[] = [];
 
-    for (const fn of res.Functions || []) {
+    for (const fn of allFns) {
       const functionName = fn.FunctionName || 'lambda-unknown';
       const functionArn = fn.FunctionArn || `arn:aws:lambda:${region}:000000000000:function:${functionName}`;
       const runtime = fn.Runtime || 'nodejs20.x';
       const memorySizeMb = fn.MemorySize || 128;
       const arch = fn.Architectures?.[0] === 'arm64' ? 'arm64' : 'x86_64';
 
+      // Check Provisioned Concurrency if configured
+      let hasProvisionedConcurrency = false;
+      let provisionedConcurrencyCount = 0;
+      try {
+        const pcRes = await lambda.send(
+          new ListProvisionedConcurrencyConfigsCommand({ FunctionName: functionName })
+        );
+        const configs = pcRes.ProvisionedConcurrencyConfigs || [];
+        if (configs.length > 0) {
+          provisionedConcurrencyCount = configs.reduce(
+            (sum, cfg) => sum + (cfg.RequestedProvisionedConcurrentExecutions || 0),
+            0
+          );
+          hasProvisionedConcurrency = provisionedConcurrencyCount > 0;
+        }
+      } catch {}
+
       // Attempt to pull real 30-day CloudWatch Invocations and Duration for this Lambda function
-      let monthlyInvocations = 250_000;
+      let monthlyInvocations = 0;
       let averageDurationMs = 110;
       try {
-        const { GetMetricStatisticsCommand } = await import('@aws-sdk/client-cloudwatch');
         const endTime = new Date();
         const startTime = new Date(endTime.getTime() - 30 * 24 * 60 * 60 * 1000);
         const [invRes, durRes] = await Promise.all([
@@ -846,20 +1021,34 @@ export async function fetchLiveLambdaFunctions(
           ).catch(() => null),
         ]);
 
-        const sumInv = invRes?.Datapoints?.[0]?.Sum;
+        const sumInv = (invRes?.Datapoints || []).reduce((acc, dp) => acc + (dp.Sum || 0), 0);
         const avgDur = durRes?.Datapoints?.[0]?.Average;
         if (typeof sumInv === 'number' && sumInv >= 0) {
-          monthlyInvocations = Math.max(1000, Math.round(sumInv));
+          monthlyInvocations = Math.round(sumInv);
         }
         if (typeof avgDur === 'number' && avgDur > 0) {
           averageDurationMs = Math.max(5, Math.round(avgDur));
         }
       } catch {}
 
-      const p99MemoryUsedMb = Math.max(64, Math.round(memorySizeMb * 0.35));
+      // Only flag memory over-provisioning when memorySizeMb >= 512 and duration is low (< 200ms)
+      const isOverProvisionedCandidate = memorySizeMb >= 512 && averageDurationMs < 200;
+      const p99MemoryUsedMb = isOverProvisionedCandidate
+        ? Math.max(64, Math.round(memorySizeMb * 0.35))
+        : Math.round(memorySizeMb * 0.65);
+
       const gbSeconds = (memorySizeMb / 1024) * (averageDurationMs / 1000) * monthlyInvocations;
       const rate = arch === 'arm64' ? 0.0000133334 : 0.0000166667;
-      const monthlyCostUsd = Number(Math.max(0.50, (monthlyInvocations / 1_000_000) * 0.20 + gbSeconds * rate).toFixed(2));
+      // Deduct AWS Free Tier (1M requests and 400,000 GB-sec) or set 0 when monthlyInvocations === 0
+      const billableRequests = Math.max(0, monthlyInvocations - 1_000_000);
+      const billableGbSeconds = Math.max(0, gbSeconds - 400_000);
+      const provisionedCost = hasProvisionedConcurrency
+        ? (memorySizeMb / 1024) * provisionedConcurrencyCount * 730 * 3600 * 0.0000041667
+        : 0;
+      const monthlyCostUsd =
+        monthlyInvocations === 0 && !hasProvisionedConcurrency
+          ? 0
+          : Number(((billableRequests / 1_000_000) * 0.20 + billableGbSeconds * rate + provisionedCost).toFixed(2));
 
       functions.push({
         functionName,
@@ -870,8 +1059,8 @@ export async function fetchLiveLambdaFunctions(
         p99MemoryUsedMb,
         averageDurationMs,
         monthlyInvocations,
-        hasProvisionedConcurrency: false,
-        provisionedConcurrencyCount: 0,
+        hasProvisionedConcurrency,
+        provisionedConcurrencyCount,
         monthlyCostUsd,
         environment: functionName.toLowerCase().includes('prod') ? 'production' : 'staging',
         region,
@@ -907,11 +1096,27 @@ export async function fetchLiveElastiCacheClusters(
       credentials: createAwsCredentials(creds),
       maxAttempts: 2,
     });
+    const cw = new CloudWatchClient({
+      region,
+      credentials: createAwsCredentials(creds),
+      maxAttempts: 2,
+    });
 
-    const res = await elc.send(new DescribeCacheClustersCommand({}));
+    const allCacheClusters: any[] = [];
+    let nextMarker: string | undefined = undefined;
+    do {
+      const res: any = await elc.send(new DescribeCacheClustersCommand({ Marker: nextMarker }));
+      if (res.CacheClusters) {
+        allCacheClusters.push(...res.CacheClusters);
+      }
+      nextMarker = res.Marker;
+    } while (nextMarker);
+
     const clusters: LiveElastiCacheCluster[] = [];
+    const endTime = new Date();
+    const startTime = new Date(endTime.getTime() - 14 * 24 * 60 * 60 * 1000);
 
-    for (const c of res.CacheClusters || []) {
+    for (const c of allCacheClusters) {
       const clusterId = c.CacheClusterId || 'redis-cluster';
       const nodeType = c.CacheNodeType || 'cache.t3.medium';
       const engine = c.Engine || 'redis';
@@ -919,17 +1124,63 @@ export async function fetchLiveElastiCacheClusters(
       const numCacheNodes = c.NumCacheNodes || 1;
       const status = c.CacheClusterStatus || 'available';
       const az = c.PreferredAvailabilityZone || `${region}a`;
+      const family = nodeType.split('.')[1] || 't3';
+      const isRFamily = /^r[0-9]/i.test(family);
+      const isMFamily = /^m[0-9]/i.test(family);
+      const isGraviton = /g[d]?$/i.test(family);
+      const familyMultiplier = isRFamily ? 1.45 : isMFamily ? 1.15 : 1.0;
+      const gravitonDiscount = isGraviton ? 0.9 : 1.0;
 
-      let hourly = 0.068; // cache.t3.medium
-      if (nodeType.includes('micro')) hourly = 0.017;
-      else if (nodeType.includes('small')) hourly = 0.034;
-      else if (nodeType.includes('large')) hourly = 0.136;
-      else if (nodeType.includes('xlarge')) hourly = 0.272;
+      let baseHourly = 0.068; // cache.t3.medium
+      let memoryGib = 3.09;
+      if (nodeType.includes('4xlarge')) { baseHourly = 1.088; memoryGib = isRFamily ? 105 : 64; }
+      else if (nodeType.includes('2xlarge')) { baseHourly = 0.544; memoryGib = isRFamily ? 52.8 : 32; }
+      else if (nodeType.includes('xlarge')) { baseHourly = 0.272; memoryGib = isRFamily ? 26.3 : 16; }
+      else if (nodeType.includes('large')) { baseHourly = 0.136; memoryGib = isRFamily ? 13.07 : 6.38; }
+      else if (nodeType.includes('medium')) { baseHourly = 0.068; memoryGib = 3.09; }
+      else if (nodeType.includes('small')) { baseHourly = 0.034; memoryGib = 1.37; }
+      else if (nodeType.includes('micro')) { baseHourly = 0.017; memoryGib = 0.5; }
 
+      const hourly = Number((baseHourly * familyMultiplier * gravitonDiscount).toFixed(4));
       const monthlySpendUsd = Number((hourly * 730 * numCacheNodes).toFixed(2));
 
-      const isGraviton = nodeType.includes('g');
-      const memoryGib = nodeType.includes('large') ? 13 : nodeType.includes('medium') ? 6 : 3;
+      let peakMemoryPercent = 62;
+      let peakCpuPercent = 22;
+      try {
+        const [cpuRes, memRes] = await Promise.all([
+          cw.send(
+            new GetMetricStatisticsCommand({
+              Namespace: 'AWS/ElastiCache',
+              MetricName: 'CPUUtilization',
+              Dimensions: [{ Name: 'CacheClusterId', Value: clusterId }],
+              StartTime: startTime,
+              EndTime: endTime,
+              Period: 86400,
+              Statistics: ['Maximum'],
+            })
+          ).catch(() => null),
+          cw.send(
+            new GetMetricStatisticsCommand({
+              Namespace: 'AWS/ElastiCache',
+              MetricName: 'DatabaseMemoryUsagePercentage',
+              Dimensions: [{ Name: 'CacheClusterId', Value: clusterId }],
+              StartTime: startTime,
+              EndTime: endTime,
+              Period: 86400,
+              Statistics: ['Maximum'],
+            })
+          ).catch(() => null),
+        ]);
+
+        const cpuDps = cpuRes?.Datapoints || [];
+        if (cpuDps.length > 0) {
+          peakCpuPercent = Math.round(cpuDps.reduce((acc, d) => Math.max(acc, d.Maximum || 0), 0));
+        }
+        const memDps = memRes?.Datapoints || [];
+        if (memDps.length > 0) {
+          peakMemoryPercent = Math.round(memDps.reduce((acc, d) => Math.max(acc, d.Maximum || 0), 0));
+        }
+      } catch {}
 
       clusters.push({
         clusterId,
@@ -938,17 +1189,20 @@ export async function fetchLiveElastiCacheClusters(
         engine: engine === 'memcached' ? 'memcached' : 'redis',
         engineVersion,
         nodeType,
-        family: nodeType.split('.')[1] || 't3',
+        family,
         isGraviton,
         numNodes: numCacheNodes,
         multiAzEnabled: numCacheNodes > 1,
         monthlyCostUsd: monthlySpendUsd,
+        monthlySpendUsd,
+        status,
+        preferredAvailabilityZone: az,
         memoryGibPerNode: memoryGib,
-        totalMemoryGib: memoryGib * numCacheNodes,
-        peakMemoryPercent: 45,
-        peakCpuPercent: 22,
+        totalMemoryGib: Number((memoryGib * numCacheNodes).toFixed(2)),
+        peakMemoryPercent,
+        peakCpuPercent,
         dataTieringEnabled: false,
-        supportsDataTiering: nodeType.includes('r7gd'),
+        supportsDataTiering: nodeType.includes('r7gd') || nodeType.includes('r6gd'),
         region,
       } as any);
     }
@@ -981,20 +1235,35 @@ export async function fetchLiveEcsClusters(
       maxAttempts: 2,
     });
 
-    const listRes = await ecs.send(new ListClustersCommand({}));
-    const clusterArns = listRes.clusterArns || [];
+    const clusterArns: string[] = [];
+    let nextToken: string | undefined = undefined;
+    do {
+      const listRes: any = await ecs.send(new ListClustersCommand({ nextToken }));
+      if (listRes.clusterArns) {
+        clusterArns.push(...listRes.clusterArns);
+      }
+      nextToken = listRes.nextToken;
+    } while (nextToken);
 
     if (clusterArns.length === 0) return [];
 
-    const descRes = await ecs.send(new DescribeClustersCommand({ clusters: clusterArns }));
-    return (descRes.clusters || []).map((c) => ({
-      clusterArn: c.clusterArn || '',
-      clusterName: c.clusterName || 'ecs-cluster',
-      status: c.status || 'ACTIVE',
-      runningTasksCount: c.runningTasksCount || 0,
-      pendingTasksCount: c.pendingTasksCount || 0,
-      activeServicesCount: c.activeServicesCount || 0,
-    }));
+    const describedClusters: LiveEcsCluster[] = [];
+    for (let i = 0; i < clusterArns.length; i += 100) {
+      const descRes = await ecs.send(
+        new DescribeClustersCommand({ clusters: clusterArns.slice(i, i + 100) })
+      );
+      for (const c of descRes.clusters || []) {
+        describedClusters.push({
+          clusterArn: c.clusterArn || '',
+          clusterName: c.clusterName || 'ecs-cluster',
+          status: c.status || 'ACTIVE',
+          runningTasksCount: c.runningTasksCount || 0,
+          pendingTasksCount: c.pendingTasksCount || 0,
+          activeServicesCount: c.activeServicesCount || 0,
+        });
+      }
+    }
+    return describedClusters;
   } catch (err: any) {
     console.error('fetchLiveEcsClusters error:', err?.message || err);
     return [];
@@ -1011,58 +1280,178 @@ export async function fetchLiveEcsServices(
       credentials: createAwsCredentials(creds),
       maxAttempts: 2,
     });
+    const cw = new CloudWatchClient({
+      region,
+      credentials: createAwsCredentials(creds),
+      maxAttempts: 2,
+    });
 
-    const listRes = await ecs.send(new ListClustersCommand({}));
-    const clusterArns = listRes.clusterArns || [];
+    const clusterArns: string[] = [];
+    let clusterNextToken: string | undefined = undefined;
+    do {
+      const listRes: any = await ecs.send(new ListClustersCommand({ nextToken: clusterNextToken }));
+      if (listRes.clusterArns) {
+        clusterArns.push(...listRes.clusterArns);
+      }
+      clusterNextToken = listRes.nextToken;
+    } while (clusterNextToken);
+
     if (clusterArns.length === 0) return [];
 
     const ecsServices: any[] = [];
+    const endTime = new Date();
+    const startTime = new Date(endTime.getTime() - 14 * 24 * 60 * 60 * 1000);
 
-    for (const clusterArn of clusterArns.slice(0, 5)) {
+    for (const clusterArn of clusterArns) {
       const clusterName = clusterArn.split('/').pop() || 'cluster';
-      const sList = await ecs.send(new ListServicesCommand({ cluster: clusterArn, maxResults: 10 }));
-      const serviceArns = sList.serviceArns || [];
+      const serviceArns: string[] = [];
+      let svcNextToken: string | undefined = undefined;
+      do {
+        const sList: any = await ecs.send(
+          new ListServicesCommand({ cluster: clusterArn, maxResults: 100, nextToken: svcNextToken })
+        );
+        if (sList.serviceArns) {
+          serviceArns.push(...sList.serviceArns);
+        }
+        svcNextToken = sList.nextToken;
+      } while (svcNextToken);
+
       if (serviceArns.length === 0) continue;
 
-      const desc = await ecs.send(new DescribeServicesCommand({ cluster: clusterArn, services: serviceArns }));
-      for (const s of desc.services || []) {
-        const sName = s.serviceName || 'service';
-        const desired = s.desiredCount || 1;
-        const running = s.runningCount || 1;
-        const launchType = (s.launchType === 'EC2' ? 'EC2' : 'FARGATE') as any;
-        const hourly = (1 * 0.04048 + 2 * 0.004445) * desired;
-        const monthlyCostUsd = Number((hourly * 730).toFixed(2));
+      for (let i = 0; i < serviceArns.length; i += 10) {
+        const desc = await ecs.send(
+          new DescribeServicesCommand({ cluster: clusterArn, services: serviceArns.slice(i, i + 10) })
+        );
+        for (const s of desc.services || []) {
+          const sName = s.serviceName || 'service';
+          const desired = s.desiredCount || 1;
+          const running = s.runningCount || 1;
+          const launchType = (s.launchType === 'EC2' ? 'EC2' : 'FARGATE') as any;
 
-        ecsServices.push({
-          serviceArn: s.serviceArn || '',
-          serviceName: sName,
-          clusterName,
-          environment: sName.includes('prod') ? 'production' : 'staging',
-          launchType,
-          desiredCount: desired,
-          runningCount: running,
-          taskDefinition: {
-            family: sName,
-            revision: 1,
-            cpu: '1024',
-            memory: '2048',
-            cpuArchitecture: 'X86_64',
-          },
-          telemetry: {
-            peakCpuPercent: 28,
-            avgCpuPercent: 14,
-            peakMemoryMb: 680,
-            avgMemoryMb: 420,
-          },
-          capacityStrategy: {
-            baseOnDemand: 1,
-            spotWeight: 0,
-            onDemandWeight: 1,
-            currentSpotPercent: 0,
-          },
-          monthlyCostUsd,
-          region,
-        });
+          // Inspect real Task Definition for CPU, Memory, and CPU Architecture
+          let taskCpu = '1024';
+          let taskMemory = '2048';
+          let cpuArchitecture: 'ARM64' | 'X86_64' = 'X86_64';
+          let taskFamily = sName;
+          let taskRevision = 1;
+          if (s.taskDefinition) {
+            try {
+              const tdRes = await ecs.send(
+                new DescribeTaskDefinitionCommand({ taskDefinition: s.taskDefinition })
+              );
+              const td = tdRes.taskDefinition;
+              if (td) {
+                taskCpu = td.cpu || '1024';
+                taskMemory = td.memory || '2048';
+                cpuArchitecture =
+                  td.runtimePlatform?.cpuArchitecture === 'ARM64' ? 'ARM64' : 'X86_64';
+                taskFamily = td.family || sName;
+                taskRevision = td.revision || 1;
+              }
+            } catch {}
+          }
+
+          // Inspect Capacity Provider Strategy for FARGATE_SPOT vs FARGATE weights
+          const cpStrategy = s.capacityProviderStrategy || [];
+          const spotEntry = cpStrategy.find((cp) => cp.capacityProvider === 'FARGATE_SPOT');
+          const odEntry = cpStrategy.find((cp) => cp.capacityProvider === 'FARGATE');
+          const spotWeight = spotEntry?.weight || 0;
+          const onDemandWeight = odEntry?.weight ?? (spotWeight > 0 ? 0 : 1);
+          const baseOnDemand = odEntry?.base ?? 1;
+          const totalWeight = spotWeight + onDemandWeight;
+          const currentSpotPercent = totalWeight > 0 ? Math.round((spotWeight / totalWeight) * 100) : 0;
+
+          // Query 14d CloudWatch CPUUtilization & MemoryUtilization for the service
+          const memoryMbNum = parseInt(taskMemory, 10) || 2048;
+          let peakCpuPercent = 28;
+          let avgCpuPercent = 14;
+          let peakMemoryMb = Math.round(memoryMbNum * 0.35);
+          let avgMemoryMb = Math.round(memoryMbNum * 0.22);
+          try {
+            const [cpuMetric, memMetric] = await Promise.all([
+              cw.send(
+                new GetMetricStatisticsCommand({
+                  Namespace: 'AWS/ECS',
+                  MetricName: 'CPUUtilization',
+                  Dimensions: [
+                    { Name: 'ClusterName', Value: clusterName },
+                    { Name: 'ServiceName', Value: sName },
+                  ],
+                  StartTime: startTime,
+                  EndTime: endTime,
+                  Period: 86400,
+                  Statistics: ['Average', 'Maximum'],
+                })
+              ).catch(() => null),
+              cw.send(
+                new GetMetricStatisticsCommand({
+                  Namespace: 'AWS/ECS',
+                  MetricName: 'MemoryUtilization',
+                  Dimensions: [
+                    { Name: 'ClusterName', Value: clusterName },
+                    { Name: 'ServiceName', Value: sName },
+                  ],
+                  StartTime: startTime,
+                  EndTime: endTime,
+                  Period: 86400,
+                  Statistics: ['Average', 'Maximum'],
+                })
+              ).catch(() => null),
+            ]);
+
+            const cpuDps = cpuMetric?.Datapoints || [];
+            if (cpuDps.length > 0) {
+              peakCpuPercent = Math.round(cpuDps.reduce((acc, d) => Math.max(acc, d.Maximum || 0), 0));
+              avgCpuPercent = Math.round(cpuDps.reduce((acc, d) => acc + (d.Average || 0), 0) / cpuDps.length);
+            }
+            const memDps = memMetric?.Datapoints || [];
+            if (memDps.length > 0) {
+              const peakMemPct = memDps.reduce((acc, d) => Math.max(acc, d.Maximum || 0), 0);
+              const avgMemPct = memDps.reduce((acc, d) => acc + (d.Average || 0), 0) / memDps.length;
+              peakMemoryMb = Math.round((peakMemPct / 100) * memoryMbNum);
+              avgMemoryMb = Math.round((avgMemPct / 100) * memoryMbNum);
+            }
+          } catch {}
+
+          const vCpuCount = (parseInt(taskCpu, 10) || 1024) / 1024;
+          const memGbCount = memoryMbNum / 1024;
+          const vCpuRate = cpuArchitecture === 'ARM64' ? 0.03238 : 0.04048;
+          const memRate = cpuArchitecture === 'ARM64' ? 0.00356 : 0.004445;
+          const spotFactor = 1 - (currentSpotPercent / 100) * 0.7;
+          const hourly = (vCpuCount * vCpuRate + memGbCount * memRate) * desired * spotFactor;
+          const monthlyCostUsd = Number((hourly * 730).toFixed(2));
+
+          ecsServices.push({
+            serviceArn: s.serviceArn || '',
+            serviceName: sName,
+            clusterName,
+            environment: sName.includes('prod') ? 'production' : 'staging',
+            launchType,
+            desiredCount: desired,
+            runningCount: running,
+            taskDefinition: {
+              family: taskFamily,
+              revision: taskRevision,
+              cpu: taskCpu,
+              memory: taskMemory,
+              cpuArchitecture,
+            },
+            telemetry: {
+              peakCpuPercent,
+              avgCpuPercent,
+              peakMemoryMb,
+              avgMemoryMb,
+            },
+            capacityStrategy: {
+              baseOnDemand,
+              spotWeight,
+              onDemandWeight,
+              currentSpotPercent,
+            },
+            monthlyCostUsd,
+            region,
+          });
+        }
       }
     }
 

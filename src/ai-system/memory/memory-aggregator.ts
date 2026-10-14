@@ -61,9 +61,15 @@ export async function getConnectedAccountMemory(tenantId: string): Promise<strin
   ]);
 
   const isLiveAws = Boolean(awsAuth?.creds);
-  const accountId = awsAuth?.accountId || '683398733618';
+  const accountId = awsAuth?.accountId || 'demo-account';
   const region = awsAuth?.region || 'ap-southeast-1';
-  const totalSpend = snapshots.length > 0 ? snapshots.reduce((acc: number, s: CostDailySnapshot) => acc + s.amountUsd, 0) : 14250.0;
+  const thirtyDaysAgoStr = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const recentSnapshots = snapshots.filter((s: CostDailySnapshot) => s.usageDate >= thirtyDaysAgoStr);
+  const effectiveSnapshots = recentSnapshots.length > 0 ? recentSnapshots : snapshots.slice(-30);
+  const totalSpend =
+    effectiveSnapshots.length > 0
+      ? effectiveSnapshots.reduce((acc: number, s: CostDailySnapshot) => acc + s.amountUsd, 0)
+      : 14250.0;
   const anomaliesSummary = detectCostAnomalies(snapshots);
 
   // 2. Fetch live fleet resources safely
@@ -109,7 +115,7 @@ export async function getConnectedAccountMemory(tenantId: string): Promise<strin
     }
   }
 
-  // Analyze EC2 fleet — ALWAYS include BOTH name AND exact InstanceId, VPC ID, Subnet ID, and Security Group IDs!
+  // Analyze EC2 fleet — ALWAYS include BOTH name AND exact InstanceId, VPC ID, Subnet ID, and Security Group IDs! (Capped at 50 for context window safety)
   const ec2Total = isLiveAws ? ec2Fleet.length : (ec2Fleet.length > 0 ? ec2Fleet.length : 16);
   const ec2Graviton = ec2Fleet.filter((i) => /t4g|c7g|m7g|r7g|r8g|c6g|m6g/i.test(i.instanceType || '')).length;
   const primaryVpcId = ec2Fleet.find((i) => i.vpcId && i.vpcId !== 'vpc-main')?.vpcId || 'vpc-connected-default';
@@ -119,11 +125,12 @@ export async function getConnectedAccountMemory(tenantId: string): Promise<strin
   const ec2Samples =
     ec2Fleet.length > 0
       ? ec2Fleet
+          .slice(0, 50)
           .map(
             (i) =>
               `${i.name || i.instanceId} [InstanceId: \`${i.instanceId}\`, Type: \`${i.instanceType}\` ($${i.monthlyCostUsd?.toFixed(2) || '30.37'}/mo), Arch: \`${i.currentArch}\`, AZ: \`${i.region || region}\`, VPC: \`${i.vpcId || primaryVpcId}\`, Subnet: \`${i.subnetId || primarySubnetId}\`]`
           )
-          .join('\n  * ')
+          .join('\n  * ') + (ec2Fleet.length > 50 ? `\n  * ...and ${ec2Fleet.length - 50} more EC2 instances` : '')
       : isLiveAws
       ? '0 active running instances in primary region'
       : 'ECS Instance - EC2ContainerService-prod9stackby (m5.xlarge), redis_server (t3.medium), dev9server (t3.large), standby-server-01 (t3.medium)';
@@ -135,33 +142,37 @@ export async function getConnectedAccountMemory(tenantId: string): Promise<strin
   ];
   const dbFleetList =
     allDbs.length > 0
-      ? allDbs.join('\n- ')
+      ? allDbs.slice(0, 50).join('\n- ') + (allDbs.length > 50 ? `\n- ...and ${allDbs.length - 50} more database resources` : '')
       : isLiveAws
       ? 'No active RDS/Aurora instances detected in primary region'
-      : 'stage9stackby-provisioned-cluster (Staging, Aurora MySQL)\n- prodrds-db-restored-cluster (Production, Aurora MySQL, writer: prodrds-db-replica-2)';
+      : 'primary-aurora-cluster (Staging, Aurora MySQL)\n- prodrds-db-restored-cluster (Production, Aurora MySQL, writer: prodrds-db-replica-2)';
 
   const primaryRds = rdsInstances[0];
   const isPrimaryRdsGraviton = Boolean(
     primaryRds?.instanceClass && /r7g|r8g|t4g|m7g|c7g/i.test(primaryRds.instanceClass)
   );
 
-  // S3 Buckets, Lambda, ECS, ElastiCache (UNTRUNCATED - Show all buckets and functions!)
+  // S3 Buckets, Lambda, ECS, ElastiCache (Capped at 50 items per category)
   const s3Summary =
     s3Buckets.length > 0
       ? `Total ${s3Buckets.length} buckets: ` +
         s3Buckets
+          .slice(0, 50)
           .map(
             (b) =>
               `\`${b.bucketName}\` (Region: ${b.region}, Size: ${b.formattedSize || `${b.totalStorageTb} TB`}, Objects: ${(b.totalObjectsCount || 0).toLocaleString()}, MPUs: ${b.incompleteMpuCount || 0}, Versioning: ${b.versioningStatus || 'Disabled'}, Lifecycle: ${b.hasLifecyclePolicy ? 'Active' : 'Missing — Save +$' + b.monthlySavingsUsd + '/mo'})`
           )
-          .join('\n  * ')
+          .join('\n  * ') + (s3Buckets.length > 50 ? `\n  * ...and ${s3Buckets.length - 50} more S3 buckets` : '')
       : isLiveAws
       ? '0 S3 buckets or no S3 list permission'
       : '`finpilot-prod-assets`, `finpilot-raw-telemetry-logs`';
 
   const lambdaSummary =
     lambdaFunctions.length > 0
-      ? lambdaFunctions.map((fn) => `\`${fn.functionName}\` (${fn.runtime}, ${fn.memorySizeMb}MB, ${fn.architecture}${fn.architecture === 'x86_64' ? ' -> Switch to arm64 for 20% savings' : ''})`).join(', ')
+      ? lambdaFunctions
+          .slice(0, 50)
+          .map((fn) => `\`${fn.functionName}\` (${fn.runtime}, ${fn.memorySizeMb}MB, ${fn.architecture}${fn.architecture === 'x86_64' ? ' -> Switch to arm64 for 20% savings' : ''})`)
+          .join(', ') + (lambdaFunctions.length > 50 ? `, ...and ${lambdaFunctions.length - 50} more functions` : '')
       : isLiveAws
       ? '0 Lambda functions in primary region'
       : '`prod-api-authorizer` (nodejs20.x, 512MB)';

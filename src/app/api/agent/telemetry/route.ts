@@ -30,6 +30,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (body.token && !/^[a-zA-Z0-9_-]{4,128}$/.test(body.token)) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid agent token format' },
+        { status: 401 }
+      );
+    }
+
     recordServerTelemetry(body);
 
     return NextResponse.json({

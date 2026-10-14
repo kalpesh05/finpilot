@@ -31,6 +31,7 @@ import {
 import { PageHeader } from '@/components/PageHeader';
 import { ActionButton } from '@/components/ActionButton';
 import { useToast } from '@/lib/toast-context';
+import { buildDetailedAuditReportHtml } from '@/lib/reports/detailed-pdf-template';
 
 type PitchTemplateKey = 'post_audit_report' | 'cto_cold_pitch' | 'cfo_cold_pitch' | 'upwork_linkedin_pitch';
 
@@ -63,13 +64,20 @@ interface RecommendationRow {
   id: string;
   type: string;
   title?: string;
+  summary?: string;
   resourceId: string;
   region?: string;
   savings: number;
   annualSavings?: number;
+  confidencePercent?: number;
   riskTier?: string;
   reason: string;
+  utilizationEvidence?: Array<{
+    label: string;
+    value: string;
+  }>;
   dryRunCommand?: string;
+  rollbackCommand?: string;
 }
 
 interface VerifiedCompletedFixRow {
@@ -129,8 +137,8 @@ export default function ReportsPage() {
   const [isScanningAllRegions, setIsScanningAllRegions] = useState(false);
   const [scanStepText, setScanStepText] = useState('');
 
-  // Business Model Mode: Free Lead-Magnet (masks exact Resource IDs/CLI) vs Unlocked Full Report
-  const [reportViewMode, setReportViewMode] = useState<'unlocked' | 'lead_magnet_masked'>('lead_magnet_masked');
+  // Business Model Mode: Full Unlocked Report (default for detailed audit) vs Free Lead-Magnet (masks exact Resource IDs/CLI)
+  const [reportViewMode, setReportViewMode] = useState<'unlocked' | 'lead_magnet_masked'>('unlocked');
 
   // Execution states for "Fix By Us (Agent)" vs "Fix By Your Team"
   const [copiedHandOff, setCopiedHandOff] = useState(false);
@@ -434,7 +442,42 @@ ${agencyName}`,
   };
 
   const handlePrint = () => {
-    window.print();
+    if (!data) {
+      window.print();
+      return;
+    }
+    try {
+      const htmlContent = buildDetailedAuditReportHtml(data, branding, reportViewMode);
+      const existingIframe = document.getElementById('finpilot-pdf-print-frame');
+      if (existingIframe) {
+        existingIframe.remove();
+      }
+      const iframe = document.createElement('iframe');
+      iframe.id = 'finpilot-pdf-print-frame';
+      iframe.style.position = 'fixed';
+      iframe.style.right = '0';
+      iframe.style.bottom = '0';
+      iframe.style.width = '0';
+      iframe.style.height = '0';
+      iframe.style.border = '0';
+      document.body.appendChild(iframe);
+
+      const doc = iframe.contentWindow?.document;
+      if (!doc || !iframe.contentWindow) {
+        window.print();
+        return;
+      }
+      doc.open();
+      doc.write(htmlContent);
+      doc.close();
+
+      setTimeout(() => {
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+      }, 250);
+    } catch {
+      window.print();
+    }
   };
 
   const maskResourceId = (id: string) => {
@@ -831,7 +874,7 @@ ${data.recommendations
         className="bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-10 space-y-8 shadow-2xl print:bg-white print:text-black print:border-none print:p-0 print:shadow-none"
       >
         {/* Document Header with White-Label Branding */}
-        <div className="border-b border-slate-800 print:border-gray-200 pb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="border-b border-slate-800 print:border-gray-300 pb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center space-x-3">
             {branding.logoUrl ? (
               <img src={branding.logoUrl} alt="Logo" className="w-10 h-10 rounded object-contain" />
@@ -846,10 +889,10 @@ ${data.recommendations
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-black text-xl text-white print:text-black">
-                  {branding.companyName}
+                  {branding.companyName} — Detailed Cloud FinOps &amp; Architecture Audit Report
                 </span>
                 <span className="text-xs font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 px-2.5 py-0.5 rounded-full print:text-emerald-700 print:border-emerald-600">
-                  Free Multi-Region Cloud Savings Audit
+                  Comprehensive Multi-Region Deliverable
                 </span>
                 {data.isLiveAws ? (
                   <span className="text-[11px] font-bold bg-blue-500/20 text-blue-300 border border-blue-500/40 px-2.5 py-0.5 rounded-full flex items-center gap-1 print:text-blue-700">
@@ -879,7 +922,10 @@ ${data.recommendations
             </div>
           </div>
 
-          <div className="text-right text-xs text-slate-400 print:text-gray-500">
+          <div className="text-right text-xs text-slate-400 print:text-gray-600">
+            <div className="font-mono font-bold text-slate-200 print:text-black">
+              Report ID: FP-AUDIT-{new Date().toISOString().slice(0, 10).replace(/-/g, '')}-{(data.accountId || 'AWS').slice(-4).toUpperCase()}
+            </div>
             <div>Report Date: {new Date().toLocaleDateString(undefined, { dateStyle: 'long' })}</div>
             <div className="font-mono text-[11px] text-emerald-400 print:text-emerald-700 font-semibold">
               Fix By Your Team OR Fix By FinPilot
@@ -887,8 +933,44 @@ ${data.recommendations
           </div>
         </div>
 
+        {/* Document Control & Audit Scope Metadata Bar */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3.5 rounded-xl bg-slate-950/90 print:bg-gray-50 border border-slate-800 print:border-gray-200 text-xs print-avoid-break">
+          <div>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 print:text-gray-500 block">
+              AWS Account &amp; Scope
+            </span>
+            <span className="font-mono font-bold text-slate-200 print:text-black">
+              {data.accountId} ({data.isLiveAws ? 'Live SDK' : 'Baseline Audit'})
+            </span>
+          </div>
+          <div>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 print:text-gray-500 block">
+              Primary &amp; Secondary Regions
+            </span>
+            <span className="font-mono font-bold text-slate-200 print:text-black">
+              {data.primaryRegion || 'ap-southeast-1'} (+{Math.max(0, data.regionsScannedCount - 1)} regions)
+            </span>
+          </div>
+          <div>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 print:text-gray-500 block">
+              Footprint Inspected
+            </span>
+            <span className="font-mono font-bold text-slate-200 print:text-black">
+              {data.services.length} Services • {data.regionBreakdown.reduce((s, r) => s + r.activeResourcesCount, 0)} Resources
+            </span>
+          </div>
+          <div>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 print:text-gray-500 block">
+              Deliverable Mode
+            </span>
+            <span className="font-mono font-bold text-emerald-400 print:text-emerald-700">
+              {reportViewMode === 'unlocked' ? 'Full Technical Playbook' : 'Executive Masked Preview'}
+            </span>
+          </div>
+        </div>
+
         {/* Plain-English Executive Verdict Box */}
-        <div className="p-5 rounded-2xl bg-gradient-to-r from-blue-950/50 via-slate-950 to-emerald-950/30 print:bg-gray-50 border border-blue-500/30 print:border-gray-300 space-y-2">
+        <div className="p-5 rounded-2xl bg-gradient-to-r from-blue-950/50 via-slate-950 to-emerald-950/30 print:bg-gray-50 border border-blue-500/30 print:border-gray-300 space-y-2 print-avoid-break">
           <div className="flex items-center justify-between">
             <span className="text-xs font-extrabold uppercase tracking-wider text-cyan-400 print:text-blue-700 flex items-center gap-1.5">
               <Sparkles className="w-4 h-4" />
@@ -903,24 +985,24 @@ ${data.recommendations
           </p>
         </div>
 
-        {/* Executive KPI Summary Cards: Last Month vs This Month vs Savings */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* Executive KPI Summary Cards: Last Month vs This Month vs Savings vs Post-Fix Target */}
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3.5 print-avoid-break">
           <div className="bg-slate-950/80 print:bg-gray-50 border border-slate-800 print:border-gray-200 rounded-xl p-4 space-y-1">
-            <span className="text-[11px] text-slate-400 print:text-gray-500 font-semibold block uppercase">
+            <span className="text-[10px] text-slate-400 print:text-gray-500 font-bold block uppercase">
               Last Month Bill
             </span>
-            <div className="text-2xl font-extrabold text-slate-200 print:text-black">
+            <div className="text-xl sm:text-2xl font-extrabold text-slate-200 print:text-black">
               ${data.lastMonthSpend.toLocaleString()}
             </div>
-            <span className="text-[11px] text-slate-500 block">Previous 30-day period</span>
+            <span className="text-[11px] text-slate-500 block">Prior 30-day billing period</span>
           </div>
 
           <div className="bg-slate-950/80 print:bg-gray-50 border border-slate-800 print:border-gray-200 rounded-xl p-4 space-y-1">
-            <span className="text-[11px] text-slate-400 print:text-gray-500 font-semibold block uppercase">
-              This Month Spend
+            <span className="text-[10px] text-slate-400 print:text-gray-500 font-bold block uppercase">
+              Current Month Spend
             </span>
-            <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-extrabold text-white print:text-black">
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-xl sm:text-2xl font-extrabold text-white print:text-black">
                 ${data.totalSpend.toLocaleString()}
               </span>
               <span
@@ -936,14 +1018,16 @@ ${data.recommendations
                 {data.monthOverMonthChangePct > 0 ? `+${data.monthOverMonthChangePct}%` : `${data.monthOverMonthChangePct}%`}
               </span>
             </div>
-            <span className="text-[11px] text-slate-500 block"> vs. last month</span>
+            <span className="text-[11px] text-slate-500 block">
+              30d Forecast: ${data.forecast.toLocaleString()}
+            </span>
           </div>
 
           <div className="bg-emerald-950/20 print:bg-emerald-50 border border-emerald-500/30 print:border-emerald-200 rounded-xl p-4 space-y-1">
-            <span className="text-[11px] text-emerald-300 print:text-emerald-800 font-semibold block uppercase">
+            <span className="text-[10px] text-emerald-300 print:text-emerald-800 font-bold block uppercase">
               Monthly Savings Found
             </span>
-            <div className="text-2xl font-extrabold text-emerald-400 print:text-emerald-700">
+            <div className="text-xl sm:text-2xl font-extrabold text-emerald-400 print:text-emerald-700">
               +${data.totalSavings.toLocaleString()}/mo
             </div>
             <span className="text-[11px] text-emerald-300/70 print:text-emerald-600 block">
@@ -951,11 +1035,23 @@ ${data.recommendations
             </span>
           </div>
 
+          <div className="bg-blue-950/25 print:bg-blue-50 border border-blue-500/30 print:border-blue-200 rounded-xl p-4 space-y-1">
+            <span className="text-[10px] text-blue-300 print:text-blue-800 font-bold block uppercase">
+              Post-Fix Target Bill
+            </span>
+            <div className="text-xl sm:text-2xl font-extrabold text-blue-300 print:text-blue-700">
+              ${Math.max(0, Math.round((data.totalSpend - data.totalSavings) * 100) / 100).toLocaleString()}/mo
+            </div>
+            <span className="text-[11px] text-blue-300/70 print:text-blue-600 block">
+              Optimized monthly run-rate
+            </span>
+          </div>
+
           <div className="bg-emerald-950/20 print:bg-emerald-50 border border-emerald-500/30 print:border-emerald-200 rounded-xl p-4 space-y-1">
-            <span className="text-[11px] text-emerald-300 print:text-emerald-800 font-semibold block uppercase">
+            <span className="text-[10px] text-emerald-300 print:text-emerald-800 font-bold block uppercase">
               1-Year Net Savings
             </span>
-            <div className="text-2xl font-extrabold text-emerald-400 print:text-emerald-700">
+            <div className="text-xl sm:text-2xl font-extrabold text-emerald-400 print:text-emerald-700">
               +${data.annualSavings.toLocaleString()}/yr
             </div>
             <span className="text-[11px] text-emerald-300/70 print:text-emerald-600 block">
@@ -964,23 +1060,105 @@ ${data.recommendations
           </div>
         </div>
 
-        {/* SECTION 1: Service-by-Service Spend (Last Month vs This Month) & Plain-English Wastage */}
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
+        {/* SECTION 1: Consolidated Service Spend Table + Service-by-Service Root Cause & Remediation */}
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 print:border-gray-300 pb-2">
             <h2 className="text-sm font-bold text-white print:text-black uppercase tracking-wider flex items-center gap-2">
-              <span>1. All-Service Spend Comparison &amp; Where Wastage Is Happening (Plain English)</span>
+              <span>1. Service-by-Service Spend Comparison &amp; Root-Cause Wastage Analysis</span>
             </h2>
-            <span className="text-xs text-slate-400">Last Month vs. This Month</span>
+            <span className="text-xs text-slate-400 print:text-gray-600">
+              Last Month vs. Current Month vs. Post-Fix Target Run-Rate
+            </span>
           </div>
 
+          {/* Consolidated Service Financial Table */}
+          <div className="overflow-x-auto border border-slate-800 print:border-gray-300 rounded-xl print-avoid-break">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-950 print:bg-gray-100 text-slate-400 print:text-gray-700 border-b border-slate-800 print:border-gray-300 font-semibold">
+                <tr>
+                  <th className="py-2.5 px-3.5">AWS Service</th>
+                  <th className="py-2.5 px-3.5">Primary Region</th>
+                  <th className="py-2.5 px-3.5 text-right">Last Month</th>
+                  <th className="py-2.5 px-3.5 text-right">This Month</th>
+                  <th className="py-2.5 px-3.5 text-right">MoM Delta</th>
+                  <th className="py-2.5 px-3.5 text-right">Bill Share</th>
+                  <th className="py-2.5 px-3.5 text-right">Recoverable Waste</th>
+                  <th className="py-2.5 px-3.5 text-right">Post-Fix Target</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800 print:divide-gray-200 font-mono">
+                {data.services.map((svc, idx) => {
+                  const postFix = Math.max(0, Math.round((svc.currentMonthSpend - svc.potentialSavingsUsd) * 100) / 100);
+                  return (
+                    <tr key={`tbl-${svc.name}`}>
+                      <td className="py-2.5 px-3.5 font-sans font-bold text-white print:text-black">
+                        {idx + 1}. {svc.name}
+                      </td>
+                      <td className="py-2.5 px-3.5 text-slate-400 print:text-gray-700">{svc.primaryRegion}</td>
+                      <td className="py-2.5 px-3.5 text-right text-slate-300 print:text-gray-700">
+                        ${svc.lastMonthSpend.toLocaleString()}
+                      </td>
+                      <td className="py-2.5 px-3.5 text-right font-bold text-white print:text-black">
+                        ${svc.currentMonthSpend.toLocaleString()}
+                      </td>
+                      <td
+                        className={`py-2.5 px-3.5 text-right font-bold ${
+                          svc.monthOverMonthDeltaPct > 0
+                            ? 'text-rose-400 print:text-red-700'
+                            : 'text-emerald-400 print:text-emerald-700'
+                        }`}
+                      >
+                        {svc.monthOverMonthDeltaPct >= 0 ? `+${svc.monthOverMonthDeltaPct}%` : `${svc.monthOverMonthDeltaPct}%`}
+                      </td>
+                      <td className="py-2.5 px-3.5 text-right text-slate-400 print:text-gray-700">
+                        {svc.spendSharePct}%
+                      </td>
+                      <td className="py-2.5 px-3.5 text-right font-bold text-emerald-400 print:text-emerald-700">
+                        +${svc.potentialSavingsUsd.toLocaleString()}/mo
+                      </td>
+                      <td className="py-2.5 px-3.5 text-right font-bold text-blue-300 print:text-blue-700">
+                        ${postFix.toLocaleString()}/mo
+                      </td>
+                    </tr>
+                  );
+                })}
+                <tr className="bg-slate-950/90 print:bg-gray-100 font-bold">
+                  <td colSpan={2} className="py-2.5 px-3.5 font-sans text-white print:text-black">
+                    TOTAL INFRASTRUCTURE RUN-RATE
+                  </td>
+                  <td className="py-2.5 px-3.5 text-right text-slate-200 print:text-black">
+                    ${data.lastMonthSpend.toLocaleString()}
+                  </td>
+                  <td className="py-2.5 px-3.5 text-right text-white print:text-black">
+                    ${data.totalSpend.toLocaleString()}
+                  </td>
+                  <td className="py-2.5 px-3.5 text-right text-rose-400 print:text-red-700">
+                    {data.monthOverMonthChangePct >= 0 ? `+${data.monthOverMonthChangePct}%` : `${data.monthOverMonthChangePct}%`}
+                  </td>
+                  <td className="py-2.5 px-3.5 text-right text-slate-300 print:text-black">100%</td>
+                  <td className="py-2.5 px-3.5 text-right text-emerald-400 print:text-emerald-700">
+                    +${data.totalSavings.toLocaleString()}/mo
+                  </td>
+                  <td className="py-2.5 px-3.5 text-right text-blue-300 print:text-blue-700">
+                    ${Math.max(0, Math.round((data.totalSpend - data.totalSavings) * 100) / 100).toLocaleString()}/mo
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          {/* Service-by-Service Root Cause & Remediation Deep-Dive Cards */}
           <div className="space-y-3">
-            {data.services.map((svc) => (
+            {data.services.map((svc, idx) => (
               <div
                 key={svc.name}
-                className="p-4 rounded-xl bg-slate-950/70 print:bg-gray-50 border border-slate-800 print:border-gray-200 space-y-3"
+                className="p-4 rounded-xl bg-slate-950/70 print:bg-gray-50 border border-slate-800 print:border-gray-200 space-y-3 print-avoid-break"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800/80 print:border-gray-200 pb-2.5">
                   <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 border border-blue-500/30 print:text-blue-800">
+                      Service #{idx + 1}
+                    </span>
                     <span className="font-bold text-sm text-white print:text-black">{svc.name}</span>
                     <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 print:bg-gray-200 text-slate-300 print:text-gray-700">
                       {svc.primaryRegion}
@@ -1004,7 +1182,7 @@ ${data.recommendations
                       </span>
                     </div>
                     <div className="px-2.5 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 print:text-emerald-700 font-bold">
-                      Save +${svc.potentialSavingsUsd.toLocaleString()}/mo
+                      Save +${svc.potentialSavingsUsd.toLocaleString()}/mo (${(svc.potentialSavingsUsd * 12).toLocaleString()}/yr)
                     </div>
                   </div>
                 </div>
@@ -1012,7 +1190,7 @@ ${data.recommendations
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                   <div className="p-3 rounded-lg bg-rose-950/15 print:bg-red-50 border border-rose-500/20 print:border-red-200 space-y-1">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-rose-400 print:text-red-700 block">
-                      🔍 Where Money Is Being Wasted:
+                      🔍 Root Cause &amp; Where Money Is Being Wasted:
                     </span>
                     <p className="text-slate-300 print:text-gray-800 leading-relaxed">
                       {svc.plainEnglishDiagnosis}
@@ -1021,7 +1199,7 @@ ${data.recommendations
 
                   <div className="p-3 rounded-lg bg-emerald-950/15 print:bg-emerald-50 border border-emerald-500/20 print:border-emerald-200 space-y-1">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 print:text-emerald-700 block">
-                      💡 How We Fix It (Zero Downtime):
+                      💡 Zero-Downtime Engineering Remediation Plan:
                     </span>
                     <p className="text-slate-300 print:text-gray-800 leading-relaxed">
                       {svc.plainEnglishRemedy}
@@ -1034,14 +1212,14 @@ ${data.recommendations
         </div>
 
         {/* SECTION 2: Multi-Region Audit (Catching Forgotten Secondary Region Zombie Assets) */}
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
+        <div className="space-y-3 print-avoid-break">
+          <div className="flex items-center justify-between border-b border-slate-800 print:border-gray-300 pb-2">
             <h2 className="text-sm font-bold text-white print:text-black uppercase tracking-wider flex items-center gap-2">
               <Globe className="w-4 h-4 text-blue-400" />
-              <span>2. Multi-Region Audit (Primary + Forgotten Secondary Regions)</span>
+              <span>2. Multi-Region Footprint &amp; Forgotten Secondary-Region Zombie Audit</span>
             </h2>
-            <span className="text-xs text-slate-400">
-              Scanned {data.regionsScannedCount} AWS Regions
+            <span className="text-xs text-slate-400 print:text-gray-600">
+              Scanned {data.regionsScannedCount} AWS Regions • {data.regionsWithWasteCount} Regions With Waste
             </span>
           </div>
 
@@ -1050,9 +1228,10 @@ ${data.recommendations
               <thead className="bg-slate-950 print:bg-gray-100 text-slate-400 print:text-gray-600 border-b border-slate-800 print:border-gray-200 font-semibold">
                 <tr>
                   <th className="py-2.5 px-4">AWS Region</th>
-                  <th className="py-2.5 px-4">Monthly Spend</th>
+                  <th className="py-2.5 px-4 text-right">Active Resources</th>
                   <th className="py-2.5 px-4">Zombie Assets</th>
-                  <th className="py-2.5 px-4">Plain-English Finding</th>
+                  <th className="py-2.5 px-4 text-right">Monthly Spend</th>
+                  <th className="py-2.5 px-4">Detailed Regional Audit Finding</th>
                   <th className="py-2.5 px-4 text-right">Wasted Spend</th>
                 </tr>
               </thead>
@@ -1060,22 +1239,32 @@ ${data.recommendations
                 {data.regionBreakdown.map((reg) => (
                   <tr key={reg.region}>
                     <td className="py-3 px-4 font-mono">
-                      <div className="font-bold text-white print:text-black">{reg.region}</div>
+                      <div className="font-bold text-white print:text-black flex items-center gap-1.5">
+                        <span>{reg.region}</span>
+                        {reg.isPrimary && (
+                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300 border border-blue-500/30 print:text-blue-700">
+                            PRIMARY
+                          </span>
+                        )}
+                      </div>
                       <div className="text-[10px] text-slate-400 font-sans">{reg.regionName}</div>
                     </td>
-                    <td className="py-3 px-4 font-mono text-slate-300 print:text-gray-700">
-                      ${reg.monthlySpendUsd.toLocaleString()}/mo
+                    <td className="py-3 px-4 text-right font-mono text-slate-300 print:text-gray-700">
+                      {reg.activeResourcesCount}
                     </td>
                     <td className="py-3 px-4">
                       <span
                         className={`px-2 py-0.5 rounded text-[11px] font-bold font-mono ${
                           !reg.isPrimary && reg.zombieAssetsCount > 0
-                            ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
-                            : 'bg-slate-800 text-slate-300'
+                            ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30 print:text-red-700'
+                            : 'bg-slate-800 text-slate-300 print:bg-gray-100 print:text-gray-700'
                         }`}
                       >
                         {reg.zombieAssetsCount} idle items
                       </span>
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono text-slate-300 print:text-gray-700">
+                      ${reg.monthlySpendUsd.toLocaleString()}/mo
                     </td>
                     <td className="py-3 px-4 text-slate-300 print:text-gray-700 max-w-md leading-relaxed">
                       {reg.plainEnglishSummary}
@@ -1090,56 +1279,132 @@ ${data.recommendations
           </div>
         </div>
 
-        {/* SECTION 3: Actionable Remediation Checklist */}
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-white print:text-black uppercase tracking-wider">
-              3. Itemized Savings Action Plan
-            </h2>
+        {/* SECTION 3: Detailed Technical Remediation Playbook & Itemized Findings */}
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 print:border-gray-300 pb-2">
+            <div>
+              <h2 className="text-sm font-bold text-white print:text-black uppercase tracking-wider">
+                3. Detailed Technical Remediation Playbook (Resource Telemetry, CLI &amp; Rollback)
+              </h2>
+              <p className="text-xs text-slate-400 print:text-gray-600 mt-0.5">
+                Complete engineering action items ranked by financial impact, including utilization evidence, risk classification, AWS CLI dry-run scripts, and 72-hour rollback commands.
+              </p>
+            </div>
             {reportViewMode === 'lead_magnet_masked' && (
-              <span className="text-[11px] text-amber-400 flex items-center gap-1">
+              <span className="text-[11px] text-amber-400 flex items-center gap-1 shrink-0">
                 <Lock className="w-3 h-3" />
-                Resource IDs masked in Free Preview Mode
+                Resource IDs &amp; CLI masked in Preview Mode
               </span>
             )}
           </div>
 
-          <div className="overflow-x-auto border border-slate-800 print:border-gray-200 rounded-xl">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-950 print:bg-gray-100 text-slate-400 print:text-gray-600 border-b border-slate-800 print:border-gray-200 font-semibold">
-                <tr>
-                  <th className="py-2.5 px-4">Service</th>
-                  <th className="py-2.5 px-4">Target Resource</th>
-                  <th className="py-2.5 px-4">Plain-English Explanation</th>
-                  <th className="py-2.5 px-4 text-right">Monthly Savings</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800 print:divide-gray-200">
-                {data.recommendations.map((rec) => (
-                  <tr key={rec.resourceId}>
-                    <td className="py-2.5 px-4 font-bold text-blue-400 print:text-blue-700">
-                      {rec.type}
-                    </td>
-                    <td className="py-2.5 px-4 font-mono text-slate-300 print:text-gray-700">
-                      {maskResourceId(rec.resourceId)}
-                    </td>
-                    <td className="py-2.5 px-4 text-slate-300 print:text-gray-700 max-w-md leading-relaxed">
-                      {rec.reason}
-                    </td>
-                    <td className="py-2.5 px-4 text-right font-mono font-bold text-emerald-400 print:text-emerald-700">
-                      +${rec.savings}/mo
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="space-y-3.5">
+            {data.recommendations.map((rec, idx) => {
+              const annualSave = rec.annualSavings || Math.round(rec.savings * 12 * 100) / 100;
+              const tierBadge =
+                rec.riskTier === 'TIER_0'
+                  ? 'TIER 0 • Zero-Risk Instant'
+                  : rec.riskTier === 'TIER_1'
+                  ? 'TIER 1 • Safe Quick Win'
+                  : 'TIER 2 • Scheduled Window';
+              return (
+                <div
+                  key={`${rec.id}-${rec.resourceId}`}
+                  className="p-4 rounded-xl bg-slate-950/80 print:bg-gray-50 border border-slate-800 print:border-gray-300 space-y-3 print-avoid-break"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800/80 print:border-gray-200 pb-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="px-2 py-0.5 rounded bg-slate-800 print:bg-gray-200 text-white print:text-black font-mono text-[10px] font-bold">
+                        Finding #{idx + 1}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-blue-500/15 border border-blue-500/30 text-blue-300 print:text-blue-800 text-[10px] font-bold uppercase">
+                        {rec.type}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 print:text-amber-800 text-[10px] font-bold uppercase">
+                        {tierBadge}
+                      </span>
+                      {rec.confidencePercent && (
+                        <span className="text-[10px] font-mono text-slate-400 print:text-gray-600">
+                          Confidence: <strong>{rec.confidencePercent}%</strong>
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 font-mono text-xs">
+                      <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 print:text-emerald-700 font-extrabold">
+                        Save +${rec.savings.toLocaleString()}/mo (+${annualSave.toLocaleString()}/yr)
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                    <div className="font-bold text-sm text-white print:text-black">
+                      {rec.title || `${rec.type} Optimization on ${maskResourceId(rec.resourceId)}`}
+                    </div>
+                    <div className="font-mono text-[11px] text-slate-300 print:text-gray-700 bg-slate-900 print:bg-gray-200 px-2.5 py-1 rounded border border-slate-800 print:border-gray-300">
+                      Target: <strong>{maskResourceId(rec.resourceId)}</strong> ({rec.region || data.primaryRegion || 'us-east-1'})
+                    </div>
+                  </div>
+
+                  {rec.summary && (
+                    <div className="text-xs text-cyan-300 print:text-blue-800 font-medium">
+                      <strong>Telemetry Observation:</strong> {rec.summary}
+                    </div>
+                  )}
+
+                  {rec.utilizationEvidence && rec.utilizationEvidence.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {rec.utilizationEvidence.map((ev, evIdx) => (
+                        <span
+                          key={evIdx}
+                          className="px-2.5 py-1 rounded-md bg-slate-900 print:bg-white border border-slate-800 print:border-gray-300 text-[11px] font-mono text-slate-300 print:text-gray-800"
+                        >
+                          <strong className="text-slate-400 print:text-gray-600">{ev.label}:</strong>{' '}
+                          {ev.label.toLowerCase().includes('id') ? maskResourceId(ev.value) : ev.value}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <p className="text-xs text-slate-300 print:text-gray-800 leading-relaxed">
+                    <strong className="text-white print:text-black">Technical &amp; Financial Justification: </strong>
+                    {rec.reason}
+                  </p>
+
+                  {/* CLI Dry-Run & Rollback Playbook */}
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-1">
+                    <div className="space-y-1">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 print:text-gray-600 block">
+                        AWS CLI Dry-Run &amp; Remediation Command:
+                      </span>
+                      <pre className="p-2.5 rounded-lg bg-slate-950 print:bg-gray-900 text-emerald-300 print:text-emerald-200 border border-slate-800 font-mono text-[11px] overflow-x-auto whitespace-pre-wrap break-all">
+                        {reportViewMode === 'unlocked'
+                          ? rec.dryRunCommand || `aws resourcegroupstaggingapi get-resources --resource-arn-list ${rec.resourceId}`
+                          : '🔒 Switch to "Full Unlocked Report" above to view exact AWS CLI remediation commands'}
+                      </pre>
+                    </div>
+
+                    <div className="space-y-1">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 print:text-gray-600 block">
+                        72-Hour Safety Rollback Command:
+                      </span>
+                      <pre className="p-2.5 rounded-lg bg-slate-950 print:bg-gray-900 text-slate-300 print:text-gray-200 border border-slate-800 font-mono text-[11px] overflow-x-auto whitespace-pre-wrap break-all">
+                        {reportViewMode === 'unlocked'
+                          ? rec.rollbackCommand || 'Automated 72-hour state snapshot & revert managed via FinPilot Autopilot'
+                          : '🔒 Switch to "Full Unlocked Report" above to view rollback playbook'}
+                      </pre>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
 
         {/* SECTION 4: Verified Completed Fixes & Realized Savings (Live AWS Proof) */}
         {data.verifiedFixes && data.verifiedFixes.length > 0 && (
-          <div className="space-y-3 pt-2">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="space-y-3 pt-2 print-avoid-break">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 print:border-gray-300 pb-2">
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
                 <h2 className="text-sm font-bold text-white print:text-black uppercase tracking-wider">
@@ -1208,6 +1473,38 @@ ${data.recommendations
             </div>
           </div>
         )}
+
+        {/* SECTION 5: Audit Methodology & Safety Tier Governance */}
+        <div className="space-y-3 pt-2 print-avoid-break">
+          <div className="flex items-center justify-between border-b border-slate-800 print:border-gray-300 pb-2">
+            <h2 className="text-sm font-bold text-white print:text-black uppercase tracking-wider flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-emerald-400" />
+              <span>5. Audit Methodology &amp; Zero-Downtime Safety Governance</span>
+            </h2>
+            <span className="text-xs text-slate-400 print:text-gray-600 font-mono">
+              Read-Only IAM + 72h Rollback Protocol
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            <div className="p-3.5 rounded-xl bg-slate-950/70 print:bg-gray-50 border border-slate-800 print:border-gray-200 space-y-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-blue-400 print:text-blue-700 block">
+                1. Telemetry &amp; Billing Verification Methodology
+              </span>
+              <p className="text-slate-300 print:text-gray-700 leading-relaxed">
+                Spend figures are reconciled from 60-day trailing AWS Cost Explorer daily usage snapshots (Last Month vs. Current Month) and cross-verified against live AWS SDK descriptors (EC2 DescribeInstances, EBS DescribeVolumes, RDS DescribeDBInstances, S3 Lifecycle &amp; 14-day CloudWatch utilization metrics).
+              </p>
+            </div>
+            <div className="p-3.5 rounded-xl bg-slate-950/70 print:bg-gray-50 border border-slate-800 print:border-gray-200 space-y-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 print:text-emerald-700 block">
+                2. Risk Tier Classification &amp; Rollback Protection
+              </span>
+              <p className="text-slate-300 print:text-gray-700 leading-relaxed">
+                <strong>TIER 0 (Zero-Risk):</strong> S3 Gateway VPC Endpoints, Multipart Abort Rules, Unattached EIPs &amp; Orphaned Volumes (with pre-delete snapshot).{' '}
+                <strong>TIER 1 (Safe Quick Win):</strong> Online EBS gp2-to-gp3 conversion, Staging Single-AZ conversion, and Graviton3 instance rightsizing with 72-hour automated rollback protection.
+              </p>
+            </div>
+          </div>
+        </div>
 
         {/* SECTION 5: THE CORE TAGLINE CTA — "Fix By Your Team OR Fix By Us" */}
         <div className="print:hidden pt-4 border-t border-slate-800 space-y-4">

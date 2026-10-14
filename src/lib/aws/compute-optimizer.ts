@@ -7,7 +7,7 @@ import {
 import { AssumedCredentials } from './sts-client';
 import { db } from '../db';
 
-function createComputeOptimizerClient(creds: AssumedCredentials): ComputeOptimizerClient {
+function createComputeOptimizerClient(creds: AssumedCredentials, region?: string): ComputeOptimizerClient {
   const credentials: any = {
     accessKeyId: creds.accessKeyId,
     secretAccessKey: creds.secretAccessKey,
@@ -16,7 +16,7 @@ function createComputeOptimizerClient(creds: AssumedCredentials): ComputeOptimiz
     credentials.sessionToken = creds.sessionToken;
   }
   return new ComputeOptimizerClient({
-    region: process.env.AWS_REGION || 'us-east-1',
+    region: region || process.env.AWS_REGION || 'us-east-1',
     credentials,
     maxAttempts: 3,
   });
@@ -43,9 +43,10 @@ export interface RecommendationResult {
  */
 export async function fetchComputeOptimizerRecommendations(
   tenantId: string,
-  creds: AssumedCredentials
+  creds: AssumedCredentials,
+  region: string = 'us-east-1'
 ): Promise<{ isOptedIn: boolean; recommendations: RecommendationResult[] }> {
-  const co = createComputeOptimizerClient(creds);
+  const co = createComputeOptimizerClient(creds, region);
   const recommendations: RecommendationResult[] = [];
 
   try {

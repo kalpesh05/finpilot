@@ -443,28 +443,12 @@ export function getHealthEventsSummary(
   accountContext?: { accountId?: string; accountName?: string },
   customEvents?: AwsHealthEvent[]
 ): HealthEventsSummary {
-  const events: AwsHealthEvent[] = customEvents !== undefined
-    ? customEvents
-    : JSON.parse(JSON.stringify(MOCK_HEALTH_EVENTS));
-
-  // If live fleet instances discovered, link the retirement event directly to a real EC2 instance
-  if (liveFleet && liveFleet.length > 0) {
-    const targetInst = liveFleet[0];
-    events[0].affectedEntities = [
-      {
-        entityValue: targetInst.instanceId,
-        entityType: 'instance',
-        status: 'IMPAIRED',
-        tags: {
-          Name: targetInst.name || 'Discovered Instance',
-          InstanceType: targetInst.instanceType,
-          Environment: 'production',
-          AWSAccount: accountContext?.accountId || 'Connected Account',
-        },
-      },
-    ];
-    events[0].description = `AWS has detected hardware degradation on the physical host underlying instance ${targetInst.instanceId} (${targetInst.name || 'production-workload'}) in ${targetInst.region || 'us-east-1'}. Stop and restart the instance during off-peak hours to migrate to healthy hardware.`;
-  }
+  const events: AwsHealthEvent[] =
+    customEvents !== undefined
+      ? customEvents
+      : liveFleet !== undefined
+      ? []
+      : JSON.parse(JSON.stringify(MOCK_HEALTH_EVENTS));
 
   const totalOpenEvents = events.filter((e) => e.statusCode !== 'closed').length;
   const criticalUrgentCount = events.filter((e) => e.urgency === 'critical').length;

@@ -1,17 +1,41 @@
 import { NextRequest, NextResponse } from 'next/server';
+import crypto from 'crypto';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
   try {
+    const rawBody = await req.text();
+    const signingSecret = process.env.SLACK_SIGNING_SECRET;
+
+    if (signingSecret) {
+      const slackSignature = req.headers.get('x-slack-signature') || '';
+      const slackTimestamp = req.headers.get('x-slack-request-timestamp') || '';
+
+      const ts = parseInt(slackTimestamp, 10);
+      if (!slackSignature || !slackTimestamp || Number.isNaN(ts) || Math.abs(Math.floor(Date.now() / 1000) - ts) > 300) {
+        return NextResponse.json({ error: 'Invalid or expired Slack request timestamp' }, { status: 401 });
+      }
+
+      const sigBasestring = `v0:${slackTimestamp}:${rawBody}`;
+      const hmac = crypto.createHmac('sha256', signingSecret).update(sigBasestring).digest('hex');
+      const expectedSignature = `v0=${hmac}`;
+
+      const sigBuf = Buffer.from(slackSignature);
+      const expBuf = Buffer.from(expectedSignature);
+      if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+        return NextResponse.json({ error: 'Invalid Slack signature' }, { status: 401 });
+      }
+    }
+
     let payloadRaw = '';
     const contentType = req.headers.get('content-type') || '';
 
     if (contentType.includes('application/x-www-form-urlencoded')) {
-      const formData = await req.formData();
-      payloadRaw = formData.get('payload') as string;
-    } else {
-      const json = await req.json();
+      const params = new URLSearchParams(rawBody);
+      payloadRaw = params.get('payload') || '';
+    } else if (rawBody) {
+      const json = JSON.parse(rawBody);
       payloadRaw = typeof json.payload === 'string' ? json.payload : JSON.stringify(json);
     }
 

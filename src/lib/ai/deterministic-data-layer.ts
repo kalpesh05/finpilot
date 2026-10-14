@@ -64,7 +64,7 @@ export async function getRdsDeterministicContext(
   let liveTarget: any = null;
   let liveCluster: any = null;
   let region = 'ap-southeast-1';
-  let accountId = '683398733618';
+  let accountId = 'unverified-account';
 
   try {
     const awsAuth = await getTenantAwsAuth(tenantId);
@@ -97,55 +97,58 @@ export async function getRdsDeterministicContext(
     console.error('Failed to query live RDS in getRdsDeterministicContext:', err);
   }
 
-  const id = liveTarget?.dbInstanceIdentifier || resourceId || 'prodrds-db-replica-2';
-  const clusterId = liveCluster?.clusterIdentifier || liveTarget?.dbClusterIdentifier || 'prodrds-db-restored-cluster';
-  const engine = liveTarget?.engine || liveCluster?.engine || 'aurora-mysql';
-  const instanceClass = liveTarget?.instanceClass || 'db.r5.xlarge';
-  const storageType = liveTarget?.storageType || 'aurora';
-  const allocatedStorageGb = liveTarget?.allocatedStorageGb || 100;
-  const multiAz = liveTarget?.multiAz ?? true;
-  const currentMonthlySpendUsd = liveTarget?.currentMonthlySpendUsd || 280.32;
+  const primaryRds = liveTarget;
+  const id = primaryRds?.dbInstanceIdentifier || resourceId || 'prodrds-db-replica-2';
+  const clusterId = liveCluster?.clusterIdentifier || primaryRds?.dbClusterIdentifier || 'prodrds-db-restored-cluster';
+  const engine = primaryRds?.engine || liveCluster?.engine || 'aurora-mysql';
+  const instanceClass = primaryRds?.instanceClass || 'db.r5.xlarge';
+  const storageType = primaryRds?.storageType || 'aurora';
+  const allocatedStorageGb = primaryRds?.allocatedStorageGb || 100;
+  const multiAz = primaryRds?.multiAz ?? true;
+  const currentMonthlySpendUsd = primaryRds?.currentMonthlySpendUsd || 280.32;
 
   const isGraviton = /r7g|r8g|t4g|m7g|c7g|m8g/i.test(instanceClass);
   const gravSavings = isGraviton ? 0 : Number((currentMonthlySpendUsd * 0.18).toFixed(2));
   const optimizedMonthlyCost = isGraviton ? currentMonthlySpendUsd : Number((currentMonthlySpendUsd - gravSavings).toFixed(2));
 
-  // Telemetry metrics
+  // Telemetry metrics populated from actual discovered RDS properties; unavailable CloudWatch metrics marked explicitly
   const telemetryMetrics: DeterministicMetricSource[] = [
     {
-      metricName: 'CPUUtilization (Average)',
-      value: '14.8%',
+      metricName: 'CPUUtilization (P95)',
+      value:
+        primaryRds?.cpuUtilizationP95 !== undefined
+          ? `${primaryRds.cpuUtilizationP95}%`
+          : 'Not sampled (requires cloudwatch:GetMetricData)',
       sourceApi: `AWS CloudWatch (${region} GetMetricData: AWS/RDS/CPUUtilization)`,
-      queryTimeRange: 'Trailing 30 Days (1h period)',
+      queryTimeRange: 'Trailing 14 Days',
       unit: '%',
     },
     {
-      metricName: 'CPUUtilization (Peak 99th Percentile)',
-      value: '31.2%',
-      sourceApi: `AWS CloudWatch (${region} GetMetricData: AWS/RDS/CPUUtilization)`,
-      queryTimeRange: 'Trailing 30 Days',
-      unit: '%',
+      metricName: 'AllocatedStorage',
+      value: `${primaryRds?.allocatedStorageGb ?? allocatedStorageGb} GB (${primaryRds?.storageType ?? storageType})`,
+      sourceApi: `AWS RDS (${region} DescribeDBInstances)`,
+      queryTimeRange: 'Current Configuration',
+      unit: 'GB',
+    },
+    {
+      metricName: 'MultiAZ Deployment',
+      value: (primaryRds?.multiAz ?? multiAz) ? 'Enabled (Multi-AZ)' : 'Disabled (Single-AZ)',
+      sourceApi: `AWS RDS (${region} DescribeDBInstances)`,
+      queryTimeRange: 'Current Configuration',
     },
     {
       metricName: 'DatabaseConnections (Active Average)',
-      value: 28,
+      value: 'Not sampled (requires cloudwatch:GetMetricData)',
       sourceApi: `AWS CloudWatch (${region} GetMetricData: AWS/RDS/DatabaseConnections)`,
       queryTimeRange: 'Trailing 30 Days',
       unit: 'connections',
     },
     {
       metricName: 'AuroraBinlogReplicaLag',
-      value: '18 ms',
+      value: 'Not sampled (requires cloudwatch:GetMetricData)',
       sourceApi: `AWS CloudWatch (${region} GetMetricData: AWS/RDS/AuroraBinlogReplicaLag)`,
       queryTimeRange: 'Trailing 30 Days',
       unit: 'ms',
-    },
-    {
-      metricName: 'BufferCacheHitRatio',
-      value: '99.8%',
-      sourceApi: `AWS CloudWatch (${region} GetMetricData: AWS/RDS/BufferCacheHitRatio)`,
-      queryTimeRange: 'Trailing 30 Days',
-      unit: '%',
     },
   ];
 

@@ -24,10 +24,18 @@ export interface PlaybookProps {
   id: string;
   resourceId: string;
   resourceType: string;
+  title?: string;
   category: string;
   riskLevel: string;
   estimatedMonthlySavingsUsd: number;
   findingReason: string;
+  devopsRationale?: string;
+  performanceImpact?: string;
+  blastRadius?: string;
+  procedureSteps?: string[];
+  pros?: string[];
+  consAndCaveats?: string[];
+  referenceLinks?: Array<{ label: string; url: string }>;
   cliPlaybook?: string | null;
   terraformPlaybook?: string | null;
   consolePlaybook?: string | null;
@@ -237,11 +245,23 @@ export default function PlaybookCard({ item, status = 'open', onStatusChange }: 
                 {item.resourceType}: {item.resourceId}
               </span>
             </div>
+            {item.title && (
+              <h3 className="text-sm sm:text-base font-bold text-white tracking-tight">
+                {item.title}
+              </h3>
+            )}
             <p className={`text-sm leading-relaxed font-normal ${
               currentStatus === 'dismissed' ? 'line-through text-slate-500' : 'text-slate-300'
             }`}>
               {item.findingReason}
             </p>
+
+            {item.performanceImpact && (
+              <div className="text-xs text-cyan-300 bg-cyan-950/30 border border-cyan-800/40 rounded-lg px-3 py-1.5 flex items-start gap-2">
+                <Sparkles className="w-3.5 h-3.5 text-cyan-400 shrink-0 mt-0.5" />
+                <span><strong className="text-white">Performance &amp; Architecture Impact:</strong> {item.performanceImpact}</span>
+              </div>
+            )}
 
             {remediationMsg && (
               <div className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-lg text-xs font-semibold bg-emerald-950/60 text-emerald-300 border border-emerald-800/50">
@@ -278,7 +298,7 @@ export default function PlaybookCard({ item, status = 'open', onStatusChange }: 
           <div className="flex items-center space-x-3 text-xs text-slate-400">
             <div className="flex items-center space-x-1.5">
               <ShieldCheck className="w-4 h-4 text-blue-400" />
-              <span>Zero Downtime &bull; Verified Playbook</span>
+              <span>Zero Downtime &bull; Procedure, Pros &amp; Caveats Included</span>
             </div>
 
             {/* Implementation Status Selector */}
@@ -317,16 +337,91 @@ export default function PlaybookCard({ item, status = 'open', onStatusChange }: 
               onClick={() => setIsExpanded(!isExpanded)}
               className="flex items-center space-x-1.5 text-xs font-semibold text-blue-400 hover:text-blue-300 transition-colors"
             >
-              <span>{isExpanded ? 'Hide Code' : 'View Code & CLI'}</span>
+              <span>{isExpanded ? 'Hide Procedure, Pros/Cons & Code' : 'View Procedure, Pros/Cons & Code'}</span>
               {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
             </button>
           </div>
         </div>
       </div>
 
-      {/* Expanded Code Drawer */}
+      {/* Expanded Code & DevOps Advisory Drawer */}
       {isExpanded && (
-        <div className="bg-slate-950 border-t border-slate-800 p-5 space-y-3 animate-in fade-in duration-200">
+        <div className="bg-slate-950 border-t border-slate-800 p-5 space-y-4 animate-in fade-in duration-200">
+          {/* Step-by-Step Procedure */}
+          {item.procedureSteps && item.procedureSteps.length > 0 && (
+            <div className="rounded-xl bg-slate-900/80 border border-blue-500/20 p-3.5 space-y-2">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-blue-400 flex items-center gap-1.5">
+                <Terminal className="w-3.5 h-3.5" />
+                <span>Step-by-Step DevOps Execution Procedure</span>
+              </div>
+              <ol className="space-y-1.5 text-xs text-slate-200 list-decimal list-inside">
+                {item.procedureSteps.map((step, idx) => (
+                  <li key={idx} className="leading-relaxed">
+                    {step.replace(/^\d+\.\s*/, '')}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+
+          {/* Pros & Caveats Grid */}
+          {((item.pros && item.pros.length > 0) || (item.consAndCaveats && item.consAndCaveats.length > 0)) && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+              {item.pros && item.pros.length > 0 && (
+                <div className="rounded-xl bg-emerald-950/20 border border-emerald-800/40 p-3.5 space-y-2">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Pros, Savings &amp; Performance Gains</span>
+                  </div>
+                  <ul className="space-y-1.5 text-slate-200">
+                    {item.pros.map((pro, idx) => (
+                      <li key={idx} className="flex items-start gap-2 leading-relaxed">
+                        <span className="text-emerald-400 font-bold mt-0.5">✓</span>
+                        <span>{pro}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {item.consAndCaveats && item.consAndCaveats.length > 0 && (
+                <div className="rounded-xl bg-amber-950/20 border border-amber-800/40 p-3.5 space-y-2">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    <span>Cons, Caveats &amp; Production Guardrails</span>
+                  </div>
+                  <ul className="space-y-1.5 text-slate-200">
+                    {item.consAndCaveats.map((con, idx) => (
+                      <li key={idx} className="flex items-start gap-2 leading-relaxed">
+                        <span className="text-amber-400 font-bold mt-0.5">⚠</span>
+                        <span>{con}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* External Reference Citations */}
+          {item.referenceLinks && item.referenceLinks.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 text-xs pt-1">
+              <span className="text-[11px] font-semibold text-slate-400">Industry References:</span>
+              {item.referenceLinks.map((ref, idx) => (
+                <a
+                  key={idx}
+                  href={ref.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-cyan-400 border border-slate-800 transition-colors"
+                >
+                  <span>{ref.label}</span>
+                  <span>↗</span>
+                </a>
+              ))}
+            </div>
+          )}
+
           <div className="flex items-center space-x-2 border-b border-slate-800 pb-2">
             <button
               onClick={() => setActiveTab('cli')}

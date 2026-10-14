@@ -129,15 +129,36 @@ export async function runDevOpsEngineTests() {
   const cwInsight = insights.find(i => i.pillar === 'observability');
   if (!cwInsight) throw new Error('Missing CloudWatch log group retention insight');
 
-  // 7. Verify Every insight has playbooks and senior DevOps engineer rationale
+  // 7. Verify IPv4-to-IPv6 Dual-Stack insight with Procedure, Pros, Performance & 4 Caveats
+  const ipv6Insight = insights.find(i => i.resourceType === 'VPC_DUALSTACK_IPV6');
+  if (!ipv6Insight) throw new Error('Missing IPv4-to-IPv6 Dual-Stack insight');
+  if (!ipv6Insight.procedureSteps || ipv6Insight.procedureSteps.length < 4) {
+    throw new Error('IPv6 insight should include step-by-step Dual-Stack procedure');
+  }
+  if (!ipv6Insight.pros || ipv6Insight.pros.length < 3) {
+    throw new Error('IPv6 insight should include pros & performance gains');
+  }
+  if (!ipv6Insight.consAndCaveats || ipv6Insight.consAndCaveats.length < 4) {
+    throw new Error('IPv6 insight should include all 4 production caveats (Dual-Stack, SG/NACLs, public endpoints, BYOIP)');
+  }
+  if (!ipv6Insight.referenceLinks?.some(r => r.url.includes('opslyft.com/blog/elastic-ip-charges'))) {
+    throw new Error('IPv6 insight should include OpsLyft reference citation');
+  }
+  if (!ipv6Insight.referenceLinks?.some(r => r.url.includes('labs.ripe.net/author/dan-fidler/aws-introduces-charges-for-public-ipv4-use'))) {
+    throw new Error('IPv6 insight should include RIPE Labs reference citation');
+  }
+
+  // 8. Verify Every insight has playbooks, senior DevOps engineer rationale, pros, and cons/caveats
   for (const ins of insights) {
     if (!ins.cliPlaybook) throw new Error(`Insight ${ins.id} missing cliPlaybook`);
     if (!ins.terraformPlaybook) throw new Error(`Insight ${ins.id} missing terraformPlaybook`);
     if (!ins.consolePlaybook) throw new Error(`Insight ${ins.id} missing consolePlaybook`);
     if (!ins.devopsRationale) throw new Error(`Insight ${ins.id} missing devopsRationale`);
+    if (!ins.pros || ins.pros.length === 0) throw new Error(`Insight ${ins.id} missing pros`);
+    if (!ins.consAndCaveats || ins.consAndCaveats.length === 0) throw new Error(`Insight ${ins.id} missing consAndCaveats`);
   }
 
-  console.log(`  ✅ Successfully evaluated ${insights.length} comprehensive DevOps suggestions across 6 pillars!`);
+  console.log(`  ✅ Successfully evaluated ${insights.length} comprehensive DevOps suggestions across 6 pillars (including IPv4-to-IPv6 Dual-Stack with procedure, pros & caveats)!`);
 }
 
 if (require.main === module) {

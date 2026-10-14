@@ -52,7 +52,7 @@ resource "google_compute_instance" "app_workload" {
   boot_disk {
     initialize_params {
       image = "debian-cloud/debian-12"
-      size  = ${Math.round((workload.blockStorageTb * 1024) / Math.max(1, workload.instanceCount))}
+      size  = ${Math.max(20, Math.round((workload.blockStorageTb * 1024) / Math.max(1, workload.instanceCount)))}
       type  = "pd-balanced" # Equivalent to AWS gp3
     }
   }
@@ -135,7 +135,7 @@ resource "azurerm_linux_virtual_machine" "app_workload" {
   os_disk {
     caching              = "ReadWrite"
     storage_account_type = "StandardSSD_LRS" # Equivalent to AWS gp3
-    disk_size_gb         = ${Math.round((workload.blockStorageTb * 1024) / Math.max(1, workload.instanceCount))}
+    disk_size_gb         = ${Math.max(20, Math.round((workload.blockStorageTb * 1024) / Math.max(1, workload.instanceCount)))}
   }
 
   source_image_reference {
@@ -230,7 +230,14 @@ export function calculateWorkloadTco(workload: WorkloadProfile): {
   // 1. Data transfer out from AWS ($0.09/GB for all block + object storage)
   const totalDataGb = blockStorageGb + objectStorageGb;
   const dataTransferEgressCost = Math.round(totalDataGb * 0.09 * 100) / 100;
-  const engineeringHoursCost = 4800; // 40 hours @ $120/hr
+  const estHours = Math.max(
+    16,
+    Math.min(
+      400,
+      12 + workload.instanceCount * 2 + Math.round((workload.blockStorageTb + workload.objectStorageTb) * 0.5)
+    )
+  );
+  const engineeringHoursCost = estHours * 120; // Dynamic labor hours @ $120/hr
 
   const computeEconomics = (target: 'gcp' | 'azure', targetName: string, breakdown: ProviderTcoBreakdown): MigrationEconomics => {
     const parallelBuffer = breakdown.totalMonthlyUsd; // 1 month dual-run

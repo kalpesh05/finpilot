@@ -55,6 +55,7 @@ import { runChatPersistenceTests } from './chat-persistence.test';
 import { runAutonomousAgentIntelligenceTests } from './autonomous-agent-intelligence.test';
 import { runModularAiSystemTests } from './modular-ai-system.test';
 import { runAgentTelemetryTests } from './agent-telemetry.test';
+import { runEvalGoldenSetTests } from './eval-golden-set.test';
 
 async function main() {
   const startTime = Date.now();
@@ -118,6 +119,7 @@ async function main() {
     await runDevOpsEngineTests();
     await runAutonomousAgentIntelligenceTests();
     await runModularAiSystemTests();
+    await runEvalGoldenSetTests();
 
     const elapsed = Date.now() - startTime;
     console.log('\n=============================================================');

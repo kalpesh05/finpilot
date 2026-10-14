@@ -55,14 +55,33 @@ export async function POST(req: Request) {
     const body = await req.json();
 
     if (body.action === 'toggle' && body.policyId) {
+      const existing = await db.finOpsPolicy.findFirst({
+        where: { id: body.policyId, tenantId: tenant.id },
+      });
+      if (!existing) {
+        return NextResponse.json({ success: false, error: 'Policy not found for tenant' }, { status: 404 });
+      }
       const policy = await db.finOpsPolicy.update({
-        where: { id: body.policyId },
+        where: { id: existing.id },
         data: {
           isActive: body.isActive !== undefined ? Boolean(body.isActive) : undefined,
           enforcement: body.enforcement || undefined,
         },
       });
       return NextResponse.json({ success: true, policy });
+    }
+
+    if (body.action === 'delete' && body.policyId) {
+      const existing = await db.finOpsPolicy.findFirst({
+        where: { id: body.policyId, tenantId: tenant.id },
+      });
+      if (!existing) {
+        return NextResponse.json({ success: false, error: 'Policy not found for tenant' }, { status: 404 });
+      }
+      await db.finOpsPolicy.delete({
+        where: { id: existing.id },
+      });
+      return NextResponse.json({ success: true });
     }
 
     if (body.action === 'create') {

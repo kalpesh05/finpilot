@@ -1,0 +1,549 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://finpilot.io/schemas/finding-schema.json",
+  "title": "FinpilotStructuredAuditFinding",
+  "description": "Canonical schema for a single deterministic or LLM-synthesized FinOps/DevOps audit finding in Finpilot. Enforces verifiable AWS API telemetry provenance, compounded (non-double-counted) dollar impact, blast-radius risk assessment, executable CLI/Terraform remediation with rollback guarantees, and workflow tracking.",
+  "type": "object",
+  "required": [
+    "id",
+    "severity",
+    "service",
+    "resource_id",
+    "evidence",
+    "monthly_savings",
+    "confidence",
+    "risk",
+    "remediation",
+    "effort",
+    "status"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^fnd_[a-z0-9]{8,32}$",
+      "description": "Deterministic or UUID-backed unique finding identifier (stable across audit runs for diffing via fingerprint)."
+    },
+    "fingerprint": {
+      "type": "string",
+      "description": "Deterministic SHA-256 hash of (tenant_id + aws_account_id + region + service + resource_id + rule_id) used to compute audit-over-audit diffs (new, persistent, resolved, regressed)."
+    },
+    "rule_id": {
+      "type": "string",
+      "pattern": "^[A-Z]{2,5}-[0-9]{3}$",
+      "description": "Identifier of the deterministic rule that emitted this finding (e.g., EC2-004, RDS-002, EBS-001, NAT-003)."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 160,
+      "description": "Concise human-readable title summarizing the finding and action."
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "idle_resource",
+        "rightsizing",
+        "graviton_modernization",
+        "commitment_sp_ri",
+        "storage_lifecycle",
+        "network_data_transfer",
+        "database_optimization",
+        "kubernetes_containers",
+        "serverless_tuning",
+        "resilience_spof",
+        "security_iam",
+        "iac_drift",
+        "cicd_pipeline",
+        "multicloud_arbitrage",
+        "tag_governance"
+      ]
+    },
+    "severity": {
+      "type": "string",
+      "enum": ["critical", "high", "medium", "low", "info"],
+      "description": "Impact severity based on monthly dollar waste or architectural/security blast radius."
+    },
+    "priority": {
+      "type": "string",
+      "enum": ["P0", "P1", "P2", "P3"],
+      "description": "Execution priority derived from (monthly_savings * confidence) / (effort * risk)."
+    },
+    "service": {
+      "type": "string",
+      "description": "Canonical AWS service identifier (e.g., AmazonEC2, AmazonEBS, AmazonRDS, AmazonS3, AWSLambda, AmazonECS, AmazonEKS, AmazonVPC, AmazonCloudWatch)."
+    },
+    "aws_account_id": {
+      "type": "string",
+      "pattern": "^[0-9]{12}$",
+      "description": "12-digit AWS Account ID owning the target resource."
+    },
+    "region": {
+      "type": "string",
+      "pattern": "^(global|[a-z]{2}-[a-z]+-[0-9]{1})$",
+      "description": "AWS region where the resource resides (or 'global' for IAM/CloudFront/Route53)."
+    },
+    "resource_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Exact AWS resource identifier (e.g., i-0a1b2c3d4e5f6g7h8, vol-0987654321fedcba0, db-prod-orders) — never a placeholder."
+    },
+    "resource_arn": {
+      "type": "string",
+      "pattern": "^arn:aws[a-z-]*:[a-z0-9-]+:[a-z0-9-]*:[0-9]{0,12}:.+$",
+      "description": "Full AWS ARN of the target resource."
+    },
+    "resource_name": {
+      "type": "string",
+      "description": "Human-friendly Name tag or identifier of the resource."
+    },
+    "environment": {
+      "type": "string",
+      "enum": ["production", "staging", "development", "testing", "shared", "untagged"],
+      "description": "Resolved environment classification from resource tags or account OU."
+    },
+    "owner": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "team": { "type": "string", "description": "Resolved from Owner/Team/CostCenter tag." },
+        "email": { "type": "string", "format": "email" },
+        "cost_center": { "type": "string" }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "required": [
+        "data_source",
+        "collection_timestamp",
+        "lookback_days",
+        "api_calls",
+        "metrics",
+        "current_configuration",
+        "recommended_configuration",
+        "summary"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "data_source": {
+          "type": "string",
+          "enum": ["live_aws_sdk", "cur_athena", "compute_optimizer", "trusted_advisor", "unverified_missing_permission"],
+          "description": "Strict provenance indicator. Mock or heuristic numbers are prohibited under 'live_aws_sdk'."
+        },
+        "collection_timestamp": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO-8601 timestamp when the underlying AWS API telemetry was collected."
+        },
+        "lookback_days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 365,
+          "description": "Duration of the telemetry observation window in days (minimum 14 days required for compute/database right-sizing)."
+        },
+        "api_calls": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string" },
+          "description": "Exact AWS SDK actions invoked to gather this evidence (e.g., ['rds:DescribeDBInstances', 'cloudwatch:GetMetricData'])."
+        },
+        "metrics": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["namespace", "metric_name", "statistic", "period_seconds", "value", "unit"],
+            "additionalProperties": false,
+            "properties": {
+              "namespace": { "type": "string", "examples": ["AWS/EC2", "AWS/RDS", "AWS/EBS", "AWS/Lambda"] },
+              "metric_name": { "type": "string", "examples": ["CPUUtilization", "FreeableMemory", "DatabaseConnections"] },
+              "statistic": { "type": "string", "enum": ["Average", "Maximum", "Minimum", "Sum", "p50", "p90", "p95", "p99"] },
+              "period_seconds": { "type": "integer", "minimum": 60 },
+              "value": { "type": "number" },
+              "unit": { "type": "string", "examples": ["Percent", "Bytes", "Count", "Count/Second", "Milliseconds"] },
+              "threshold_compared": { "type": "number" }
+            }
+          }
+        },
+        "current_configuration": {
+          "type": "object",
+          "description": "Key-value snapshot of the resource's current configuration from AWS Describe APIs."
+        },
+        "recommended_configuration": {
+          "type": "object",
+          "description": "Key-value snapshot of the proposed target configuration."
+        },
+        "summary": {
+          "type": "string",
+          "description": "Plain-English engineering explanation citing exact metric values and observation window."
+        }
+      }
+    },
+    "monthly_savings": {
+      "type": "object",
+      "required": [
+        "current_monthly_cost_usd",
+        "projected_monthly_cost_usd",
+        "net_monthly_savings_usd",
+        "annualized_savings_usd",
+        "currency",
+        "hours_per_month_basis",
+        "pricing_source",
+        "compounding_order"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "current_monthly_cost_usd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Current resource monthly cost (amortized or unblended) prior to this optimization step."
+        },
+        "projected_monthly_cost_usd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Projected resource monthly cost after applying this optimization."
+        },
+        "net_monthly_savings_usd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Compounded monthly dollar savings (must never exceed current_monthly_cost_usd)."
+        },
+        "annualized_savings_usd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "net_monthly_savings_usd * 12."
+        },
+        "one_time_migration_cost_usd": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0,
+          "description": "Any one-time snapshot, data transfer, or cutover cost required to execute the change."
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["USD"],
+          "default": "USD"
+        },
+        "hours_per_month_basis": {
+          "type": "number",
+          "const": 730,
+          "description": "Standardized 730 hours/month (365 * 24 / 12) across all compute, database, and commitment engines."
+        },
+        "pricing_source": {
+          "type": "string",
+          "enum": ["aws_pricing_api", "cur_effective_rate", "cost_explorer_amortized", "regional_catalog_v2026"],
+          "description": "Source of unit pricing used for the calculation."
+        },
+        "discount_adjustments_applied": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "covered_by_savings_plan_or_ri": { "type": "boolean" },
+            "edp_discount_percent": { "type": "number", "minimum": 0, "maximum": 100 },
+            "free_tier_deducted": { "type": "boolean" }
+          }
+        },
+        "compounding_order": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5,
+          "description": "Order of application when multiple optimizations target the same resource (1: Eliminate/Schedule -> 2: Right-size -> 3: Modernize/Graviton -> 4: Spot -> 5: Savings Plan)."
+        }
+      }
+    },
+    "confidence": {
+      "type": "object",
+      "required": ["score", "level", "factors"],
+      "additionalProperties": false,
+      "properties": {
+        "score": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "description": "Calibrated confidence score from 0.0 to 1.0 based on telemetry completeness and observation window."
+        },
+        "level": {
+          "type": "string",
+          "enum": ["high", "medium", "low", "unverified"]
+        },
+        "factors": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Reasons for confidence score (e.g., '30 days of 5-minute CloudWatch CPU + FreeableMemory datapoints present', 'Memory agent metric missing: capped at 0.65')."
+        }
+      }
+    },
+    "risk": {
+      "type": "object",
+      "required": [
+        "tier",
+        "level",
+        "requires_downtime",
+        "estimated_downtime_seconds",
+        "blast_radius_summary",
+        "pre_checks"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tier": {
+          "type": "string",
+          "enum": ["TIER_0_ONLINE_SAFE", "TIER_1_HUMAN_APPROVAL", "TIER_2_ARCHITECTURAL_CHANGE"],
+          "description": "Safety tier governing whether Autopilot may execute the change online or requires maintenance window approval."
+        },
+        "level": {
+          "type": "string",
+          "enum": ["none", "low", "medium", "high", "critical"]
+        },
+        "requires_downtime": {
+          "type": "boolean"
+        },
+        "estimated_downtime_seconds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "blast_radius_summary": {
+          "type": "string",
+          "description": "Explicit description of dependent services, failover behavior, or performance impact."
+        },
+        "pre_checks": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string" },
+          "description": "Mandatory safety checks verified before execution (e.g., 'Verify EBS volume modification state is not optimizing', 'Create pre-deletion snapshot')."
+        }
+      }
+    },
+    "remediation": {
+      "type": "object",
+      "required": [
+        "summary",
+        "aws_cli_dry_run",
+        "aws_cli_execute",
+        "aws_cli_rollback",
+        "terraform_hcl",
+        "required_iam_permissions"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "summary": {
+          "type": "string"
+        },
+        "pre_execution_backup_command": {
+          "type": "string",
+          "description": "Mandatory snapshot/AMI/config backup command executed before any destructive or mutating action."
+        },
+        "aws_cli_dry_run": {
+          "type": "string",
+          "description": "Copy-pasteable AWS CLI dry-run or pre-check command populated with real resource IDs and region."
+        },
+        "aws_cli_execute": {
+          "type": "string",
+          "description": "Copy-pasteable AWS CLI mutation command with real resource IDs and region (zero placeholders)."
+        },
+        "aws_cli_rollback": {
+          "type": "string",
+          "description": "Exact AWS CLI command to revert the change if an issue occurs."
+        },
+        "terraform_hcl": {
+          "type": "string",
+          "description": "Valid Terraform HCL snippet reflecting the target state."
+        },
+        "required_iam_permissions": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Exact IAM actions needed to execute and roll back this remediation."
+        }
+      }
+    },
+    "effort": {
+      "type": "object",
+      "required": ["level", "estimated_engineering_minutes", "requires_code_change", "requires_maintenance_window"],
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "type": "string",
+          "enum": ["trivial", "low", "medium", "high"]
+        },
+        "estimated_engineering_minutes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "requires_code_change": {
+          "type": "boolean"
+        },
+        "requires_maintenance_window": {
+          "type": "boolean"
+        }
+      }
+    },
+    "status": {
+      "type": "object",
+      "required": ["state", "first_detected_at", "last_seen_at"],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "open",
+            "in_progress",
+            "scheduled",
+            "remediated_pending_verification",
+            "verified_resolved",
+            "snoozed",
+            "dismissed_accepted_risk",
+            "execution_failed"
+          ]
+        },
+        "first_detected_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "last_seen_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "resolved_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "assigned_to": {
+          "type": "string"
+        },
+        "external_ticket_url": {
+          "type": "string",
+          "format": "uri",
+          "description": "Linked Jira issue, GitHub PR, or Linear ticket URL."
+        },
+        "last_error": {
+          "type": "string",
+          "description": "Populated if an automated remediation attempt failed on AWS."
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "id": "fnd_9c4e2a10b8f341d2",
+      "fingerprint": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "rule_id": "EBS-001",
+      "title": "Upgrade attached 500 GB gp2 volume vol-04a8b91c2d3e4f501 to gp3 online",
+      "category": "storage_lifecycle",
+      "severity": "medium",
+      "priority": "P1",
+      "service": "AmazonEBS",
+      "aws_account_id": "111122223333",
+      "region": "us-east-1",
+      "resource_id": "vol-04a8b91c2d3e4f501",
+      "resource_arn": "arn:aws:ec2:us-east-1:111122223333:volume/vol-04a8b91c2d3e4f501",
+      "resource_name": "prod-orders-db-data",
+      "environment": "production",
+      "owner": {
+        "team": "checkout-platform",
+        "email": "platform-eng@acme.example.com",
+        "cost_center": "CC-402"
+      },
+      "evidence": {
+        "data_source": "live_aws_sdk",
+        "collection_timestamp": "2026-10-12T14:30:00Z",
+        "lookback_days": 14,
+        "api_calls": [
+          "ec2:DescribeVolumes",
+          "cloudwatch:GetMetricData"
+        ],
+        "metrics": [
+          {
+            "namespace": "AWS/EBS",
+            "metric_name": "VolumeReadOps",
+            "statistic": "p99",
+            "period_seconds": 300,
+            "value": 420,
+            "unit": "Count/Second",
+            "threshold_compared": 3000
+          },
+          {
+            "namespace": "AWS/EBS",
+            "metric_name": "VolumeWriteOps",
+            "statistic": "p99",
+            "period_seconds": 300,
+            "value": 310,
+            "unit": "Count/Second",
+            "threshold_compared": 3000
+          }
+        ],
+        "current_configuration": {
+          "volumeType": "gp2",
+          "sizeGb": 500,
+          "baselineIops": 1500,
+          "throughputMBps": 250,
+          "attachedInstanceId": "i-0192837465abcdef0"
+        },
+        "recommended_configuration": {
+          "volumeType": "gp3",
+          "sizeGb": 500,
+          "baselineIops": 3000,
+          "throughputMBps": 250
+        },
+        "summary": "500 GB gp2 volume ($0.10/GB-mo = $50.00/mo) has 14-day P99 combined IOPS of 730 ops/sec, well within the free 3,000 IOPS baseline of gp3 ($0.08/GB-mo = $40.00/mo, plus $5.00/mo for 125 MB/s extra throughput to match 250 MB/s gp2 burst)."
+      },
+      "monthly_savings": {
+        "current_monthly_cost_usd": 50.0,
+        "projected_monthly_cost_usd": 45.0,
+        "net_monthly_savings_usd": 5.0,
+        "annualized_savings_usd": 60.0,
+        "one_time_migration_cost_usd": 0.0,
+        "currency": "USD",
+        "hours_per_month_basis": 730,
+        "pricing_source": "aws_pricing_api",
+        "discount_adjustments_applied": {
+          "covered_by_savings_plan_or_ri": false,
+          "edp_discount_percent": 0,
+          "free_tier_deducted": false
+        },
+        "compounding_order": 2
+      },
+      "confidence": {
+        "score": 0.98,
+        "level": "high",
+        "factors": [
+          "Exact volume configuration verified via ec2:DescribeVolumes",
+          "14 days of 5-minute AWS/EBS ReadOps/WriteOps/ReadBytes/WriteBytes telemetry verified",
+          "Preserved 250 MB/s throughput parity in gp3 target pricing"
+        ]
+      },
+      "risk": {
+        "tier": "TIER_0_ONLINE_SAFE",
+        "level": "low",
+        "requires_downtime": false,
+        "estimated_downtime_seconds": 0,
+        "blast_radius_summary": "Online EBS Elastic Volumes modification requires zero instance reboot or detach. AWS enforces a 6-hour cooldown between volume modifications.",
+        "pre_checks": [
+          "Verify VolumeModification state is not currently 'modifying' or 'optimizing'",
+          "Ensure gp3 throughput is set to 250 MB/s so sequential throughput does not drop from gp2's 250 MB/s ceiling on >=334 GB volumes"
+        ]
+      },
+      "remediation": {
+        "summary": "Modify EBS volume vol-04a8b91c2d3e4f501 in-place from gp2 to gp3 with 3,000 IOPS and 250 MB/s throughput.",
+        "pre_execution_backup_command": "aws ec2 create-snapshot --region us-east-1 --volume-id vol-04a8b91c2d3e4f501 --description \"Pre-gp3-migration-backup\"",
+        "aws_cli_dry_run": "aws ec2 modify-volume --region us-east-1 --volume-id vol-04a8b91c2d3e4f501 --volume-type gp3 --iops 3000 --throughput 250 --dry-run",
+        "aws_cli_execute": "aws ec2 modify-volume --region us-east-1 --volume-id vol-04a8b91c2d3e4f501 --volume-type gp3 --iops 3000 --throughput 250",
+        "aws_cli_rollback": "aws ec2 modify-volume --region us-east-1 --volume-id vol-04a8b91c2d3e4f501 --volume-type gp2",
+        "terraform_hcl": "resource \"aws_ebs_volume\" \"prod_orders_db_data\" {\n  availability_zone = \"us-east-1a\"\n  size              = 500\n  type              = \"gp3\"\n  iops              = 3000\n  throughput        = 250\n}",
+        "required_iam_permissions": [
+          "ec2:CreateSnapshot",
+          "ec2:ModifyVolume",
+          "ec2:DescribeVolumesModifications"
+        ]
+      },
+      "effort": {
+        "level": "trivial",
+        "estimated_engineering_minutes": 5,
+        "requires_code_change": false,
+        "requires_maintenance_window": false
+      },
+      "status": {
+        "state": "open",
+        "first_detected_at": "2026-10-12T14:30:00Z",
+        "last_seen_at": "2026-10-12T14:30:00Z"
+      }
+    }
+  ]
+}

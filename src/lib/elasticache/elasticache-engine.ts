@@ -51,6 +51,7 @@ export function getEquivalentGravitonNodeType(currentType: string): string {
 
 export function evaluateClusterOptimizations(cluster: ElastiCacheCluster): ElastiCacheOptimization {
   const recommendations: ElastiCacheOptimization['recommendations'] = [];
+  let residualMonthlyCost = cluster.monthlyCostUsd;
 
   // 1. Graviton Modernization
   if (!cluster.isGraviton) {
@@ -60,9 +61,11 @@ export function evaluateClusterOptimizations(cluster: ElastiCacheCluster): Elast
 
     const currentHourly = (currentSpec?.hourlyUsd || (cluster.monthlyCostUsd / (730 * cluster.numNodes))) * cluster.numNodes;
     const targetHourly = (targetSpec?.hourlyUsd || currentHourly * 0.8) * cluster.numNodes;
-    const monthlySavings = Math.max((currentHourly - targetHourly) * 730, 0);
+    const rawMonthlySavings = Math.max((currentHourly - targetHourly) * 730, 0);
+    const monthlySavings = Math.min(residualMonthlyCost, rawMonthlySavings);
 
     if (monthlySavings > 5) {
+      residualMonthlyCost = Math.max(0, residualMonthlyCost - monthlySavings);
       recommendations.push({
         type: 'graviton_upgrade',
         title: `Modernize to Graviton3 (${targetType})`,
@@ -77,17 +80,16 @@ export function evaluateClusterOptimizations(cluster: ElastiCacheCluster): Elast
     }
   }
 
-  // 2. Data Tiering (NVMe SSD) for Memory-Heavy Redis
+  // 2. Data Tiering (NVMe SSD) for Memory-Heavy Redis (applied to residual cost)
   if (
     cluster.engine === 'redis' &&
     !cluster.dataTieringEnabled &&
     parseFloat(cluster.engineVersion) >= 6.2 &&
     cluster.totalMemoryGib >= 50
   ) {
-    // Data Tiering on r7gd cuts cost per GB of memory by ~60%
-    const currentMonthly = cluster.monthlyCostUsd;
-    const dataTieringMonthly = currentMonthly * 0.55;
-    const savings = currentMonthly - dataTieringMonthly;
+    // Data Tiering on r7gd cuts residual memory cost by ~45%
+    const savings = residualMonthlyCost * 0.45;
+    residualMonthlyCost = Math.max(0, residualMonthlyCost - savings);
 
     recommendations.push({
       type: 'data_tiering',
@@ -102,10 +104,11 @@ export function evaluateClusterOptimizations(cluster: ElastiCacheCluster): Elast
     });
   }
 
-  // 3. Dev/Staging Multi-AZ Standby Removal
+  // 3. Dev/Staging Multi-AZ Standby Removal (applied to residual cost)
   if (cluster.environment !== 'production' && cluster.multiAzEnabled && cluster.numNodes > 1) {
-    // Removing standby cuts nodes by 50%
-    const savings = cluster.monthlyCostUsd * 0.50;
+    // Removing standby cuts residual node cost by 50%
+    const savings = residualMonthlyCost * 0.50;
+    residualMonthlyCost = Math.max(0, residualMonthlyCost - savings);
     recommendations.push({
       type: 'remove_dev_standby',
       title: 'Disable Multi-AZ Standby on Non-Prod Cluster',
@@ -118,9 +121,10 @@ export function evaluateClusterOptimizations(cluster: ElastiCacheCluster): Elast
     });
   }
 
-  // 4. Over-Provisioned Node Rightsizing
+  // 4. Over-Provisioned Node Rightsizing (applied to residual cost)
   if (cluster.peakMemoryPercent < 30 && cluster.peakCpuPercent < 20) {
-    const savings = cluster.monthlyCostUsd * 0.40;
+    const savings = residualMonthlyCost * 0.40;
+    residualMonthlyCost = Math.max(0, residualMonthlyCost - savings);
     recommendations.push({
       type: 'rightsize_memory',
       title: 'Rightsize Over-Provisioned Cache Cluster',
@@ -133,7 +137,10 @@ export function evaluateClusterOptimizations(cluster: ElastiCacheCluster): Elast
     });
   }
 
-  const totalSavings = recommendations.reduce((acc, r) => acc + r.monthlySavingsUsd, 0);
+  const totalSavings = Math.min(
+    cluster.monthlyCostUsd,
+    recommendations.reduce((acc, r) => acc + r.monthlySavingsUsd, 0)
+  );
 
   return {
     clusterId: cluster.clusterId,

@@ -4,7 +4,20 @@ import { ArbitrageScanSummary, ProviderArbitrageOption } from './types';
  * Returns prioritized, surgical offloading opportunities where specialized providers
  * beat AWS pricing by 50% - 90% with low migration friction.
  */
-export function getProviderArbitrageOpportunities(): ProviderArbitrageOption[] {
+export function getProviderArbitrageOpportunities(
+  tenantMonthlySpendUsd?: number
+): ProviderArbitrageOption[] {
+  const scaleFactor =
+    tenantMonthlySpendUsd && tenantMonthlySpendUsd > 0
+      ? Math.max(0.25, Math.min(10, tenantMonthlySpendUsd / 2784.0))
+      : 1.0;
+
+  const scaleUsd = (val: number) => Math.round(val * scaleFactor * 100) / 100;
+
+  // Estimate stored S3 dataset size (~8.3 TB at $125/mo R2 storage @ $0.015/GB) and one-time $0.09/GB AWS egress fee
+  const estimatedDatasetGb = Math.round((125.0 * scaleFactor) / 0.015);
+  const oneTimeS3EgressFeeUsd = Math.round(estimatedDatasetGb * 0.09 * 100) / 100;
+
   return [
     // 1. S3 Data Egress ➔ Cloudflare R2
     {
@@ -13,15 +26,16 @@ export function getProviderArbitrageOpportunities(): ProviderArbitrageOption[] {
       title: 'S3 Data Transfer Out ➔ Cloudflare R2 (Eliminate $0.09/GB Egress)',
       sourceAwsService: 'Amazon S3 (Data Transfer Out)',
       recommendedProvider: 'Cloudflare R2',
-      currentAwsMonthlyUsd: 840.0,
-      projectedProviderMonthlyUsd: 125.0,
-      monthlySavingsUsd: 715.0,
+      currentAwsMonthlyUsd: scaleUsd(840.0),
+      projectedProviderMonthlyUsd: scaleUsd(125.0),
+      monthlySavingsUsd: scaleUsd(715.0),
       savingsPercent: 85.1,
       complexity: 'EASY_DROP_IN',
       apiCompatibilityNote: '100% S3 API Compatible. Uses the same AWS SDK / boto3 with custom endpoint URL.',
       whyThisWins: 'AWS charges $0.09/GB for data out. Cloudflare R2 charges $0.00/GB egress with cheaper storage ($0.015/GB vs S3 $0.023/GB).',
-      keyTradeoff: 'Slightly fewer native AWS IAM integration hooks; authenticated via standard S3 Access Keys.',
+      keyTradeoff: `One-time initial bulk S3 egress fee of ~$${oneTimeS3EgressFeeUsd.toFixed(2)} (~${estimatedDatasetGb} GB @ $0.09/GB, ~1.05 month payback), or $0.00 bulk egress if migrated incrementally on cache-miss via R2 Super Slurper / lazy read-through; authenticated via S3 Access Keys.`,
       cliMigrationSnippet: `# 1. Install Cloudflare Wrangler or use AWS CLI with custom endpoint
+# Note: Bulk sync incurs a one-time AWS S3 egress fee (~$0.09/GB, est. $${oneTimeS3EgressFeeUsd.toFixed(2)}); use lazy read-through to avoid bulk egress.
 aws s3 sync s3://production-public-assets s3://production-public-assets \\
   --endpoint-url https://<ACCOUNT_ID>.r2.cloudflarestorage.com \\
   --source-region us-east-1`,
@@ -49,7 +63,7 @@ resource "cloudflare_r2_custom_domain" "assets_cdn" {
 }`,
       runbookSteps: [
         'Step 1: Create a Cloudflare R2 bucket with custom domain mapping (assets.yourcompany.com).',
-        'Step 2: Run AWS CLI sync with --endpoint-url pointing to Cloudflare R2 to copy existing objects.',
+        `Step 2: Enable Cloudflare R2 Super Slurper / automatic read-through cache migration (or run AWS CLI sync, accounting for one-time ~$${oneTimeS3EgressFeeUsd.toFixed(2)} S3 egress fee recouped in ~32 days).`,
         'Step 3: In application code, update AWS S3 Client endpoint: endpoint = "https://<ACCOUNT_ID>.r2.cloudflarestorage.com".',
         'Step 4: Update CDN/DNS routing to point to the Cloudflare custom domain. Zero egress bills going forward.',
       ],
@@ -62,9 +76,9 @@ resource "cloudflare_r2_custom_domain" "assets_cdn" {
       title: 'Staging & QA Fleet ➔ Hetzner Cloud (70%+ Cheaper Non-Prod Compute)',
       sourceAwsService: 'Amazon EC2 (Staging & QA Cluster)',
       recommendedProvider: 'Hetzner Cloud',
-      currentAwsMonthlyUsd: 680.0,
-      projectedProviderMonthlyUsd: 68.0,
-      monthlySavingsUsd: 612.0,
+      currentAwsMonthlyUsd: scaleUsd(680.0),
+      projectedProviderMonthlyUsd: scaleUsd(68.0),
+      monthlySavingsUsd: scaleUsd(612.0),
       savingsPercent: 90.0,
       complexity: 'EASY_DROP_IN',
       apiCompatibilityNote: 'Standard Linux / Docker environment. Same Docker containers and docker-compose files run unchanged.',
@@ -112,9 +126,9 @@ resource "hcloud_server" "staging_app" {
       title: 'Runaway Logs Ingestion ➔ Grafana Cloud (Cut $0.50/GB Ingestion Fees)',
       sourceAwsService: 'Amazon CloudWatch Logs',
       recommendedProvider: 'Grafana Cloud',
-      currentAwsMonthlyUsd: 380.0,
-      projectedProviderMonthlyUsd: 95.0,
-      monthlySavingsUsd: 285.0,
+      currentAwsMonthlyUsd: scaleUsd(380.0),
+      projectedProviderMonthlyUsd: scaleUsd(95.0),
+      monthlySavingsUsd: scaleUsd(285.0),
       savingsPercent: 75.0,
       complexity: 'MODERATE',
       apiCompatibilityNote: 'Native FluentBit and OpenTelemetry exporter support for ECS and EKS.',
@@ -150,9 +164,9 @@ aws ecs update-service --cluster production --service api-backend \\
       title: 'AI Model Inference ➔ RunPod (50%+ Discount on NVIDIA GPUs)',
       sourceAwsService: 'Amazon EC2 (g5.2xlarge A10G GPU)',
       recommendedProvider: 'RunPod',
-      currentAwsMonthlyUsd: 884.0,
-      projectedProviderMonthlyUsd: 255.0,
-      monthlySavingsUsd: 629.0,
+      currentAwsMonthlyUsd: scaleUsd(884.0),
+      projectedProviderMonthlyUsd: scaleUsd(255.0),
+      monthlySavingsUsd: scaleUsd(629.0),
       savingsPercent: 71.2,
       complexity: 'EASY_DROP_IN',
       apiCompatibilityNote: 'Standard NVIDIA Container Toolkit. Any PyTorch, vLLM, or Ollama Docker image runs identically.',
@@ -180,8 +194,11 @@ runpodctl pod create --name llm-inference-worker \\
 /**
  * Computes complete financial summary of provider arbitrage opportunities
  */
-export function getArbitrageScanSummary(tenantId: string): ArbitrageScanSummary {
-  const opportunities = getProviderArbitrageOpportunities();
+export function getArbitrageScanSummary(
+  tenantId: string,
+  tenantMonthlySpendUsd?: number
+): ArbitrageScanSummary {
+  const opportunities = getProviderArbitrageOpportunities(tenantMonthlySpendUsd);
 
   const totalAwsSpendAnalyzedUsd = Math.round(
     opportunities.reduce((acc, o) => acc + o.currentAwsMonthlyUsd, 0) * 100

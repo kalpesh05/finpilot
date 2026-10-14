@@ -1,8 +1,10 @@
 import { RDSClient, DescribeDBInstancesCommand, DescribeDBClustersCommand } from '@aws-sdk/client-rds';
 import { DynamoDBClient, ListTablesCommand, DescribeTableCommand } from '@aws-sdk/client-dynamodb';
+import { CloudWatchClient, GetMetricStatisticsCommand } from '@aws-sdk/client-cloudwatch';
 import {
   RdsInstanceInsight,
   DynamoDbTableInsight,
+  DynamoDbGsiInsight,
   RdsEngineType,
   RdsStorageType,
   EnvironmentType,
@@ -30,6 +32,8 @@ export interface IngestedRdsInstance {
     averageCpuPct: number;
     freeableMemoryGb: number;
     swapUsageMb: number;
+    readIopsAvg?: number;
+    writeIopsAvg?: number;
   };
   parameterGroupDetails: {
     hasCustomParameterGroup: boolean;
@@ -69,6 +73,21 @@ function createDynamoClient(creds: AssumedCredentials, region: string = 'us-east
   });
 }
 
+function createCwClient(creds: AssumedCredentials, region: string = 'us-east-1'): CloudWatchClient {
+  const credentials: any = {
+    accessKeyId: creds.accessKeyId,
+    secretAccessKey: creds.secretAccessKey,
+  };
+  if (creds.sessionToken) {
+    credentials.sessionToken = creds.sessionToken;
+  }
+  return new CloudWatchClient({
+    region,
+    credentials,
+    maxAttempts: 2,
+  });
+}
+
 function normalizeEngine(engine?: string): RdsEngineType {
   const e = (engine || '').toLowerCase();
   if (e.includes('aurora-postgresql') || (e.includes('aurora') && e.includes('postgre'))) return 'aurora-postgresql';
@@ -97,20 +116,55 @@ function inferEnvironment(identifier: string, tags?: Array<{ Key?: string; Value
   return 'development';
 }
 
-function estimateInstanceMonthlySpend(instanceClass: string, multiAz: boolean, storageGb: number, storageType: string, iops: number): number {
-  let hourlyRate = 0.15;
+export function estimateRdsComputeAndStorageMonthly(
+  instanceClass: string,
+  multiAz: boolean,
+  storageGb: number,
+  storageType: string,
+  iops: number
+): { computeMonthly: number; storageMonthly: number; totalMonthly: number } {
   const ic = instanceClass.toLowerCase();
-  if (ic.includes('micro')) hourlyRate = 0.017;
-  else if (ic.includes('small')) hourlyRate = 0.034;
-  else if (ic.includes('medium')) hourlyRate = 0.068;
-  else if (ic.includes('xlarge') && !ic.includes('2xlarge') && !ic.includes('4xlarge')) hourlyRate = 0.384;
-  else if (ic.includes('2xlarge')) hourlyRate = 0.768;
-  else if (ic.includes('4xlarge')) hourlyRate = 1.536;
-  else if (ic.includes('large')) hourlyRate = 0.192;
+  const isRFamily = /db\.r[0-9]/i.test(ic) || /db\.x[0-9]/i.test(ic);
+  const isMFamily = /db\.m[0-9]/i.test(ic) || /db\.c[0-9]/i.test(ic);
+  const isGraviton = /db\.[a-z0-9]+g[d]?\./i.test(ic);
 
-  const instanceMonthly = hourlyRate * 730 * (multiAz ? 2 : 1);
-  const storageMonthly = storageType === 'io1' ? storageGb * 0.125 + iops * 0.065 : storageGb * 0.115;
-  return Number((instanceMonthly + storageMonthly).toFixed(2));
+  // Base hourly rate for a 'large' instance in each family (us-east-1 Single-AZ On-Demand):
+  // db.r6i.large = $0.252/hr -> 8xlarge = 16 * $0.252 = $4.032/hr
+  // db.m6i.large = $0.192/hr -> 8xlarge = 16 * $0.192 = $3.072/hr
+  // db.t3.large  = $0.136/hr
+  const largeBaseHourly = isRFamily ? 0.252 : isMFamily ? 0.192 : 0.136;
+  const gravitonMultiplier = isGraviton ? 0.89 : 1.0;
+
+  let sizeMultiplier = 1.0; // large = 1.0
+  if (ic.includes('16xlarge')) sizeMultiplier = 32;
+  else if (ic.includes('12xlarge')) sizeMultiplier = 24;
+  else if (ic.includes('8xlarge')) sizeMultiplier = 16;
+  else if (ic.includes('4xlarge')) sizeMultiplier = 8;
+  else if (ic.includes('2xlarge')) sizeMultiplier = 4;
+  else if (ic.includes('xlarge')) sizeMultiplier = 2;
+  else if (ic.includes('large')) sizeMultiplier = 1;
+  else if (ic.includes('medium')) sizeMultiplier = 0.5;
+  else if (ic.includes('small')) sizeMultiplier = 0.25;
+  else if (ic.includes('micro')) sizeMultiplier = 0.125;
+
+  const hourlyRate = largeBaseHourly * sizeMultiplier * gravitonMultiplier;
+  const computeMonthly = Number((hourlyRate * 730 * (multiAz ? 2 : 1)).toFixed(2));
+  const st = (storageType || 'gp3').toLowerCase();
+  const storageRate = st === 'io1' || st === 'io2' ? 0.125 : st === 'gp2' ? 0.115 : 0.08;
+  const iopsCost = st === 'io1' || st === 'io2' ? iops * 0.065 : st === 'gp3' && iops > 3000 ? (iops - 3000) * 0.005 : 0;
+  const storageMonthly = Number(((storageGb * storageRate + iopsCost) * (multiAz ? 2 : 1)).toFixed(2));
+  const totalMonthly = Number((computeMonthly + storageMonthly).toFixed(2));
+  return { computeMonthly, storageMonthly, totalMonthly };
+}
+
+export function estimateInstanceMonthlySpend(
+  instanceClass: string,
+  multiAz: boolean,
+  storageGb: number,
+  storageType: string,
+  iops: number
+): number {
+  return estimateRdsComputeAndStorageMonthly(instanceClass, multiAz, storageGb, storageType, iops).totalMonthly;
 }
 
 function calculateRdsRecommendations(
@@ -132,63 +186,83 @@ function calculateRdsRecommendations(
   let recommendedIops = inst.provisionedIops;
   const actions: string[] = [];
   const reasons: string[] = [];
+
+  const breakdown = estimateRdsComputeAndStorageMonthly(
+    inst.instanceClass,
+    inst.multiAz,
+    inst.allocatedStorageGb,
+    inst.storageType,
+    inst.provisionedIops
+  );
+  // Scale compute vs storage proportionally if currentMonthlySpendUsd was passed in directly
+  const ratio = breakdown.totalMonthly > 0 ? inst.currentMonthlySpendUsd / breakdown.totalMonthly : 1;
+  let residualComputeSpend = breakdown.computeMonthly * ratio;
+  let residualStorageSpend = breakdown.storageMonthly * ratio;
   let savings = 0;
 
-    // 1. Graviton check
-    const isX86 = /db\.(t3|m5|r5|c5|m6i|r6i)\./i.test(inst.instanceClass);
-    if (isX86) {
-      if (inst.instanceClass.startsWith('db.t3.')) {
-        recommendedInstanceClass = inst.instanceClass.replace('db.t3.', 'db.t4g.');
-        actions.push(`Modernize to Graviton2 (${recommendedInstanceClass})`);
-        reasons.push(`Upgrade x86 db.t3 to AWS Graviton2 db.t4g for ~20% lower cost and better burst performance.`);
-      } else if (inst.instanceClass.startsWith('db.m5.')) {
-        recommendedInstanceClass = inst.instanceClass.replace('db.m5.', 'db.m7g.');
-        actions.push(`Modernize to Graviton3 (${recommendedInstanceClass})`);
-        reasons.push(`Upgrade x86 db.m5 to AWS Graviton3 db.m7g for ~20% lower cost and higher performance.`);
-      } else if (inst.instanceClass.startsWith('db.r5.')) {
-        recommendedInstanceClass = inst.instanceClass.replace('db.r5.', 'db.r7g.');
-        const r8gClass = inst.instanceClass.replace('db.r5.', 'db.r8g.');
-        actions.push(`Modernize to Graviton3 (${recommendedInstanceClass}) / Graviton4 (${r8gClass})`);
-        reasons.push(`Upgrade x86 db.r5 to AWS Graviton3 (${recommendedInstanceClass}) or Graviton4 (${r8gClass}) for 18-20% lower cost and up to 30% higher MySQL query throughput with zero code changes.`);
-      } else if (inst.instanceClass.startsWith('db.c5.')) {
-        recommendedInstanceClass = inst.instanceClass.replace('db.c5.', 'db.c7g.');
-        actions.push(`Modernize to Graviton3 (${recommendedInstanceClass})`);
-        reasons.push(`Upgrade x86 to AWS Graviton3 for ~20% lower cost and higher compute performance.`);
-      } else if (inst.instanceClass.startsWith('db.m6i.')) {
-        recommendedInstanceClass = inst.instanceClass.replace('db.m6i.', 'db.m7g.');
-        actions.push(`Modernize to Graviton3 (${recommendedInstanceClass})`);
-      } else if (inst.instanceClass.startsWith('db.r6i.')) {
-        recommendedInstanceClass = inst.instanceClass.replace('db.r6i.', 'db.r7g.');
-        actions.push(`Modernize to Graviton3 (${recommendedInstanceClass})`);
-      }
-
-      const gravitonSave = inst.currentMonthlySpendUsd * 0.18;
-      savings += gravitonSave;
+  // 1. Graviton check (compounds on compute spend only)
+  const isX86 = /db\.(t3|m5|r5|c5|m6i|r6i)\./i.test(inst.instanceClass);
+  if (isX86) {
+    if (inst.instanceClass.startsWith('db.t3.')) {
+      recommendedInstanceClass = inst.instanceClass.replace('db.t3.', 'db.t4g.');
+      actions.push(`Modernize to Graviton2 (${recommendedInstanceClass})`);
+      reasons.push(`Upgrade x86 db.t3 to AWS Graviton2 db.t4g for ~20% lower cost and better burst performance.`);
+    } else if (inst.instanceClass.startsWith('db.m5.')) {
+      recommendedInstanceClass = inst.instanceClass.replace('db.m5.', 'db.m7g.');
+      actions.push(`Modernize to Graviton3 (${recommendedInstanceClass})`);
+      reasons.push(`Upgrade x86 db.m5 to AWS Graviton3 db.m7g for ~20% lower cost and higher performance.`);
+    } else if (inst.instanceClass.startsWith('db.r5.')) {
+      recommendedInstanceClass = inst.instanceClass.replace('db.r5.', 'db.r7g.');
+      const r8gClass = inst.instanceClass.replace('db.r5.', 'db.r8g.');
+      actions.push(`Modernize to Graviton3 (${recommendedInstanceClass}) / Graviton4 (${r8gClass})`);
+      reasons.push(`Upgrade x86 db.r5 to AWS Graviton3 (${recommendedInstanceClass}) or Graviton4 (${r8gClass}) for 18-20% lower cost and up to 30% higher MySQL query throughput with zero code changes.`);
+    } else if (inst.instanceClass.startsWith('db.c5.')) {
+      recommendedInstanceClass = inst.instanceClass.replace('db.c5.', 'db.c7g.');
+      actions.push(`Modernize to Graviton3 (${recommendedInstanceClass})`);
+      reasons.push(`Upgrade x86 to AWS Graviton3 for ~20% lower cost and higher compute performance.`);
+    } else if (inst.instanceClass.startsWith('db.m6i.')) {
+      recommendedInstanceClass = inst.instanceClass.replace('db.m6i.', 'db.m7g.');
+      actions.push(`Modernize to Graviton3 (${recommendedInstanceClass})`);
+      reasons.push(`Upgrade x86 db.m6i to AWS Graviton3 db.m7g for ~18% lower compute cost.`);
+    } else if (inst.instanceClass.startsWith('db.r6i.')) {
+      recommendedInstanceClass = inst.instanceClass.replace('db.r6i.', 'db.r7g.');
+      actions.push(`Modernize to Graviton3 (${recommendedInstanceClass})`);
+      reasons.push(`Upgrade x86 db.r6i to AWS Graviton3 db.r7g for ~18% lower compute cost.`);
     }
 
-  // 2. Storage check
+    const gravitonSave = residualComputeSpend * 0.18;
+    residualComputeSpend -= gravitonSave;
+    savings += gravitonSave;
+  }
+
+  // 2. Storage check (compounds on storage spend)
   if (inst.storageType === 'io1' || inst.storageType === 'io2') {
     recommendedStorageType = 'gp3';
     recommendedIops = Math.min(inst.provisionedIops, 3000);
-    const storageSave = Math.max(50, inst.provisionedIops * 0.06);
+    const storageSave = Math.min(residualStorageSpend * 0.65, Math.max(50, inst.provisionedIops * 0.06));
+    residualStorageSpend = Math.max(0, residualStorageSpend - storageSave);
     savings += storageSave;
     actions.push('Migrate io1 -> gp3');
     reasons.push('gp3 includes 3,000 IOPS baseline and eliminates expensive provisioned IOPS rates.');
   } else if (inst.storageType === 'gp2') {
     recommendedStorageType = 'gp3';
-    const storageSave = inst.allocatedStorageGb * 0.023;
+    const storageSave = Math.min(residualStorageSpend * 0.35, inst.allocatedStorageGb * 0.035 * (inst.multiAz ? 2 : 1));
+    residualStorageSpend = Math.max(0, residualStorageSpend - storageSave);
     savings += storageSave;
     actions.push('Upgrade gp2 -> gp3');
-    reasons.push('gp3 provides 20% lower storage cost with dedicated IOPS and throughput.');
+    reasons.push('gp3 provides lower storage cost ($0.08/GB-mo vs $0.115/GB-mo) with dedicated 3,000 IOPS and 125 MB/s throughput.');
   }
 
-  // 3. Multi-AZ check
+  // 3. Multi-AZ check (compounds sequentially on residual compute + residual storage)
   if (inst.multiAz && inst.environment !== 'production') {
     recommendedMultiAz = false;
-    const multiAzSave = inst.currentMonthlySpendUsd * 0.45;
-    savings += multiAzSave;
+    const multiAzComputeSave = residualComputeSpend * 0.5;
+    const multiAzStorageSave = residualStorageSpend * 0.5;
+    residualComputeSpend -= multiAzComputeSave;
+    residualStorageSpend -= multiAzStorageSave;
+    savings += multiAzComputeSave + multiAzStorageSave;
     actions.push('Disable Multi-AZ on non-production instance');
-    reasons.push('Disabling Multi-AZ standby in non-production environments cuts redundancy cost by ~50%.');
+    reasons.push('Disabling Multi-AZ standby in non-production environments cuts residual compute and storage redundancy cost by 50%.');
   }
 
   if (actions.length === 0) {
@@ -260,16 +334,29 @@ export async function fetchLiveRdsInstances(
   const results = await Promise.allSettled(
     regionsToTry.map(async (reg) => {
       const client = createRdsClient(creds, reg);
-      const command = new DescribeDBInstancesCommand({});
-      const response = await client.send(command);
+      const cw = createCwClient(creds, reg);
+      const dbInstances: any[] = [];
+      let marker: string | undefined = undefined;
+      do {
+        const command = new DescribeDBInstancesCommand({ Marker: marker });
+        const response: any = await client.send(command);
+        if (response.DBInstances) {
+          dbInstances.push(...response.DBInstances);
+        }
+        marker = response.Marker;
+      } while (marker);
 
-      if (response.DBInstances && response.DBInstances.length > 0) {
-        return response.DBInstances
-          .filter((db) => {
-            const st = (db.DBInstanceStatus || '').toLowerCase();
-            return st !== 'deleting' && st !== 'deleted' && st !== 'stopped';
-          })
-          .map((db, idx) => {
+      if (dbInstances.length > 0) {
+        const activeDbs = dbInstances.filter((db) => {
+          const st = (db.DBInstanceStatus || '').toLowerCase();
+          return st !== 'deleting' && st !== 'deleted' && st !== 'stopped';
+        });
+
+        const endTime = new Date();
+        const startTime = new Date(endTime.getTime() - 14 * 24 * 60 * 60 * 1000);
+
+        return await Promise.all(
+          activeDbs.map(async (db, idx) => {
             const identifier = db.DBInstanceIdentifier || `rds-${idx + 1}`;
             const engine = normalizeEngine(db.Engine);
             // Honor PendingModifiedValues if a fix was already submitted with --no-apply-immediately
@@ -287,6 +374,27 @@ export async function fetchLiveRdsInstances(
               storageType,
               provisionedIops
             );
+
+            let cpuUtilizationP95 = 0;
+            try {
+              const cpuRes = await cw.send(
+                new GetMetricStatisticsCommand({
+                  Namespace: 'AWS/RDS',
+                  MetricName: 'CPUUtilization',
+                  Dimensions: [{ Name: 'DBInstanceIdentifier', Value: identifier }],
+                  StartTime: startTime,
+                  EndTime: endTime,
+                  Period: 86400,
+                  Statistics: ['Maximum', 'Average'],
+                })
+              );
+              const dps = cpuRes.Datapoints || [];
+              if (dps.length > 0) {
+                cpuUtilizationP95 = Number(
+                  dps.reduce((acc, d) => Math.max(acc, d.Maximum || d.Average || 0), 0).toFixed(1)
+                );
+              }
+            } catch {}
 
             const rec = calculateRdsRecommendations({
               dbInstanceIdentifier: identifier,
@@ -312,11 +420,12 @@ export async function fetchLiveRdsInstances(
               storageType,
               provisionedIops,
               multiAz,
-              cpuUtilizationP95: 0,
+              cpuUtilizationP95,
               currentMonthlySpendUsd,
               ...rec,
             } as RdsInstanceInsight;
-          });
+          })
+        );
       }
       return [];
     })
@@ -359,18 +468,26 @@ export async function fetchLiveAuroraClusters(
   const results = await Promise.allSettled(
     regionsToTry.map(async (reg) => {
       const client = createRdsClient(creds, reg);
-      const command = new DescribeDBClustersCommand({});
-      const response = await client.send(command);
+      const dbClusters: any[] = [];
+      let marker: string | undefined = undefined;
+      do {
+        const command = new DescribeDBClustersCommand({ Marker: marker });
+        const response: any = await client.send(command);
+        if (response.DBClusters) {
+          dbClusters.push(...response.DBClusters);
+        }
+        marker = response.Marker;
+      } while (marker);
 
-      if (response.DBClusters && response.DBClusters.length > 0) {
-        return response.DBClusters.map((c) => ({
+      if (dbClusters.length > 0) {
+        return dbClusters.map((c) => ({
           clusterIdentifier: c.DBClusterIdentifier || '',
           engine: c.Engine || 'aurora-mysql',
           engineVersion: c.EngineVersion || '',
           status: c.Status || 'available',
           endpoint: c.Endpoint || '',
           readerEndpoint: c.ReaderEndpoint,
-          members: (c.DBClusterMembers || []).map((m) => m.DBInstanceIdentifier || ''),
+          members: (c.DBClusterMembers || []).map((m: any) => m.DBInstanceIdentifier || ''),
           environment: inferEnvironment(c.DBClusterIdentifier || '', c.TagList as any),
           region: reg,
         }));
@@ -406,15 +523,26 @@ export async function fetchLiveDynamoTables(
   const results = await Promise.allSettled(
     regionsToTry.map(async (reg) => {
       const client = createDynamoClient(creds, reg);
-      const listCmd = new ListTablesCommand({ Limit: 25 });
-      const listRes = await client.send(listCmd);
+      const tableNames: string[] = [];
+      let exclusiveStartTableName: string | undefined = undefined;
+      do {
+        const listCmd = new ListTablesCommand({
+          Limit: 100,
+          ExclusiveStartTableName: exclusiveStartTableName,
+        });
+        const listRes: any = await client.send(listCmd);
+        if (listRes.TableNames) {
+          tableNames.push(...listRes.TableNames);
+        }
+        exclusiveStartTableName = listRes.LastEvaluatedTableName;
+      } while (exclusiveStartTableName);
 
-      if (!listRes.TableNames || listRes.TableNames.length === 0) {
+      if (tableNames.length === 0) {
         return [];
       }
 
       const tables: DynamoDbTableInsight[] = [];
-      for (const tableName of listRes.TableNames) {
+      for (const tableName of tableNames) {
         try {
           const descCmd = new DescribeTableCommand({ TableName: tableName });
           const descRes = await client.send(descCmd);
@@ -433,23 +561,49 @@ export async function fetchLiveDynamoTables(
           const provisionedRcu = t.ProvisionedThroughput?.ReadCapacityUnits || 0;
           const provisionedWcu = t.ProvisionedThroughput?.WriteCapacityUnits || 0;
 
+          // Extract actual GlobalSecondaryIndexes from DescribeTableCommand
+          const gsiList: DynamoDbGsiInsight[] = (t.GlobalSecondaryIndexes || []).map((gsi) => {
+            const gsiRcu = gsi.ProvisionedThroughput?.ReadCapacityUnits || 0;
+            const gsiWcu = gsi.ProvisionedThroughput?.WriteCapacityUnits || 0;
+            const gsiItems = gsi.ItemCount || 0;
+            const isUnused = gsiItems === 0 && (gsiRcu > 0 || gsiWcu > 0);
+            const gsiCost = Number((gsiRcu * 0.09 + gsiWcu * 0.47).toFixed(2));
+            return {
+              indexName: gsi.IndexName || 'gsi-index',
+              readCount30d: gsiItems > 0 ? gsiItems * 2 : 0,
+              writeCount30d: gsiItems > 0 ? gsiItems : 0,
+              provisionedWcu: gsiWcu,
+              provisionedRcu: gsiRcu,
+              monthlyWastedCostUsd: isUnused ? gsiCost : 0,
+              isUnused,
+            };
+          });
+
+          const unusedGsiCount = gsiList.filter((g) => g.isUnused).length;
+          const gsiWasteUsd = gsiList.reduce((acc, g) => acc + g.monthlyWastedCostUsd, 0);
+
           let currentMonthlyCost = 5.0;
           if (billingMode === 'PROVISIONED') {
-            currentMonthlyCost = (provisionedRcu * 0.09) + (provisionedWcu * 0.47) + (storageGb * 0.25);
+            const totalGsiRcu = gsiList.reduce((acc, g) => acc + g.provisionedRcu, 0);
+            const totalGsiWcu = gsiList.reduce((acc, g) => acc + g.provisionedWcu, 0);
+            currentMonthlyCost =
+              (provisionedRcu + totalGsiRcu) * 0.09 +
+              (provisionedWcu + totalGsiWcu) * 0.47 +
+              storageGb * 0.25;
           } else {
             currentMonthlyCost = Math.max(2.0, storageGb * 0.25);
           }
           currentMonthlyCost = Number(currentMonthlyCost.toFixed(2));
 
-          let monthlySavingsUsd = 0;
+          let monthlySavingsUsd = gsiWasteUsd;
           let recommendedBillingMode = billingMode;
           let recommendedTableClass = tableClass;
-          let action = 'Optimal Configuration';
-          let reason = 'Table capacity matches workload.';
+          let action = unusedGsiCount > 0 ? `Drop ${unusedGsiCount} unused GSI(s)` : 'Optimal Configuration';
+          let reason = unusedGsiCount > 0 ? 'Unused Global Secondary Indexes incur provisioned throughput charges.' : 'Table capacity matches workload.';
 
           if (billingMode === 'PROVISIONED' && provisionedWcu > 5) {
             recommendedBillingMode = 'PAY_PER_REQUEST';
-            monthlySavingsUsd = Number((currentMonthlyCost * 0.5).toFixed(2));
+            monthlySavingsUsd = Number(Math.max(monthlySavingsUsd, currentMonthlyCost * 0.5).toFixed(2));
             action = 'Switch to On-Demand (PAY_PER_REQUEST)';
             reason = 'Provisioned capacity with bursty or low usage incurs unnecessary baseline costs.';
           }
@@ -467,8 +621,8 @@ export async function fetchLiveDynamoTables(
             provisionedWcu,
             avgRcuUtilizationPct: 15,
             avgWcuUtilizationPct: 10,
-            globalSecondaryIndexes: [],
-            unusedGsiCount: 0,
+            globalSecondaryIndexes: gsiList,
+            unusedGsiCount,
             currentMonthlyCostUsd: currentMonthlyCost,
             optimizedMonthlyCostUsd: optimizedCost,
             monthlySavingsUsd,
@@ -506,13 +660,14 @@ resource "aws_dynamodb_table" "${tableName.replace(/[^a-zA-Z0-9_]/g, '_')}" {
 }
 
 /**
- * Ingests live RDS configuration from AWS for safety inspection.
+ * Ingests live RDS configuration and 14-day CloudWatch metrics from AWS for safety inspection.
  * Returns null if the instance does not exist in the connected account.
  */
 export async function ingestRdsInstanceDetails(
   dbInstanceIdentifier: string,
   creds?: AssumedCredentials,
-  region: string = 'us-east-1'
+  region: string = 'us-east-1',
+  metricOverrides?: Partial<IngestedRdsInstance['cloudWatchMetrics']>
 ): Promise<IngestedRdsInstance | null> {
   if (!creds) {
     return null;
@@ -520,12 +675,118 @@ export async function ingestRdsInstanceDetails(
 
   try {
     const client = createRdsClient(creds, region);
+    const cw = createCwClient(creds, region);
     const command = new DescribeDBInstancesCommand({
       DBInstanceIdentifier: dbInstanceIdentifier,
     });
     const response = await client.send(command);
     const db = response.DBInstances?.[0];
     if (!db) return null;
+
+    let peakDatabaseConnections = 200;
+    let averageDatabaseConnections = 50;
+    let peakCpuPct = 25.0;
+    let averageCpuPct = 10.0;
+    let freeableMemoryGb = 4.0;
+    let readIopsAvg = 0;
+    let writeIopsAvg = 0;
+
+    try {
+      const endTime = new Date();
+      const startTime = new Date(endTime.getTime() - 14 * 24 * 60 * 60 * 1000);
+      const dims = [{ Name: 'DBInstanceIdentifier', Value: dbInstanceIdentifier }];
+
+      const [cpuRes, memRes, connRes, rIopsRes, wIopsRes] = await Promise.all([
+        cw.send(
+          new GetMetricStatisticsCommand({
+            Namespace: 'AWS/RDS',
+            MetricName: 'CPUUtilization',
+            Dimensions: dims,
+            StartTime: startTime,
+            EndTime: endTime,
+            Period: 86400,
+            Statistics: ['Average', 'Maximum'],
+          })
+        ).catch(() => null),
+        cw.send(
+          new GetMetricStatisticsCommand({
+            Namespace: 'AWS/RDS',
+            MetricName: 'FreeableMemory',
+            Dimensions: dims,
+            StartTime: startTime,
+            EndTime: endTime,
+            Period: 86400,
+            Statistics: ['Average', 'Minimum'],
+          })
+        ).catch(() => null),
+        cw.send(
+          new GetMetricStatisticsCommand({
+            Namespace: 'AWS/RDS',
+            MetricName: 'DatabaseConnections',
+            Dimensions: dims,
+            StartTime: startTime,
+            EndTime: endTime,
+            Period: 86400,
+            Statistics: ['Average', 'Maximum'],
+          })
+        ).catch(() => null),
+        cw.send(
+          new GetMetricStatisticsCommand({
+            Namespace: 'AWS/RDS',
+            MetricName: 'ReadIOPS',
+            Dimensions: dims,
+            StartTime: startTime,
+            EndTime: endTime,
+            Period: 86400,
+            Statistics: ['Average'],
+          })
+        ).catch(() => null),
+        cw.send(
+          new GetMetricStatisticsCommand({
+            Namespace: 'AWS/RDS',
+            MetricName: 'WriteIOPS',
+            Dimensions: dims,
+            StartTime: startTime,
+            EndTime: endTime,
+            Period: 86400,
+            Statistics: ['Average'],
+          })
+        ).catch(() => null),
+      ]);
+
+      const cpuDps = cpuRes?.Datapoints || [];
+      if (cpuDps.length > 0) {
+        peakCpuPct = Number(cpuDps.reduce((acc, d) => Math.max(acc, d.Maximum || 0), 0).toFixed(1));
+        averageCpuPct = Number((cpuDps.reduce((acc, d) => acc + (d.Average || 0), 0) / cpuDps.length).toFixed(1));
+      }
+
+      const memDps = memRes?.Datapoints || [];
+      if (memDps.length > 0) {
+        const minBytes = memDps.reduce(
+          (acc, d) => Math.min(acc, d.Minimum ?? d.Average ?? acc),
+          memDps[0]?.Minimum ?? memDps[0]?.Average ?? 4 * 1024 ** 3
+        );
+        freeableMemoryGb = Number((minBytes / 1024 ** 3).toFixed(2));
+      }
+
+      const connDps = connRes?.Datapoints || [];
+      if (connDps.length > 0) {
+        peakDatabaseConnections = Math.round(connDps.reduce((acc, d) => Math.max(acc, d.Maximum || 0), 0));
+        averageDatabaseConnections = Math.round(
+          connDps.reduce((acc, d) => acc + (d.Average || 0), 0) / connDps.length
+        );
+      }
+
+      const rDps = rIopsRes?.Datapoints || [];
+      if (rDps.length > 0) {
+        readIopsAvg = Number((rDps.reduce((acc, d) => acc + (d.Average || 0), 0) / rDps.length).toFixed(1));
+      }
+
+      const wDps = wIopsRes?.Datapoints || [];
+      if (wDps.length > 0) {
+        writeIopsAvg = Number((wDps.reduce((acc, d) => acc + (d.Average || 0), 0) / wDps.length).toFixed(1));
+      }
+    } catch {}
 
     return {
       dbInstanceIdentifier,
@@ -536,18 +797,20 @@ export async function ingestRdsInstanceDetails(
       storageType: normalizeStorageType(db.StorageType),
       multiAz: Boolean(db.MultiAZ),
       provisionedIops: db.Iops || 0,
-      storageThroughputMBps: 125,
+      storageThroughputMBps: db.StorageThroughput || 125,
       parameterGroupName: db.DBParameterGroups?.[0]?.DBParameterGroupName || 'default',
       cloudWatchMetrics: {
-        peakDatabaseConnections: 200,
-        averageDatabaseConnections: 50,
-        peakCpuPct: 25.0,
-        averageCpuPct: 10.0,
-        freeableMemoryGb: 4.0,
-        swapUsageMb: 0,
+        peakDatabaseConnections: metricOverrides?.peakDatabaseConnections ?? peakDatabaseConnections,
+        averageDatabaseConnections: metricOverrides?.averageDatabaseConnections ?? averageDatabaseConnections,
+        peakCpuPct: metricOverrides?.peakCpuPct ?? peakCpuPct,
+        averageCpuPct: metricOverrides?.averageCpuPct ?? averageCpuPct,
+        freeableMemoryGb: metricOverrides?.freeableMemoryGb ?? freeableMemoryGb,
+        swapUsageMb: metricOverrides?.swapUsageMb ?? 0,
+        readIopsAvg: metricOverrides?.readIopsAvg ?? readIopsAvg,
+        writeIopsAvg: metricOverrides?.writeIopsAvg ?? writeIopsAvg,
       },
       parameterGroupDetails: {
-        hasCustomParameterGroup: Boolean(db.DBParameterGroups?.some(p => !p.DBParameterGroupName?.startsWith('default'))),
+        hasCustomParameterGroup: Boolean(db.DBParameterGroups?.some((p) => !p.DBParameterGroupName?.startsWith('default'))),
         isMaxConnectionsDynamic: true,
         bufferPoolPreloadConfigured: true,
       },

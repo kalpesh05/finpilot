@@ -72,17 +72,19 @@ function calculatePercentile(sorted: number[], p: number): number {
   return sorted[lower] * (1 - weight) + sorted[upper] * weight;
 }
 
+export const HOURS_PER_MONTH = 730; // 365 * 24 / 12 = 730 hours/month (30.4167 days)
+
 /**
  * Simulates 24-hour hourly points for a chosen on-demand floor commitment
  */
 function buildHourlyPoints(
   onDemandFloorUsd: number,
-  discountPercent: number
+  discountPercent: number,
+  hourlySpendDistribution: number[] = BASELINE_24H_SPEND_USD
 ): HourlyComputePoint[] {
   const commitmentRate = 1 - discountPercent / 100;
-  const hourlyCommitmentCost = onDemandFloorUsd * commitmentRate;
 
-  return BASELINE_24H_SPEND_USD.map((spend, hour) => {
+  return hourlySpendDistribution.map((spend, hour) => {
     const coveredCostUsd = Math.min(spend, onDemandFloorUsd);
     const uncoveredOnDemandUsd = Math.max(0, spend - onDemandFloorUsd);
     const wasteUsd = Math.max(0, onDemandFloorUsd - spend) * commitmentRate;
@@ -108,7 +110,8 @@ function buildHourlyPoints(
  */
 function buildDownsideMatrix(
   onDemandFloorUsd: number,
-  discountPercent: number
+  discountPercent: number,
+  hourlySpendDistribution: number[] = BASELINE_24H_SPEND_USD
 ): DownsideScenario[] {
   const drops = [0, 15, 30, 50];
   const labels: Record<number, string> = {
@@ -118,11 +121,9 @@ function buildDownsideMatrix(
     50: 'Severe Stress Test (-50% Traffic)',
   };
 
-  const hoursInMonth = 730;
+  const daysPerMonth = HOURS_PER_MONTH / 24;
   const baselineMonthly =
-    BASELINE_24H_SPEND_USD.reduce((a, b) => a + b, 0) * (hoursInMonth / 24);
-  const commitmentHourlyCost = onDemandFloorUsd * (1 - discountPercent / 100);
-  const monthlyCommitmentCost = commitmentHourlyCost * hoursInMonth;
+    hourlySpendDistribution.reduce((a, b) => a + b, 0) * daysPerMonth;
 
   return drops.map((drop) => {
     const multiplier = 1 - drop / 100;
@@ -132,7 +133,7 @@ function buildDownsideMatrix(
     let totalCoveredOnDemand = 0;
     let totalWasteCost = 0;
 
-    for (const hourlySpend of BASELINE_24H_SPEND_USD) {
+    for (const hourlySpend of hourlySpendDistribution) {
       const droppedSpend = hourlySpend * multiplier;
       const covered = Math.min(droppedSpend, onDemandFloorUsd);
       const wasteOnDemand = Math.max(0, onDemandFloorUsd - droppedSpend);
@@ -140,9 +141,8 @@ function buildDownsideMatrix(
       totalWasteCost += wasteOnDemand * (1 - discountPercent / 100);
     }
 
-    const scalingFactor = hoursInMonth / 24;
-    const monthlyCoveredOnDemand = totalCoveredOnDemand * scalingFactor;
-    const monthlyWasteUsd = totalWasteCost * scalingFactor;
+    const monthlyCoveredOnDemand = totalCoveredOnDemand * daysPerMonth;
+    const monthlyWasteUsd = totalWasteCost * daysPerMonth;
 
     // Gross savings from discounted usage minus waste
     const grossSavings = monthlyCoveredOnDemand * (discountPercent / 100);
@@ -186,7 +186,7 @@ function buildPurchaseLadder(
 
   return tranchesConfig.map((t, idx) => {
     const trancheHourly = Math.round(totalHourlyCommitUsd * t.pct * 100) / 100;
-    const monthlyCost = Math.round(trancheHourly * 730 * 100) / 100;
+    const monthlyCost = Math.round(trancheHourly * HOURS_PER_MONTH * 100) / 100;
     const upfrontCost =
       termConfig.upfrontFraction > 0
         ? Math.round(monthlyCost * 12 * termConfig.termYears * termConfig.upfrontFraction * 100) / 100
@@ -220,11 +220,23 @@ function buildPurchaseLadder(
  */
 export function simulateSavingsPlans(
   selectedStrategy: CommitmentStrategyType = 'balanced',
-  selectedTerm: CommitmentTerm = '1yr_partial_upfront'
+  selectedTerm: CommitmentTerm = '1yr_partial_upfront',
+  customHourlyDistribution?: number[],
+  postRemediationReductionRatio: number = 0
 ): SpSimulationResult {
-  const sortedSpend = [...BASELINE_24H_SPEND_USD].sort((a, b) => a - b);
+  const baseDistribution =
+    customHourlyDistribution && customHourlyDistribution.length === 24
+      ? customHourlyDistribution
+      : BASELINE_24H_SPEND_USD;
+
+  const clampedReduction = Math.max(0, Math.min(0.9, postRemediationReductionRatio));
+  const effective24hSpend = baseDistribution.map((s) =>
+    Math.max(0.01, s * (1 - clampedReduction))
+  );
+
+  const sortedSpend = [...effective24hSpend].sort((a, b) => a - b);
   const meanSpend =
-    BASELINE_24H_SPEND_USD.reduce((a, b) => a + b, 0) / BASELINE_24H_SPEND_USD.length;
+    effective24hSpend.reduce((a, b) => a + b, 0) / effective24hSpend.length;
   const p10Spend = calculatePercentile(sortedSpend, 10);
   const p25Spend = calculatePercentile(sortedSpend, 25);
   const medianSpend = calculatePercentile(sortedSpend, 50);
@@ -232,8 +244,7 @@ export function simulateSavingsPlans(
 
   const term = TERM_CONFIG[selectedTerm] || TERM_CONFIG['1yr_partial_upfront'];
   const discountRate = term.discountPercent / 100;
-  const hoursInMonth = 730;
-  const totalMonthlyOnDemand = meanSpend * hoursInMonth;
+  const hoursInMonth = HOURS_PER_MONTH;
 
   // Compute 3 strategies
   const strategyConfigs: Record<
@@ -244,21 +255,21 @@ export function simulateSavingsPlans(
       name: 'Conservative (Zero Waste Floor)',
       desc: 'Anchors to P10 minimum night trough. Eliminates over-commitment risk even if traffic drops.',
       risk: 'Zero Waste Risk (P10 Safe Floor)',
-      floor: 'P10 Floor (~$1.68/hr)',
+      floor: `P10 Floor (~$${p10Spend.toFixed(2)}/hr)`,
       onDemandFloor: p10Spend,
     },
     balanced: {
       name: 'Balanced (Recommended ROI)',
       desc: 'Anchors to P25 baseline. Maximizes net monthly dollar savings while insulating against minor traffic drops.',
       risk: 'Low Risk (P25 Baseline Floor)',
-      floor: 'P25 Baseline (~$2.00/hr)',
+      floor: `P25 Baseline (~$${p25Spend.toFixed(2)}/hr)`,
       onDemandFloor: p25Spend,
     },
     aggressive: {
       name: 'Aggressive (Maximum Coverage)',
       desc: 'Anchors to Median usage. Maximizes compute coverage for predictable, growing enterprise workloads.',
       risk: 'Medium Risk (Median Coverage)',
-      floor: 'Median Usage (~$2.78/hr)',
+      floor: `Median Usage (~$${medianSpend.toFixed(2)}/hr)`,
       onDemandFloor: medianSpend,
     },
   };
@@ -297,8 +308,8 @@ export function simulateSavingsPlans(
   const activeStrategy = strategies[selectedStrategy];
   const activeOnDemandFloor = strategyConfigs[selectedStrategy].onDemandFloor;
 
-  const hourlyProfile = buildHourlyPoints(activeOnDemandFloor, term.discountPercent);
-  const downsideMatrix = buildDownsideMatrix(activeOnDemandFloor, term.discountPercent);
+  const hourlyProfile = buildHourlyPoints(activeOnDemandFloor, term.discountPercent, effective24hSpend);
+  const downsideMatrix = buildDownsideMatrix(activeOnDemandFloor, term.discountPercent, effective24hSpend);
   const purchaseLadder = buildPurchaseLadder(activeStrategy.recommendedHourlyCommitUsd, term);
 
   const awsCliCommand = `# Dry-run validation of Savings Plans commitment

@@ -18,6 +18,7 @@ export async function GET() {
     });
 
     let plaintextExternalId: string;
+    let hasDirectCredentials = false;
 
     if (!connection) {
       plaintextExternalId = generateExternalId();
@@ -34,7 +35,23 @@ export async function GET() {
         },
       });
     } else {
-      plaintextExternalId = decryptString(connection.externalIdEncrypted);
+      const decrypted = decryptString(connection.externalIdEncrypted);
+      if (decrypted.trim().startsWith('{')) {
+        try {
+          const parsed = JSON.parse(decrypted);
+          if (parsed && (parsed.secretAccessKey || parsed.accessKeyId)) {
+            plaintextExternalId = 'direct-iam-credentials';
+            hasDirectCredentials = true;
+          } else {
+            plaintextExternalId = decrypted;
+          }
+        } catch {
+          plaintextExternalId = 'direct-iam-credentials';
+          hasDirectCredentials = true;
+        }
+      } else {
+        plaintextExternalId = decrypted;
+      }
     }
 
     // Auto-detect host AWS account dynamically via STS, fallback to connection awsAccountId or placeholder
@@ -43,6 +60,7 @@ export async function GET() {
 
     return NextResponse.json({
       externalId: plaintextExternalId,
+      hasDirectCredentials,
       platformAccountId,
       autoDetected: !!callerIdentity?.accountId,
       roleArn: connection.roleArn,

@@ -33,7 +33,7 @@ export async function auditCloudDrift(tenantId: string): Promise<DriftAuditSumma
   const existingDrifts = await db.cloudDrift.findMany({
     where: { tenantId },
     orderBy: { detectedAt: 'desc' },
-  });
+  }).catch(() => []);
 
   if (existingDrifts.length > 0) {
     const incidents: DriftIncident[] = existingDrifts.map((d) => ({
@@ -59,13 +59,14 @@ export async function auditCloudDrift(tenantId: string): Promise<DriftAuditSumma
   const recommendations = await db.computeRecommendation.findMany({
     where: { tenantId, isActive: true },
     take: 5,
-  });
+  }).catch(() => []);
 
   const defaultIncidents: DriftIncident[] = [];
+  const tenantPrefix = (tenantId || 'default').slice(0, 8);
 
   // 1. Unmanaged Standalone Volume
   defaultIncidents.push({
-    id: 'drift-ebs-01',
+    id: `drift-${tenantPrefix}-ebs-01`,
     resourceId: 'vol-098e4f1a23b5c',
     resourceType: 'aws_ebs_volume',
     resourceName: 'analytics-temp-disk',
@@ -82,7 +83,7 @@ export async function auditCloudDrift(tenantId: string): Promise<DriftAuditSumma
 
   // 2. Out-of-band console resized EC2 instance
   defaultIncidents.push({
-    id: 'drift-ec2-02',
+    id: `drift-${tenantPrefix}-ec2-02`,
     resourceId: 'i-04f7a29e1d8894',
     resourceType: 'aws_instance',
     resourceName: 'bastion-host-prod',
@@ -99,7 +100,7 @@ export async function auditCloudDrift(tenantId: string): Promise<DriftAuditSumma
 
   // 3. Shadow Unmanaged S3 Bucket
   defaultIncidents.push({
-    id: 'drift-s3-03',
+    id: `drift-${tenantPrefix}-s3-03`,
     resourceId: 'corp-ad-hoc-dump-2026',
     resourceType: 'aws_s3_bucket',
     resourceName: 'corp-ad-hoc-dump-2026',
@@ -116,7 +117,7 @@ export async function auditCloudDrift(tenantId: string): Promise<DriftAuditSumma
 
   // 4. Rogue Security Group Rule (0.0.0.0/0 SSH open)
   defaultIncidents.push({
-    id: 'drift-sg-04',
+    id: `drift-${tenantPrefix}-sg-04`,
     resourceId: 'sg-01a29f8482098b',
     resourceType: 'aws_security_group',
     resourceName: 'dev-cluster-debug-sg',
@@ -147,7 +148,7 @@ export async function auditCloudDrift(tenantId: string): Promise<DriftAuditSumma
         actualState: inc.actualState,
         status: inc.status,
       },
-    });
+    }).catch(() => []);
   }
 
   return aggregateDrift(defaultIncidents);

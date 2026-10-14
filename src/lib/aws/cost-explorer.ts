@@ -41,22 +41,49 @@ export async function fetchCostAndUsageByService(
   const endStr = endDate.toISOString().split('T')[0];
 
   try {
-    const command = new GetCostAndUsageCommand({
-      TimePeriod: {
-        Start: startStr,
-        End: endStr,
-      },
-      Granularity: Granularity.DAILY,
-      Metrics: ['UnblendedCost'],
-      GroupBy: [
-        {
-          Type: 'DIMENSION',
-          Key: 'SERVICE',
-        },
-      ],
-    });
+    const snapshots: Array<{
+      usageDate: string;
+      serviceName: string;
+      amountUsd: number;
+    }> = [];
 
-    const response = await ce.send(command);
+    let nextPageToken: string | undefined = undefined;
+    do {
+      const command: GetCostAndUsageCommand = new GetCostAndUsageCommand({
+        TimePeriod: {
+          Start: startStr,
+          End: endStr,
+        },
+        Granularity: Granularity.DAILY,
+        Metrics: ['UnblendedCost'],
+        GroupBy: [
+          {
+            Type: 'DIMENSION',
+            Key: 'SERVICE',
+          },
+        ],
+        NextPageToken: nextPageToken,
+      });
+
+      const response = await ce.send(command);
+
+      for (const resultByTime of response.ResultsByTime || []) {
+        const usageDate = resultByTime.TimePeriod?.Start || startStr;
+        for (const group of resultByTime.Groups || []) {
+          const serviceName = group.Keys?.[0] || 'Other';
+          const amountUsd = parseFloat(group.Metrics?.UnblendedCost?.Amount || '0');
+          if (amountUsd > 0.0001) {
+            snapshots.push({
+              usageDate,
+              serviceName,
+              amountUsd,
+            });
+          }
+        }
+      }
+
+      nextPageToken = response.NextPageToken;
+    } while (nextPageToken);
 
     await db.platformAuditLog.create({
       data: {
@@ -66,28 +93,7 @@ export async function fetchCostAndUsageByService(
         apiEndpoint: 'ce:GetCostAndUsage',
         initiatedBy: 'system_ingest',
       },
-    });
-
-    const snapshots: Array<{
-      usageDate: string;
-      serviceName: string;
-      amountUsd: number;
-    }> = [];
-
-    for (const resultByTime of response.ResultsByTime || []) {
-      const usageDate = resultByTime.TimePeriod?.Start || startStr;
-      for (const group of resultByTime.Groups || []) {
-        const serviceName = group.Keys?.[0] || 'Other';
-        const amountUsd = parseFloat(group.Metrics?.UnblendedCost?.Amount || '0');
-        if (amountUsd > 0.0001) {
-          snapshots.push({
-            usageDate,
-            serviceName,
-            amountUsd,
-          });
-        }
-      }
-    }
+    }).catch(() => null);
 
     return snapshots;
   } catch (error: any) {

@@ -20,15 +20,28 @@ export interface CommitmentAnalysisResult {
   scenarios: SavingsPlanScenario[];
 }
 
+export const HOURS_PER_MONTH = 730;
+
 /**
  * Analyzes total compute spend and computes optimal Savings Plans & Reserved Instances commitment scenarios.
+ * Deducts pending right-sizing / Graviton savings and existing coverage before recommending commitments.
  */
 export function calculateCommitmentScenarios(
-  monthlyComputeSpend: number
+  monthlyComputeSpend: number,
+  existingPendingRightSizingSavingsMonthlyUsd: number = 0,
+  currentCoveragePercent: number = 0
 ): CommitmentAnalysisResult {
-  // Recommend covering 70-80% of steady-state baseline to avoid over-commitment risk
-  const baselineCoverableSpend = Math.max(monthlyComputeSpend * 0.75, 100);
-  const baselineHourlySpend = baselineCoverableSpend / 730;
+  const clampedCoveragePct = Math.max(0, Math.min(100, currentCoveragePercent));
+  const postRemediationMonthlySpend = Math.max(
+    0,
+    monthlyComputeSpend - Math.max(0, existingPendingRightSizingSavingsMonthlyUsd)
+  );
+  const uncoveredRatio = (100 - clampedCoveragePct) / 100;
+  const uncoveredMonthlySpend = postRemediationMonthlySpend * uncoveredRatio;
+
+  // Recommend covering 75% of uncovered post-remediation steady-state baseline to avoid over-commitment risk
+  const baselineCoverableSpend = Math.max(uncoveredMonthlySpend * 0.75, 100);
+  const baselineHourlySpend = baselineCoverableSpend / HOURS_PER_MONTH;
 
   const scenarios: SavingsPlanScenario[] = [
     {
@@ -91,8 +104,31 @@ export function calculateCommitmentScenarios(
 
   return {
     totalMonthlyComputeSpend: Math.round(monthlyComputeSpend * 100) / 100,
-    uncoveredComputeSpend: Math.round((monthlyComputeSpend - baselineCoverableSpend) * 100) / 100,
-    currentCoveragePercent: 0, // Currently 100% on-demand
+    uncoveredComputeSpend: Math.round(Math.max(0, uncoveredMonthlySpend - baselineCoverableSpend) * 100) / 100,
+    currentCoveragePercent: clampedCoveragePct,
     scenarios,
   };
+}
+
+/**
+ * Analyzes tenant Savings Plans eligibility after deducting pending right-sizing savings.
+ */
+export async function analyzeSavingsPlans(
+  _tenantId: string,
+  _creds?: unknown,
+  daysBack: number = 30,
+  existingPendingRightSizingSavingsMonthlyUsd: number = 0,
+  currentCoveragePercent: number = 0,
+  monthlyComputeSpendUsd: number = 2500
+): Promise<CommitmentAnalysisResult> {
+  const normalizedMonthlySpend = monthlyComputeSpendUsd * (30 / Math.max(1, daysBack));
+  const computeEligibleHourly = Math.max(
+    0,
+    normalizedMonthlySpend / HOURS_PER_MONTH - existingPendingRightSizingSavingsMonthlyUsd / HOURS_PER_MONTH
+  );
+  return calculateCommitmentScenarios(
+    computeEligibleHourly * HOURS_PER_MONTH,
+    0,
+    currentCoveragePercent
+  );
 }

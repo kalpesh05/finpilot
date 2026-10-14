@@ -23,28 +23,43 @@ export async function POST(req: Request) {
           ? `Please analyze the attached file(s): ${attachments.map((a: any) => a.name || 'file').join(', ')}`
           : 'Explain current AWS architecture');
 
-    // If sessionId provided, record user message in database
+    // If sessionId provided, verify tenant ownership and record user message in database
+    let validSessionId: string | null = null;
     if (sessionId && typeof sessionId === 'string') {
       try {
-        const titleSnippet = effectiveMessage.slice(0, 42).trim();
-        await db.copilotChatSession.upsert({
+        const existingSession = await db.copilotChatSession.findUnique({
           where: { id: sessionId },
-          create: {
-            id: sessionId,
-            tenantId: session.tenantId,
-            userId: session.userId,
-            title: titleSnippet || 'New Conversation',
-            route: typeof route === 'string' ? route : undefined,
-          },
-          update: {
-            updatedAt: new Date(),
-            route: typeof route === 'string' ? route : undefined,
-          },
         });
+
+        if (existingSession && existingSession.tenantId !== session.tenantId) {
+          return NextResponse.json({ error: 'Forbidden: Session belongs to another tenant' }, { status: 403 });
+        }
+
+        const titleSnippet = effectiveMessage.slice(0, 42).trim();
+        if (existingSession) {
+          await db.copilotChatSession.update({
+            where: { id: sessionId },
+            data: {
+              updatedAt: new Date(),
+              route: typeof route === 'string' ? route : undefined,
+            },
+          });
+        } else {
+          await db.copilotChatSession.create({
+            data: {
+              id: sessionId,
+              tenantId: session.tenantId,
+              userId: session.userId,
+              title: titleSnippet || 'New Conversation',
+              route: typeof route === 'string' ? route : undefined,
+            },
+          });
+        }
+        validSessionId = sessionId;
 
         await db.copilotChatMessage.create({
           data: {
-            sessionId,
+            sessionId: validSessionId,
             sender: 'user',
             text: effectiveMessage,
             timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
@@ -62,11 +77,11 @@ export async function POST(req: Request) {
     });
 
     // Save assistant reply to database
-    if (sessionId && typeof sessionId === 'string') {
+    if (validSessionId) {
       try {
         await db.copilotChatMessage.create({
           data: {
-            sessionId,
+            sessionId: validSessionId,
             sender: 'assistant',
             text: response.reply,
             timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
@@ -78,8 +93,8 @@ export async function POST(req: Request) {
           },
         });
 
-        await db.copilotChatSession.update({
-          where: { id: sessionId },
+        await db.copilotChatSession.updateMany({
+          where: { id: validSessionId, tenantId: session.tenantId },
           data: { updatedAt: new Date() },
         });
       } catch (dbErr) {

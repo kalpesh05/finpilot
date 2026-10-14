@@ -355,9 +355,9 @@ terraform apply tfplan
  * 2. EventBridge Automated Off-Hours Database Scheduler
  */
 export function generateEventBridgeSchedulerBlueprint(params: BlueprintParams = {}): TerraformBlueprintPackage {
-  const dbCluster = params.dbClusterIdentifier || 'stage9stackby-provisioned-cluster';
+  const dbCluster = params.dbClusterIdentifier || 'primary-aurora-cluster';
   const region = params.awsRegion || 'ap-southeast-1';
-  const accountId = params.awsAccountId || '683398733618';
+  const accountId = params.awsAccountId || '000000000000';
   const stopUtc = params.cronStopHourUtc ?? 13; // 7 PM IST / 1 PM UTC
   const startUtc = params.cronStartHourUtc ?? 4; // 10 AM IST / 4 AM UTC
 
@@ -695,7 +695,7 @@ terraform apply
  * 4. Least-Privilege Cross-Account FinPilot IAM Role
  */
 export function generateFinPilotIamRoleBlueprint(params: BlueprintParams = {}): TerraformBlueprintPackage {
-  const accountId = params.awsAccountId || '683398733618';
+  const accountId = params.awsAccountId || '000000000000';
   const tier = params.targetTier || 'AUDIT_ONLY';
 
   const isAuditOnly = tier === 'AUDIT_ONLY';

@@ -49,19 +49,10 @@ export async function getTenantAwsAuth(tenantId: string, connectionId?: string):
     parsedCreds = JSON.parse(decrypted);
   } catch {}
 
-  let region = connection.primaryRegion || parsedCreds?.region || 'ap-southeast-1';
-  // Auto-heal legacy 'us-east-1' schema default to ap-southeast-1
-  if (region === 'us-east-1') {
-    region = 'ap-southeast-1';
-    db.awsConnection.update({
-      where: { id: connection.id },
-      data: { primaryRegion: region },
-    }).catch(() => {});
-  }
+  const region = connection.primaryRegion || parsedCreds?.region || 'us-east-1';
 
   if (parsedCreds && parsedCreds.accessKeyId && parsedCreds.secretAccessKey) {
-    const effectiveRegion =
-      parsedCreds.region && parsedCreds.region !== 'us-east-1' ? parsedCreds.region : region;
+    const effectiveRegion = connection.primaryRegion || parsedCreds.region || region;
     if (connection.primaryRegion !== effectiveRegion) {
       db.awsConnection.update({
         where: { id: connection.id },

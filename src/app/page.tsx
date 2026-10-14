@@ -104,7 +104,16 @@ export default async function DashboardPage() {
 
   const isConnected = connection && connection.connectionStatus === 'active';
 
-  const realizedSavingsMonthly = remediations.reduce((acc, curr) => acc + curr.savingsUsd, 0) || (connection?.isDemoMode ? 380.00 : 0);
+  const uniqueSuccessRemediations = Array.from(
+    new Map(
+      remediations
+        .filter((r) => r.status === 'success')
+        .map((r) => [r.resourceId, r])
+    ).values()
+  );
+  const realizedSavingsMonthly =
+    uniqueSuccessRemediations.reduce((acc, curr) => acc + curr.savingsUsd, 0) ||
+    (connection?.isDemoMode ? 380.0 : 0);
 
   // Compute spend stats
   const totalSpend30Days = costSnapshots.reduce((acc, curr) => acc + curr.amountUsd, 0);

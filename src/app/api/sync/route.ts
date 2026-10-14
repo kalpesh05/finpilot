@@ -65,7 +65,16 @@ export async function POST() {
       );
     }
 
-    const costSnapshots = await fetchCostAndUsageByService(tenant.id, activeCreds, 60);
+    const primaryRegion = connection.primaryRegion || 'us-east-1';
+    const [costSnapshots, forecastData, coResult] = await Promise.all([
+      fetchCostAndUsageByService(tenant.id, activeCreds, 60),
+      fetchCurrentMonthForecast(tenant.id, activeCreds).catch(() => null),
+      fetchComputeOptimizerRecommendations(tenant.id, activeCreds, primaryRegion).catch(() => ({
+        isOptedIn: false,
+        recommendations: [],
+      })),
+    ]);
+
     for (const snap of costSnapshots) {
       await db.costDailySnapshot.upsert({
         where: {
@@ -77,6 +86,7 @@ export async function POST() {
         },
         create: {
           tenantId: tenant.id,
+          awsAccountId: connection.awsAccountId,
           usageDate: snap.usageDate,
           serviceName: snap.serviceName,
           amountUsd: snap.amountUsd,
@@ -84,6 +94,103 @@ export async function POST() {
         },
         update: {
           amountUsd: snap.amountUsd,
+          unblendedCost: snap.amountUsd,
+        },
+      });
+    }
+
+    // Refresh CostForecast
+    if (forecastData && forecastData.meanValue > 0) {
+      const forecastMonth = new Date().toISOString().slice(0, 7);
+      const existingForecast = await db.costForecast.findFirst({
+        where: { tenantId: tenant.id, forecastMonth },
+      });
+      if (existingForecast) {
+        await db.costForecast.update({
+          where: { id: existingForecast.id },
+          data: {
+            meanValue: forecastData.meanValue,
+            predictionIntervalLower: forecastData.lower,
+            predictionIntervalUpper: forecastData.upper,
+            updatedAt: new Date(),
+          },
+        });
+      } else {
+        await db.costForecast.create({
+          data: {
+            tenantId: tenant.id,
+            awsAccountId: connection.awsAccountId,
+            forecastMonth,
+            meanValue: forecastData.meanValue,
+            predictionIntervalLower: forecastData.lower,
+            predictionIntervalUpper: forecastData.upper,
+          },
+        });
+      }
+    }
+
+    // Refresh ComputeRecommendation
+    if (coResult.recommendations.length > 0) {
+      for (const rec of coResult.recommendations) {
+        const existingRec = await db.computeRecommendation.findFirst({
+          where: { tenantId: tenant.id, resourceId: rec.resourceId },
+        });
+        if (existingRec) {
+          await db.computeRecommendation.update({
+            where: { id: existingRec.id },
+            data: {
+              currentSpec: JSON.stringify(rec.currentSpec),
+              recommendedSpec: JSON.stringify(rec.recommendedSpec),
+              estimatedMonthlySavingsUsd: rec.estimatedMonthlySavingsUsd,
+              findingReason: rec.findingReason,
+              cliPlaybook: rec.cliPlaybook,
+              terraformPlaybook: rec.terraformPlaybook,
+              consolePlaybook: rec.consolePlaybook,
+              syncedAt: new Date(),
+            },
+          });
+        } else {
+          await db.computeRecommendation.create({
+            data: {
+              tenantId: tenant.id,
+              awsAccountId: connection.awsAccountId,
+              resourceType: rec.resourceType,
+              resourceArn: rec.resourceArn,
+              resourceId: rec.resourceId,
+              category: rec.category,
+              riskLevel: rec.riskLevel,
+              currentSpec: JSON.stringify(rec.currentSpec),
+              recommendedSpec: JSON.stringify(rec.recommendedSpec),
+              estimatedMonthlySavingsUsd: rec.estimatedMonthlySavingsUsd,
+              findingReason: rec.findingReason,
+              cliPlaybook: rec.cliPlaybook,
+              terraformPlaybook: rec.terraformPlaybook,
+              consolePlaybook: rec.consolePlaybook,
+              isActive: true,
+            },
+          });
+        }
+      }
+    }
+
+    // Refresh BudgetCache with latest actual & forecasted spend
+    const currentMonthPrefix = new Date().toISOString().slice(0, 7);
+    const mtdSpend = costSnapshots
+      .filter((s) => s.usageDate.startsWith(currentMonthPrefix))
+      .reduce((sum, s) => sum + s.amountUsd, 0);
+    const existingBudgets = await db.budgetCache.findMany({
+      where: { tenantId: tenant.id },
+    });
+    for (const b of existingBudgets) {
+      const forecasted = forecastData?.meanValue || b.forecastedSpend || mtdSpend;
+      const pct = b.budgetLimit > 0 ? (mtdSpend / b.budgetLimit) * 100 : 0;
+      await db.budgetCache.update({
+        where: { id: b.id },
+        data: {
+          actualSpend: Math.round(mtdSpend * 100) / 100,
+          forecastedSpend: Math.round(forecasted * 100) / 100,
+          status: pct >= b.thresholdPercent ? 'ALARM' : 'OK',
+          lastCheckedAt: new Date(),
         },
       });
     }

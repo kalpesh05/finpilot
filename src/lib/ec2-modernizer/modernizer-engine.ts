@@ -64,26 +64,58 @@ const INSTANCE_CATALOG: Record<string, InstanceSpec> = {
 
 // Map equivalent instance types across Intel -> AMD -> Graviton
 export function getEquivalentTypes(sourceType: string): { amdType: string; gravitonType: string } {
-  // t3 -> t3a / t4g
-  if (sourceType.startsWith('t3.')) {
-    const suffix = sourceType.replace('t3.', '');
+  const parts = sourceType.trim().toLowerCase().split('.');
+  const family = parts[0] || 'm5';
+  const suffix = parts.slice(1).join('.') || 'large';
+
+  const FAMILY_MAP: Record<string, { amd: string; graviton: string }> = {
+    t2: { amd: 't3a', graviton: 't4g' },
+    t3: { amd: 't3a', graviton: 't4g' },
+    t3a: { amd: 't3a', graviton: 't4g' },
+    m4: { amd: 'm6a', graviton: 'm7g' },
+    m5: { amd: 'm6a', graviton: 'm7g' },
+    m5a: { amd: 'm5a', graviton: 'm7g' },
+    m6i: { amd: 'm6a', graviton: 'm7g' },
+    m6a: { amd: 'm6a', graviton: 'm7g' },
+    m7i: { amd: 'm7a', graviton: 'm7g' },
+    c4: { amd: 'c5a', graviton: 'c7g' },
+    c5: { amd: 'c5a', graviton: 'c7g' },
+    c5a: { amd: 'c5a', graviton: 'c7g' },
+    c6i: { amd: 'c6a', graviton: 'c7g' },
+    c6a: { amd: 'c6a', graviton: 'c7g' },
+    c7i: { amd: 'c7a', graviton: 'c7g' },
+    r4: { amd: 'r6a', graviton: 'r7g' },
+    r5: { amd: 'r6a', graviton: 'r7g' },
+    r5a: { amd: 'r5a', graviton: 'r7g' },
+    r6i: { amd: 'r6a', graviton: 'r7g' },
+    r6a: { amd: 'r6a', graviton: 'r7g' },
+    r7i: { amd: 'r7a', graviton: 'r7g' },
+    i3: { amd: 'i3en', graviton: 'im4gn' },
+    i3en: { amd: 'i3en', graviton: 'im4gn' },
+    g4dn: { amd: 'g4ad', graviton: 'g5g' },
+  };
+
+  const mapped = FAMILY_MAP[family];
+  if (mapped) {
     return {
-      amdType: `t3a.${suffix}`,
-      gravitonType: `t4g.${suffix}`,
+      amdType: `${mapped.amd}.${suffix}`,
+      gravitonType: `${mapped.graviton}.${suffix}`,
     };
   }
-  // c5 -> c5a / c7g
-  if (sourceType.startsWith('c5.')) {
-    const suffix = sourceType.replace('c5.', '');
-    return {
-      amdType: `c5a.${suffix}`,
-      gravitonType: `c7g.${suffix}`,
-    };
+
+  // Generic prefix heuristic fallback for any other instance family
+  if (family.startsWith('t')) {
+    return { amdType: `t3a.${suffix}`, gravitonType: `t4g.${suffix}` };
   }
-  // Default fallback
+  if (family.startsWith('c')) {
+    return { amdType: `c6a.${suffix}`, gravitonType: `c7g.${suffix}` };
+  }
+  if (family.startsWith('r')) {
+    return { amdType: `r6a.${suffix}`, gravitonType: `r7g.${suffix}` };
+  }
   return {
-    amdType: sourceType.replace('t3', 't3a'),
-    gravitonType: sourceType.replace('t3', 't4g'),
+    amdType: `m6a.${suffix}`,
+    gravitonType: `m7g.${suffix}`,
   };
 }
 

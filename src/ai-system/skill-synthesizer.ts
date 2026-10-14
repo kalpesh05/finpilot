@@ -27,7 +27,7 @@ const AWS_SERVICE_KNOWLEDGE_BASE: Record<string, DynamicSkillProfile> = {
       'Leaving provisioned shards over-allocated during low ingestion periods',
       'Using Enhanced Fan-Out for consumers that do not require sub-100ms delivery latency',
     ],
-    cliSnippet: 'aws kinesis update-stream-mode --stream-arn <STREAM_ARN> --stream-mode-details StreamMode=ON_DEMAND',
+    cliSnippet: 'aws kinesis update-stream-mode --stream-arn ${STREAM_ARN} --stream-mode-details StreamMode=ON_DEMAND',
     terraformSnippet: `resource "aws_kinesis_stream" "stream" {\n  name        = "event-stream"\n  stream_mode = "ON_DEMAND"\n}`,
   },
   waf: {
@@ -42,7 +42,7 @@ const AWS_SERVICE_KNOWLEDGE_BASE: Record<string, DynamicSkillProfile> = {
       'Deploying multiple redundant WebACLs across separate regional ALBs instead of sharing one regional WebACL',
       'Enabling AWS Managed Rule Groups with Bot Control on low-value internal endpoints ($10/mo + $1.00/1M requests)',
     ],
-    cliSnippet: 'aws wafv2 list-web-acls --scope REGIONAL',
+    cliSnippet: 'aws wafv2 associate-web-acl --web-acl-arn ${WEB_ACL_ARN} --resource-arn ${ALB_ARN}',
   },
   opensearch: {
     serviceKey: 'opensearch',
@@ -56,7 +56,7 @@ const AWS_SERVICE_KNOWLEDGE_BASE: Record<string, DynamicSkillProfile> = {
       'Running 3 dedicated master nodes on small dev/staging clusters with only 1 or 2 data nodes',
       'Keeping indices on Hot storage indefinitely instead of transitioning to UltraWarm ($0.024/GB) after 14 days',
     ],
-    cliSnippet: 'aws opensearch describe-domain --domain-name <DOMAIN_NAME>',
+    cliSnippet: 'aws opensearch update-domain-config --domain-name ${DOMAIN_NAME} --cluster-config InstanceType=r6g.large.search',
   },
   msk: {
     serviceKey: 'msk',
@@ -70,7 +70,7 @@ const AWS_SERVICE_KNOWLEDGE_BASE: Record<string, DynamicSkillProfile> = {
       'Provisioning heavy 3-node clusters for development when MSK Serverless or Amazon SQS could handle the workload at 90% lower cost',
       'Over-provisioning broker EBS storage volume since MSK does not support shrinking broker EBS size',
     ],
-    cliSnippet: 'aws kafka list-clusters',
+    cliSnippet: 'aws kafka update-broker-type --cluster-arn ${CLUSTER_ARN} --current-version ${VERSION} --target-instance-type kafka.m7g.large',
   },
   redshift: {
     serviceKey: 'redshift',
@@ -84,7 +84,7 @@ const AWS_SERVICE_KNOWLEDGE_BASE: Record<string, DynamicSkillProfile> = {
       'Running provisioned clusters 24/7 for workloads that only run queries 4 hours a day during ETL',
       'Leaving Concurrency Scaling or Spectrum queries unmetered without Workload Management (WLM) query caps',
     ],
-    cliSnippet: 'aws redshift-serverless get-workgroup --workgroup-name <WORKGROUP_NAME>',
+    cliSnippet: 'aws redshift-serverless update-workgroup --workgroup-name ${WORKGROUP_NAME} --base-capacity 8',
   },
 };
 
@@ -122,7 +122,7 @@ export async function autoSynthesizeSkill(serviceKey: string): Promise<string> {
       'Running idle non-production environments 24/7 without automated off-hours shutdown',
       'Lack of automated lifecycle policies leading to persistent storage billing',
     ],
-    cliSnippet: `aws ${normalizedKey} help`,
+    cliSnippet: `aws resourcegroupstaggingapi tag-resources --resource-arn-list \${RESOURCE_ARN} --tags CostCenter=FinOps`,
   };
 
   const synthesizedMarkdown = `# SERVICE SKILL (SELF-LEARNED): ${profile.serviceName}

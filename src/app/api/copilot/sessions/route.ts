@@ -74,21 +74,32 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Session id is required' }, { status: 400 });
     }
 
-    const saved = await db.copilotChatSession.upsert({
+    const existing = await db.copilotChatSession.findUnique({
       where: { id },
-      create: {
-        id,
-        tenantId: session.tenantId,
-        userId: session.userId,
-        title: title || 'New Conversation',
-        route: route || undefined,
-      },
-      update: {
-        title: title || undefined,
-        route: route || undefined,
-        updatedAt: new Date(),
-      },
     });
+
+    if (existing && existing.tenantId !== session.tenantId) {
+      return NextResponse.json({ error: 'Forbidden: Session belongs to another tenant' }, { status: 403 });
+    }
+
+    const saved = existing
+      ? await db.copilotChatSession.update({
+          where: { id },
+          data: {
+            title: title || undefined,
+            route: route || undefined,
+            updatedAt: new Date(),
+          },
+        })
+      : await db.copilotChatSession.create({
+          data: {
+            id,
+            tenantId: session.tenantId,
+            userId: session.userId,
+            title: title || 'New Conversation',
+            route: route || undefined,
+          },
+        });
 
     return NextResponse.json({ success: true, session: saved });
   } catch (error: any) {

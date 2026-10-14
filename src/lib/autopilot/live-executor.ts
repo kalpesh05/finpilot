@@ -3,10 +3,15 @@ import {
   EC2Client,
   ModifyVolumeCommand,
   DeleteVolumeCommand,
+  CreateSnapshotCommand,
   ReleaseAddressCommand,
   StopInstancesCommand,
 } from '@aws-sdk/client-ec2';
-import { S3Client, PutBucketLifecycleConfigurationCommand } from '@aws-sdk/client-s3';
+import {
+  S3Client,
+  GetBucketLifecycleConfigurationCommand,
+  PutBucketLifecycleConfigurationCommand,
+} from '@aws-sdk/client-s3';
 import { TenantAwsAuth } from '../aws/tenant-credentials';
 import { AutopilotAction } from './types';
 
@@ -57,11 +62,17 @@ export async function executeLiveAwsAutopilotAction(
         const ec2 = new EC2Client({ region, credentials });
         const volMatches = action.resourceId.match(/vol-[a-z0-9]+/g) || [];
         for (const volId of volMatches.slice(0, 3)) {
+          await ec2.send(
+            new CreateSnapshotCommand({
+              VolumeId: volId,
+              Description: 'FinPilot pre-deletion safety backup',
+            })
+          );
           await ec2.send(new DeleteVolumeCommand({ VolumeId: volId }));
         }
         return {
           executedLive: true,
-          awsMessage: `AWS EC2: Cleaned ${volMatches.length || 1} unattached orphan volume(s).`,
+          awsMessage: `AWS EC2: Created safety snapshot and cleaned ${volMatches.length || 1} unattached orphan volume(s).`,
         };
       }
 
@@ -97,32 +108,38 @@ export async function executeLiveAwsAutopilotAction(
         const bucketName = bucketMatch ? bucketMatch[1] : null;
 
         if (bucketName) {
+          const existingLifecycle = await s3
+            .send(new GetBucketLifecycleConfigurationCommand({ Bucket: bucketName }))
+            .catch(() => ({ Rules: [] }));
+          const existingRules = (existingLifecycle.Rules || []).filter(
+            (r) => r.ID !== 'FinPilot-AbortIncompleteMPU-7Days' && r.ID !== 'finpilot-abort-mpu'
+          );
+          const newRule = {
+            ID: 'FinPilot-AbortIncompleteMPU-7Days',
+            Status: 'Enabled' as const,
+            Filter: { Prefix: '' },
+            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 7 },
+          };
+
           await s3.send(
             new PutBucketLifecycleConfigurationCommand({
               Bucket: bucketName,
               LifecycleConfiguration: {
-                Rules: [
-                  {
-                    ID: 'finpilot-abort-mpu',
-                    Status: 'Enabled',
-                    Filter: { Prefix: '' },
-                    AbortIncompleteMultipartUpload: { DaysAfterInitiation: 7 },
-                  },
-                ],
+                Rules: [...existingRules, newRule],
               },
             })
           );
         }
         return {
           executedLive: true,
-          awsMessage: `AWS S3: Attached 7-day ghost multipart upload purge rule to ${bucketName || 'bucket'}.`,
+          awsMessage: `AWS S3: Attached 7-day ghost multipart upload purge rule to ${bucketName || 'bucket'} (preserving existing lifecycle rules).`,
         };
       }
 
       default: {
         return {
-          executedLive: true,
-          awsMessage: `Guarded execution recorded for ${action.title}.`,
+          executedLive: false,
+          awsMessage: `Architectural playbook generated for ${action.title}; requires CLI/Terraform execution rather than direct SDK mutation.`,
         };
       }
     }

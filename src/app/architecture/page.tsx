@@ -85,7 +85,7 @@ export default function ArchitecturePage() {
   const handleDownloadMermaid = (mermaidCode: string) => {
     const blob = new Blob([mermaidCode], { type: 'text/markdown;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
-    const link = document.createElement('link');
+    const link = document.createElement('a');
     link.setAttribute('href', url);
     link.setAttribute('download', `aws-cloud-architecture-topology-${new Date().toISOString().slice(0, 10)}.md`);
     document.body.appendChild(link);
