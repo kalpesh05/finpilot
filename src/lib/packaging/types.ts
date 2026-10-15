@@ -30,7 +30,7 @@ export const PACK_DEFINITIONS: Record<FeaturePackId, FeaturePackDefinition> = {
     description: 'Executive overview, statistical cost anomaly spike alerts, 1-click zombie cloud waste cleanup, and basic savings.',
     tier: 'starter',
     monthlyPriceUsd: 99,
-    routes: ['/', '/cost-explorer', '/docs', '/anomalies', '/cleanup', '/savings-plans', '/connect', '/settings'],
+    routes: ['/', '/cost-explorer', '/docs', '/anomalies', '/cleanup', '/savings-plans', '/connect', '/settings', '/pricing-radar'],
     iconName: 'LayoutDashboard',
   },
   devops_k8s: {
@@ -123,6 +123,7 @@ export const LENS_ROUTES: Record<WorkspaceLens, string[]> = {
     '/connect',
     '/settings',
     '/billing',
+    '/pricing-radar',
   ],
   executive: [
     '/',
@@ -155,6 +156,7 @@ export const LENS_ROUTES: Record<WorkspaceLens, string[]> = {
     '/iac',
     '/cicd',
     '/cloudwatch',
+    '/pricing-radar',
     '/settings',
   ],
   finops: [
@@ -176,6 +178,7 @@ export const LENS_ROUTES: Record<WorkspaceLens, string[]> = {
     '/organizations',
     '/governance',
     '/trusted-advisor',
+    '/pricing-radar',
     '/settings',
   ],
   all: [
@@ -195,6 +198,7 @@ export const LENS_ROUTES: Record<WorkspaceLens, string[]> = {
     '/sp-autopilot',
     '/unit-economics',
     '/data-transfer',
+    '/pricing-radar',
     '/forecast',
     '/edge-optimizer',
     '/storage-lens',
