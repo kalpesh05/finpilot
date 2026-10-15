@@ -103,6 +103,7 @@ const ADVANCED_NAV_SECTIONS: NavSection[] = [
       { href: '/sp-autopilot', label: 'SP Autopilot', icon: Coins, badge: 'Auto', badgeColor: 'amber' },
       { href: '/unit-economics', label: 'Unit Economics & COGS', icon: LineChart, badge: 'SaaS', badgeColor: 'emerald' },
       { href: '/data-transfer', label: 'Data Transfer Radar', icon: ArrowLeftRight, badge: 'Egress', badgeColor: 'blue' },
+      { href: '/pricing-radar', label: 'Pricing Radar & Doc Traps', icon: BookOpen, badge: 'Fine-Print', badgeColor: 'amber' },
       { href: '/forecast', label: 'Budget Forecast', icon: TrendingUp, badge: 'Monte Carlo', badgeColor: 'blue' },
       { href: '/edge-optimizer', label: 'Edge & Latency Optimizer', icon: Globe, badge: 'Anycast', badgeColor: 'blue' },
       { href: '/storage-lens', label: 'S3 Storage Lens', icon: Database, badge: 'Lifecycle', badgeColor: 'amber' },

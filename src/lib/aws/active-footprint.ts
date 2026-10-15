@@ -37,6 +37,7 @@ export const BASELINE_FOOTPRINT_ROUTES = [
   '/connect',
   '/settings',
   '/billing',
+  '/pricing-radar',
 ];
 
 // Mapping from discovered service key to corresponding application routes
