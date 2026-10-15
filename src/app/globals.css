@@ -83,26 +83,36 @@ pre {
   aside,
   header,
   nav,
+  button,
   .no-print,
-  .print\:hidden {
+  .print\:hidden,
+  [class*="print:hidden"],
+  [class*="fixed"] {
     display: none !important;
   }
 
   html,
-  body {
+  body,
+  #__next,
+  main,
+  div {
     height: auto !important;
     min-height: 0 !important;
+    max-height: none !important;
     overflow: visible !important;
-    background: #ffffff !important;
-    color: #0f172a !important;
+    position: static !important;
     background-image: none !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
 
+  html,
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
   main {
-    height: auto !important;
-    overflow: visible !important;
     padding: 0 !important;
     margin: 0 !important;
     max-width: 100% !important;
@@ -116,14 +126,16 @@ pre {
     color: #0f172a !important;
   }
 
-  .print-avoid-break {
-    break-inside: avoid;
-    page-break-inside: avoid;
+  .print-avoid-break,
+  .avoid-break {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 
-  .print-page-break {
-    break-before: page;
-    page-break-before: always;
+  .print-page-break,
+  .page-break {
+    break-before: page !important;
+    page-break-before: always !important;
   }
 }
 

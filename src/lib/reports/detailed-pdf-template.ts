@@ -765,10 +765,31 @@ export function buildDetailedAuditReportHtml(
       font-size: 9.5px;
       color: #475569;
     }
+    @media print {
+      .no-print, .print-toolbar {
+        display: none !important;
+      }
+      body {
+        padding: 0 !important;
+      }
+    }
   </style>
 </head>
 <body>
-  <div class="report-container">
+  <!-- TOP ACTION TOOLBAR (Hidden in Print/PDF output) -->
+  <div class="print-toolbar no-print" style="position:sticky;top:0;z-index:99999;background:#0f172a;color:#ffffff;padding:12px 24px;display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #2563eb;box-shadow:0 4px 20px rgba(0,0,0,0.35);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+    <div style="display:flex;align-items:center;gap:12px;">
+      <span style="font-weight:900;font-size:13px;letter-spacing:-0.01em;">${escapeHtml(branding.companyName)} — Executive Cloud Audit</span>
+      <span style="background:#1e293b;padding:3px 10px;border-radius:9999px;font-size:11px;color:#93c5fd;font-weight:700;border:1px solid #3b82f6;">All-Page A4 Presentation Mode</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;">
+      <button onclick="window.print()" style="background:#2563eb;color:#ffffff;border:none;padding:8px 18px;border-radius:8px;font-weight:800;font-size:12px;cursor:pointer;display:flex;align-items:center;gap:6px;box-shadow:0 2px 8px rgba(37,99,235,0.4);">
+        <span>🖨️ Save as PDF / Print All Pages</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="report-container" style="padding: 18px 24px;">
     <!-- HEADER BANNER -->
     <div class="doc-banner">
       <div class="brand-row">

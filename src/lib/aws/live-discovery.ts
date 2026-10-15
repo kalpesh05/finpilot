@@ -85,6 +85,20 @@ export async function fetchLiveS3Buckets(
       return client;
     };
 
+    const s3RegionalClients = new Map<string, S3Client>();
+    const getRegionalS3Client = (reg: string) => {
+      let client = s3RegionalClients.get(reg);
+      if (!client) {
+        client = new S3Client({
+          region: reg,
+          credentials: createAwsCredentials(creds),
+          maxAttempts: 2,
+        });
+        s3RegionalClients.set(reg, client);
+      }
+      return client;
+    };
+
     const endTime = new Date();
     const startTime = new Date(endTime.getTime() - 5 * 24 * 60 * 60 * 1000);
 
@@ -98,14 +112,8 @@ export async function fetchLiveS3Buckets(
         let versioningStatus: 'Enabled' | 'Suspended' | 'Disabled' = 'Disabled';
         let incompleteMpuCount = 0;
 
-        // 1. Discover exact bucket region, lifecycle, versioning, and active incomplete multipart uploads in parallel
-        const [locRes, lcRes, verRes, mpuRes] = await Promise.all([
-          s3.send(new GetBucketLocationCommand({ Bucket: bucketName })).catch(() => null),
-          s3.send(new GetBucketLifecycleConfigurationCommand({ Bucket: bucketName })).catch(() => null),
-          s3.send(new GetBucketVersioningCommand({ Bucket: bucketName })).catch(() => null),
-          s3.send(new ListMultipartUploadsCommand({ Bucket: bucketName })).catch(() => null),
-        ]);
-
+        // 1. Discover exact bucket region first to prevent cross-region signature/redirect failures
+        const locRes = await s3.send(new GetBucketLocationCommand({ Bucket: bucketName })).catch(() => null);
         if (locRes !== null) {
           const constraint = locRes.LocationConstraint as string | undefined;
           if (!constraint) {
@@ -117,10 +125,21 @@ export async function fetchLiveS3Buckets(
           }
         }
 
+        // Query lifecycle, versioning, and multipart uploads using the bucket's home region client
+        const regS3 = getRegionalS3Client(bucketRegion);
+        const [lcRes, verRes, mpuRes] = await Promise.all([
+          regS3.send(new GetBucketLifecycleConfigurationCommand({ Bucket: bucketName })).catch(() => null),
+          regS3.send(new GetBucketVersioningCommand({ Bucket: bucketName })).catch(() => null),
+          regS3.send(new ListMultipartUploadsCommand({ Bucket: bucketName })).catch(() => null),
+        ]);
+
         if (lcRes?.Rules && lcRes.Rules.length > 0) {
           hasLifecycle = lcRes.Rules.some((r) => r.Status === 'Enabled');
           hasMpuRule = lcRes.Rules.some(
-            (r) => r.Status === 'Enabled' && Boolean(r.AbortIncompleteMultipartUpload?.DaysAfterInitiation)
+            (r) =>
+              r.Status === 'Enabled' &&
+              (Boolean(r.AbortIncompleteMultipartUpload?.DaysAfterInitiation) ||
+                Boolean(r.AbortIncompleteMultipartUpload))
           );
         }
 

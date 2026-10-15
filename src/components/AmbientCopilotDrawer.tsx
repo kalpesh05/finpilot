@@ -333,7 +333,7 @@ export default function AmbientCopilotDrawer() {
           fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-40 flex items-center gap-2 px-3.5 py-2.5 rounded-full
           bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 text-white font-medium text-xs
           shadow-lg shadow-blue-500/25 hover:shadow-blue-500/40 hover:scale-105 active:scale-95
-          transition-all duration-200 border border-blue-400/30 group
+          transition-all duration-200 border border-blue-400/30 group print:hidden
           ${isOpen ? 'opacity-0 pointer-events-none' : 'opacity-100'}
         `}
       >

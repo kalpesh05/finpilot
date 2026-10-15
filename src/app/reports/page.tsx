@@ -441,11 +441,60 @@ ${agencyName}`,
     toast.success('Full Multi-Region & All-Service AI Analysis Report updated from AWS!', 'Live Audit Complete');
   };
 
-  const handlePrint = () => {
+  const handleOpenReportTab = () => {
     if (!data) {
-      window.print();
+      toast.warning('Audit report data is still loading. Please wait a moment.', 'Report Loading');
       return;
     }
+    try {
+      const htmlContent = buildDetailedAuditReportHtml(data, branding, reportViewMode);
+      const reportWin = window.open('', '_blank');
+      if (reportWin) {
+        reportWin.document.open();
+        reportWin.document.write(htmlContent);
+        reportWin.document.close();
+        reportWin.focus();
+        toast.success('Executive audit report opened in new tab. Click "Save as PDF" to download!', 'Report Opened');
+        return;
+      }
+    } catch (e) {
+      console.error(e);
+    }
+    toast.error('Browser blocked opening new tab. Please allow popups for this site.', 'Popup Blocked');
+  };
+
+  const handlePrint = () => {
+    if (!data) {
+      toast.warning('Audit report data is still loading. Please wait a moment.', 'Report Loading');
+      return;
+    }
+
+    try {
+      const htmlContent = buildDetailedAuditReportHtml(data, branding, reportViewMode);
+
+      // Primary: Open in dedicated clean window so Chrome paginates ALL pages with zero viewport clipping
+      const printWin = window.open('', '_blank');
+      if (printWin) {
+        printWin.document.open();
+        printWin.document.write(htmlContent);
+        printWin.document.close();
+        printWin.focus();
+
+        setTimeout(() => {
+          try {
+            printWin.focus();
+            printWin.print();
+          } catch (e) {
+            console.error('Print trigger error:', e);
+          }
+        }, 500);
+        return;
+      }
+    } catch (e) {
+      console.error('Print window error:', e);
+    }
+
+    // Fallback: If popup blocker blocked the window, use a full-size printable iframe with 100vw/100vh
     try {
       const htmlContent = buildDetailedAuditReportHtml(data, branding, reportViewMode);
       const existingIframe = document.getElementById('finpilot-pdf-print-frame');
@@ -455,29 +504,33 @@ ${agencyName}`,
       const iframe = document.createElement('iframe');
       iframe.id = 'finpilot-pdf-print-frame';
       iframe.style.position = 'fixed';
-      iframe.style.right = '0';
-      iframe.style.bottom = '0';
-      iframe.style.width = '0';
-      iframe.style.height = '0';
+      iframe.style.top = '0';
+      iframe.style.left = '0';
+      iframe.style.width = '100vw';
+      iframe.style.height = '100vh';
+      iframe.style.zIndex = '99999';
+      iframe.style.background = '#ffffff';
       iframe.style.border = '0';
       document.body.appendChild(iframe);
 
       const doc = iframe.contentWindow?.document;
-      if (!doc || !iframe.contentWindow) {
-        window.print();
+      if (doc && iframe.contentWindow) {
+        doc.open();
+        doc.write(htmlContent);
+        doc.close();
+
+        setTimeout(() => {
+          iframe.contentWindow?.focus();
+          iframe.contentWindow?.print();
+          setTimeout(() => iframe.remove(), 1200);
+        }, 500);
         return;
       }
-      doc.open();
-      doc.write(htmlContent);
-      doc.close();
-
-      setTimeout(() => {
-        iframe.contentWindow?.focus();
-        iframe.contentWindow?.print();
-      }, 250);
-    } catch {
-      window.print();
+    } catch (e) {
+      console.error('Iframe fallback error:', e);
     }
+
+    window.print();
   };
 
   const maskResourceId = (id: string) => {
@@ -636,6 +689,15 @@ ${data.recommendations
                 icon={<Download className="w-3.5 h-3.5 text-blue-400" />}
               >
                 Export CSV
+              </ActionButton>
+
+              <ActionButton
+                variant="secondary"
+                size="sm"
+                onClick={handleOpenReportTab}
+                icon={<ExternalLink className="w-3.5 h-3.5 text-indigo-400" />}
+              >
+                Preview Full Report
               </ActionButton>
 
               <ActionButton

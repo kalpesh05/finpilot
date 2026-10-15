@@ -9,6 +9,7 @@ import {
 } from '@aws-sdk/client-ec2';
 import {
   S3Client,
+  GetBucketLocationCommand,
   GetBucketLifecycleConfigurationCommand,
   PutBucketLifecycleConfigurationCommand,
 } from '@aws-sdk/client-s3';
@@ -78,13 +79,19 @@ export async function executeLiveAwsAutopilotAction(
 
       case 'release_idle_eip': {
         const ec2 = new EC2Client({ region, credentials });
-        const eipMatches = action.resourceId.match(/eipalloc-[a-z0-9]+/g) || [];
-        for (const allocId of eipMatches.slice(0, 3)) {
+        const eipMatches = (action.resourceId + ' ' + (action.resourceArn || '')).match(/eipalloc-[a-z0-9]+/g) || [];
+        if (eipMatches.length === 0) {
+          return {
+            executedLive: false,
+            error: 'No valid unattached Elastic IP allocation IDs (eipalloc-*) found in action target.',
+          };
+        }
+        for (const allocId of eipMatches) {
           await ec2.send(new ReleaseAddressCommand({ AllocationId: allocId }));
         }
         return {
           executedLive: true,
-          awsMessage: `AWS VPC: Released ${eipMatches.length || 1} idle unattached Elastic IP(s).`,
+          awsMessage: `AWS VPC: Released ${eipMatches.length} idle unattached Elastic IP(s).`,
         };
       }
 
@@ -101,38 +108,67 @@ export async function executeLiveAwsAutopilotAction(
       }
 
       case 'abort_multipart_upload': {
-        const s3 = new S3Client({ region, credentials });
-        const bucketMatch =
-          action.resourceId.match(/s3:\/\/([a-zA-Z0-9.\-_]+)/) ||
-          action.resourceArn?.match(/arn:aws:s3:::([a-zA-Z0-9.\-_]+)/);
-        const bucketName = bucketMatch ? bucketMatch[1] : null;
+        const arnMatches = (action.resourceArn || '').match(/arn:aws:s3:::([a-zA-Z0-9.\-_]+)/g) || [];
+        const rawArnBuckets = arnMatches.map((m) => m.replace('arn:aws:s3:::', ''));
+        const idBuckets = action.resourceId
+          .split(',')
+          .map((s) => s.trim().replace(/^\+.*$/, ''))
+          .filter((s) => s && !s.startsWith('+') && !s.includes(' '));
+        const allBuckets = Array.from(new Set([...rawArnBuckets, ...idBuckets]));
 
-        if (bucketName) {
-          const existingLifecycle = await s3
-            .send(new GetBucketLifecycleConfigurationCommand({ Bucket: bucketName }))
-            .catch(() => ({ Rules: [] }));
-          const existingRules = (existingLifecycle.Rules || []).filter(
-            (r) => r.ID !== 'FinPilot-AbortIncompleteMPU-7Days' && r.ID !== 'finpilot-abort-mpu'
-          );
-          const newRule = {
-            ID: 'FinPilot-AbortIncompleteMPU-7Days',
-            Status: 'Enabled' as const,
-            Filter: { Prefix: '' },
-            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 7 },
+        if (allBuckets.length === 0) {
+          return {
+            executedLive: false,
+            error: 'No valid S3 bucket names found in action target.',
           };
-
-          await s3.send(
-            new PutBucketLifecycleConfigurationCommand({
-              Bucket: bucketName,
-              LifecycleConfiguration: {
-                Rules: [...existingRules, newRule],
-              },
-            })
-          );
         }
+
+        let successCount = 0;
+        const failedBuckets: string[] = [];
+
+        for (const bucketName of allBuckets) {
+          try {
+            const defaultS3 = new S3Client({ region, credentials });
+            const locRes = await defaultS3.send(new GetBucketLocationCommand({ Bucket: bucketName })).catch(() => null);
+            const constraint = locRes?.LocationConstraint as string | undefined;
+            const bRegion = !constraint ? 'us-east-1' : constraint === 'EU' ? 'eu-west-1' : constraint;
+            const targetS3 = new S3Client({ region: bRegion, credentials });
+
+            const existingLifecycle = await targetS3
+              .send(new GetBucketLifecycleConfigurationCommand({ Bucket: bucketName }))
+              .catch(() => ({ Rules: [] }));
+            const existingRules = (existingLifecycle.Rules || []).filter(
+              (r) => r.ID !== 'FinPilot-AbortIncompleteMPU-7Days' && r.ID !== 'finpilot-abort-mpu'
+            );
+            const newRule = {
+              ID: 'FinPilot-AbortIncompleteMPU-7Days',
+              Status: 'Enabled' as const,
+              Filter: { Prefix: '' },
+              AbortIncompleteMultipartUpload: { DaysAfterInitiation: 7 },
+            };
+
+            await targetS3.send(
+              new PutBucketLifecycleConfigurationCommand({
+                Bucket: bucketName,
+                LifecycleConfiguration: {
+                  Rules: [...existingRules, newRule],
+                },
+              })
+            );
+            successCount++;
+          } catch (err: any) {
+            console.error(`Failed to apply MPU lifecycle rule to ${bucketName}:`, err);
+            failedBuckets.push(bucketName);
+          }
+        }
+
         return {
-          executedLive: true,
-          awsMessage: `AWS S3: Attached 7-day ghost multipart upload purge rule to ${bucketName || 'bucket'} (preserving existing lifecycle rules).`,
+          executedLive: successCount > 0,
+          awsMessage: `AWS S3: Attached 7-day ghost multipart upload purge rule to ${successCount} bucket(s)${failedBuckets.length > 0 ? ` (${failedBuckets.length} failed: ${failedBuckets.join(', ')})` : ''}.`,
+          error:
+            failedBuckets.length > 0 && successCount === 0
+              ? `Failed to apply rule: ${failedBuckets.join(', ')}`
+              : undefined,
         };
       }
 

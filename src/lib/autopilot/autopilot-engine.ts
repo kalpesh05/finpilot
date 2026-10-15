@@ -492,8 +492,14 @@ export async function getAggregatedAutopilotActions(tenantId?: string): Promise<
       });
     }
 
-    // 3. Safe Wins: Real Idle Elastic IPs
-    const idleEips = waste.filter((w) => w.resourceType === 'elastic_ip');
+    // 3. Safe Wins: Real Idle Elastic IPs (Unallocated EIPs only, never active EC2 public IPs)
+    const idleEips = waste.filter(
+      (w) =>
+        w.resourceType === 'elastic_ip' &&
+        w.status === 'unassociated' &&
+        !w.id?.includes('ipv4-tax') &&
+        !w.resourceId.startsWith('i-')
+    );
     if (idleEips.length > 0) {
       const totalEipSavings = idleEips.reduce((sum, w) => sum + w.monthlyWasteCostUsd, 0);
       const sampleIds =
@@ -526,13 +532,50 @@ export async function getAggregatedAutopilotActions(tenantId?: string): Promise<
       });
     }
 
+    // 3b. Architectural Advisory: In-Use Public IPv4 Surcharges on Running Instances
+    const ipv4TaxItems = waste.filter((w) => w.id?.includes('ipv4-tax'));
+    if (ipv4TaxItems.length > 0) {
+      const totalIpv4Savings = ipv4TaxItems.reduce((sum, w) => sum + w.monthlyWasteCostUsd, 0);
+      const sampleIds =
+        ipv4TaxItems.slice(0, 3).map((w) => w.resourceId).join(', ') +
+        (ipv4TaxItems.length > 3 ? `, +${ipv4TaxItems.length - 3} others` : '');
+      const first = ipv4TaxItems[0];
+      const primaryInstanceId = first.resourceId.split(' ')[0];
+
+      liveActions.push({
+        id: `act-ipv4-tax-${primaryInstanceId}`,
+        serviceKey: 'ec2',
+        serviceName: 'Amazon EC2 Public IPv4 Surcharge',
+        title: `Eliminate Public IPv4 Surcharge on ${ipv4TaxItems.length} EC2 Instance${ipv4TaxItems.length > 1 ? 's' : ''}`,
+        description: `AWS charges $0.005/hr ($3.65/mo) for each in-use public IPv4 address. Transition internal or load-balanced nodes to Dual-Stack IPv6 + SSM Session Manager to eliminate this recurring fee.`,
+        resourceId: sampleIds,
+        resourceArn: `arn:aws:ec2:${region}:${accountId}:instance/${primaryInstanceId}`,
+        resourceType: 'EC2 Public IPv4',
+        environment: 'production',
+        isProduction: false,
+        monthlySavingsUsd: Number(totalIpv4Savings.toFixed(2)),
+        annualSavingsUsd: Number((totalIpv4Savings * 12).toFixed(2)),
+        riskTier: 'TIER_1',
+        bucket: 'modernization',
+        actionType: 'architectural_advisory',
+        requiredPermission: 'ec2:AssociateVpcCidrBlock',
+        isAutoExecutable: false,
+        status: 'pending',
+        rollbackAvailable: false,
+        cliCommand: first.cliDeleteCommand,
+        terraformCode: first.terraformSnippet || '# Transition instance to private subnet or enable Dual-Stack IPv6',
+      });
+    }
+
     // 4. Safe Wins: Real S3 Ghost Multipart Uploads
     const mpuBuckets = s3Fleet.filter((b) => !b.hasMpuAbortRule);
     if (mpuBuckets.length > 0) {
-      const totalMpuSavings = mpuBuckets.reduce((sum, b) => sum + Math.max(b.incompleteMpuCostUsd, 8.0), 0);
+      // Calculate true discovered waste cost without artificial minimum floor
+      const totalMpuSavings = mpuBuckets.reduce((sum, b) => sum + (b.incompleteMpuCostUsd || 0), 0);
       const sampleNames =
         mpuBuckets.slice(0, 3).map((b) => b.bucketName).join(', ') +
         (mpuBuckets.length > 3 ? `, +${mpuBuckets.length - 3} others` : '');
+      const allArns = mpuBuckets.map((b) => `arn:aws:s3:::${b.bucketName}`).join(', ');
       const first = mpuBuckets[0];
 
       liveActions.push({
@@ -542,7 +585,7 @@ export async function getAggregatedAutopilotActions(tenantId?: string): Promise<
         title: `Abort Ghost Multipart Uploads on ${mpuBuckets.length} Bucket${mpuBuckets.length > 1 ? 's' : ''}`,
         description: `Incomplete multipart uploads consume hidden storage charges. Attaches a 7-day lifecycle rule to abort incomplete parts automatically.`,
         resourceId: sampleNames,
-        resourceArn: `arn:aws:s3:::${first.bucketName}`,
+        resourceArn: allArns,
         resourceType: 'S3 Incomplete Multipart Uploads',
         environment: 'production',
         isProduction: false,
@@ -556,7 +599,7 @@ export async function getAggregatedAutopilotActions(tenantId?: string): Promise<
         status: 'pending',
         rollbackAvailable: true,
         cliCommand: first.remediationSnippet,
-        terraformCode: `resource "aws_s3_bucket_lifecycle_configuration" "cleanup" {\n  bucket = "${first.bucketName}"\n  rule {\n    id     = "abort-incomplete-multipart"\n    status = "Enabled"\n    abort_incomplete_multipart_upload {\n      days_after_initiation = 7\n    }\n  }\n}`,
+        terraformCode: `resource "aws_s3_bucket_lifecycle_configuration" "cleanup" {\n  # Apply to buckets: ${mpuBuckets.map((b) => b.bucketName).join(', ')}\n  rule {\n    id     = "abort-incomplete-multipart"\n    status = "Enabled"\n    abort_incomplete_multipart_upload {\n      days_after_initiation = 7\n    }\n  }\n}`,
       });
     }
 
@@ -577,7 +620,7 @@ export async function getAggregatedAutopilotActions(tenantId?: string): Promise<
         serviceKey: 'ec2',
         serviceName: 'Amazon Elastic Compute Cloud (EC2)',
         title: `Automate Off-Hours Stop for ${devEc2.length} Dev Instance${devEc2.length > 1 ? 's' : ''} (65% Cut)`,
-        description: `Stops non-production development instances during off-hours (nights & weekends), reducing runtime from 730h to 250h/mo.`,
+        description: `Stops non-production development instances during off-hours (nights & weekends), reducing runtime from 730h to 250h/mo. Critical: Requires paired morning start schedule and static/private IP addressing.`,
         resourceId: sampleIds,
         resourceArn: `arn:aws:ec2:${region}:${accountId}:instance/${first.instanceId}`,
         resourceType: `EC2 Instance (${first.instanceType})`,
@@ -585,15 +628,15 @@ export async function getAggregatedAutopilotActions(tenantId?: string): Promise<
         isProduction: false,
         monthlySavingsUsd: Math.max(totalDevSavings, 25.0),
         annualSavingsUsd: Math.max(Number((totalDevSavings * 12).toFixed(2)), 300.0),
-        riskTier: 'TIER_1',
-        bucket: 'safe_wins',
+        riskTier: 'TIER_2',
+        bucket: 'modernization',
         actionType: 'stop_idle_dev_ec2',
         requiredPermission: 'ec2:StopInstances',
-        isAutoExecutable: true,
+        isAutoExecutable: false,
         status: 'pending',
         rollbackAvailable: true,
-        cliCommand: `aws ec2 stop-instances --instance-ids ${devEc2.slice(0, 3).map((e) => e.instanceId).join(' ')}`,
-        terraformCode: '# Managed via FinPilot CloudScheduler event rule',
+        cliCommand: `# 1. Paired Stop Rule (8:00 PM Mon-Fri)\naws scheduler create-schedule --name StopDevInstances --schedule-expression "cron(0 20 ? * MON-FRI *)" --target "{\\"Arn\\": \\"arn:aws:scheduler:::aws-sdk:ec2:stopInstances\\", \\"Input\\": \\"{\\\\\\"InstanceIds\\\\\\": [\\\\\\"${devEc2.slice(0, 3).map((e) => e.instanceId).join('\\\\\\", \\\\\\"')}...\\\\\\"]}\\"}"\n\n# 2. Paired Start Rule (8:00 AM Mon-Fri)\naws scheduler create-schedule --name StartDevInstances --schedule-expression "cron(0 8 ? * MON-FRI *)" --target "{\\"Arn\\": \\"arn:aws:scheduler:::aws-sdk:ec2:startInstances\\", \\"Input\\": \\"{\\\\\\"InstanceIds\\\\\\": [\\\\\\"${devEc2.slice(0, 3).map((e) => e.instanceId).join('\\\\\\", \\\\\\"')}...\\\\\\"]}\\"}"`,
+        terraformCode: `resource "aws_cloudwatch_event_rule" "dev_stop_rule" {\n  name                = "stop-dev-instances-nightly"\n  schedule_expression = "cron(0 20 ? * MON-FRI *)"\n}\n\nresource "aws_cloudwatch_event_rule" "dev_start_rule" {\n  name                = "start-dev-instances-morning"\n  schedule_expression = "cron(0 8 ? * MON-FRI *)"\n}`,
       });
     }
 
@@ -984,6 +1027,15 @@ export function executeSingleAction(
       success: false,
       status: 'failed',
       message: 'Safety Constraint Violation: Production-tagged resource requires explicit manual confirmation.',
+    };
+  }
+
+  // Critical Compute Gate: Stopping compute instances releases dynamic public IPs and halts dependent services
+  if (action.actionType === 'stop_idle_dev_ec2' && !isManualOverride) {
+    return {
+      success: false,
+      status: 'failed',
+      message: 'Critical Safety Gate: Stopping compute instances releases dynamic public IPs and halts dependent services. Explicit confirmation checklist required.',
     };
   }
 

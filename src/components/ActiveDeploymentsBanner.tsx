@@ -113,7 +113,7 @@ export default function ActiveDeploymentsBanner({
   };
 
   return (
-    <div className="w-full bg-gradient-to-r from-indigo-950/90 via-slate-900 to-blue-950/90 border-b border-indigo-500/30 px-4 py-2.5 transition-all text-xs">
+    <div className="w-full bg-gradient-to-r from-indigo-950/90 via-slate-900 to-blue-950/90 border-b border-indigo-500/30 px-4 py-2.5 transition-all text-xs print:hidden">
       <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-3">
         {/* Left: Indicator */}
         <div className="flex items-center gap-3">

@@ -26,6 +26,8 @@ import {
   RefreshCw,
   Search,
   ExternalLink,
+  X,
+  Radio,
 } from 'lucide-react';
 import { PageHeader } from '@/components/PageHeader';
 import { AutopilotAction, AutopilotSummary, BatchExecutionResult } from '@/lib/autopilot/types';
@@ -50,6 +52,12 @@ export default function AutopilotActionCenterPage() {
   const [executingSingleId, setExecutingSingleId] = useState<string | null>(null);
   const [prodConfirmed, setProdConfirmed] = useState<Record<string, boolean>>({});
   const [feedbackMsg, setFeedbackMsg] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
+
+  // Critical Action Confirmation Modal State
+  const [criticalModalAction, setCriticalModalAction] = useState<AutopilotAction | null>(null);
+  const [ackDynamicIp, setAckDynamicIp] = useState(false);
+  const [ackMiddleware, setAckMiddleware] = useState(false);
+  const [ackSchedule, setAckSchedule] = useState(false);
 
   // IAM Permission Sentinel
   const [permissionTier, setPermissionTier] = useState<PermissionTier>('SAFE_QUICK_WINS');
@@ -143,11 +151,16 @@ export default function AutopilotActionCenterPage() {
     }
   };
 
-  // Single Action Execution
+  // Single Action Execution (Intercept critical or production actions)
   const handleExecuteSingle = async (action: AutopilotAction) => {
-    setExecutingSingleId(action.id);
-    setBlockedActionCheck(null);
-    setFeedbackMsg(null);
+    // Intercept Critical Actions (Compute stopping or Tier 2 mutative operations)
+    if (action.actionType === 'stop_idle_dev_ec2' || (action.riskTier === 'TIER_2' && !prodConfirmed[action.id])) {
+      setCriticalModalAction(action);
+      setAckDynamicIp(false);
+      setAckMiddleware(false);
+      setAckSchedule(false);
+      return;
+    }
 
     // Blast-Radius Guardrail: Require manual confirmation for production resources
     if (action.isProduction && !prodConfirmed[action.id]) {
@@ -156,9 +169,24 @@ export default function AutopilotActionCenterPage() {
         type: 'error',
         text: `Production Safety Guardrail: "${action.title}" is a production-tagged workload. Please inspect the playbook below and tick the blast-radius confirmation checkbox before executing.`,
       });
-      setExecutingSingleId(null);
       return;
     }
+
+    await performExecution(action, prodConfirmed[action.id] || false);
+  };
+
+  const handleConfirmCriticalModal = async () => {
+    if (!criticalModalAction) return;
+    const target = criticalModalAction;
+    setCriticalModalAction(null);
+    setProdConfirmed((prev) => ({ ...prev, [target.id]: true }));
+    await performExecution(target, true);
+  };
+
+  const performExecution = async (action: AutopilotAction, isManualOverride: boolean) => {
+    setExecutingSingleId(action.id);
+    setBlockedActionCheck(null);
+    setFeedbackMsg(null);
 
     // Pre-flight permission test
     const permCheck = verifyPermissionForAction(action.actionType, permissionTier, action.resourceArn);
@@ -176,7 +204,7 @@ export default function AutopilotActionCenterPage() {
           action: 'execute_single',
           actionId: action.id,
           tier: permissionTier,
-          isManualOverride: prodConfirmed[action.id] || false,
+          isManualOverride,
         }),
       });
       const data = await res.json();
@@ -561,6 +589,11 @@ export default function AutopilotActionCenterPage() {
                           <Lock className="w-3 h-3" />
                           Production Guarded
                         </span>
+                      ) : action.actionType === 'stop_idle_dev_ec2' ? (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30 flex items-center gap-1">
+                          <AlertTriangle className="w-3 h-3 text-rose-400" />
+                          Critical: IP Reset Risk
+                        </span>
                       ) : (
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
                           {action.environment.toUpperCase()}
@@ -631,15 +664,25 @@ export default function AutopilotActionCenterPage() {
                           className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition shadow ${
                             action.isProduction
                               ? 'bg-amber-500 hover:bg-amber-400 text-zinc-950 shadow-amber-500/10'
+                              : action.actionType === 'stop_idle_dev_ec2'
+                              ? 'bg-amber-500 hover:bg-amber-400 text-zinc-950 shadow-amber-500/10'
                               : 'bg-emerald-500 hover:bg-emerald-400 text-zinc-950 shadow-emerald-500/10'
                           }`}
                         >
                           {executingSingleId === action.id ? (
                             <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                          ) : action.actionType === 'stop_idle_dev_ec2' ? (
+                            <AlertTriangle className="w-3.5 h-3.5" />
                           ) : (
                             <Play className="w-3.5 h-3.5 fill-current" />
                           )}
-                          <span>{action.isProduction ? 'Review & Execute' : 'Execute Win'}</span>
+                          <span>
+                            {action.isProduction
+                              ? 'Review & Execute'
+                              : action.actionType === 'stop_idle_dev_ec2'
+                              ? 'Review & Confirm Stop'
+                              : 'Execute Win'}
+                          </span>
                         </button>
                       )}
 
@@ -719,6 +762,135 @@ export default function AutopilotActionCenterPage() {
           })
         )}
       </div>
+      {/* ── Critical Action Pre-Flight & Safety Confirmation Modal ─────────── */}
+      {criticalModalAction && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="w-full max-w-2xl rounded-2xl bg-[#0c1220] border border-amber-500/40 shadow-2xl overflow-hidden space-y-6 p-6 md:p-8">
+            {/* Header */}
+            <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-5">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/30">
+                  <AlertTriangle className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-white flex items-center gap-2">
+                    Critical Action Pre-Flight Gate
+                    <span className="text-[10px] px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40 uppercase font-mono">
+                      High Operational Risk
+                    </span>
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Stopping active compute workloads disrupts networking and dependent services. Confirmation required.
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setCriticalModalAction(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Target Resources Box */}
+            <div className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800 space-y-1.5">
+              <div className="text-xs font-semibold text-slate-400">Target Instances to Stop:</div>
+              <div className="font-mono text-xs text-amber-300 font-semibold break-words">
+                {criticalModalAction.resourceId}
+              </div>
+            </div>
+
+            {/* 3 Safety Warnings */}
+            <div className="space-y-3 text-xs">
+              <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-200 space-y-1">
+                <div className="font-bold flex items-center gap-1.5 text-rose-400">
+                  <Radio className="w-4 h-4" /> 1. Dynamic Public IP Reset ("Morning IP Roulette")
+                </div>
+                <p className="text-slate-300 leading-relaxed">
+                  These instances do not have Elastic IPs. Stopping them will <strong>permanently release their public IPv4 addresses back to AWS</strong>. Upon restart, AWS will assign completely new, random public IPs. Any developer <code className="text-rose-300">.env</code> file, SSH alias, or external API pointing to the current IP will break.
+                </p>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 space-y-1">
+                <div className="font-bold flex items-center gap-1.5 text-amber-400">
+                  <Server className="w-4 h-4" /> 2. Message Broker & Dependent Service Disruption
+                </div>
+                <p className="text-slate-300 leading-relaxed">
+                  Target list contains message brokers or backend services (e.g. <code className="text-amber-300">Stage9Rabbitmq</code>). If you stop the queue broker, any running workers, frontend test builds, or microservices attempting to publish or consume messages will crash.
+                </p>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-blue-500/10 border border-blue-500/30 text-blue-200 space-y-1">
+                <div className="font-bold flex items-center gap-1.5 text-blue-400">
+                  <Sparkles className="w-4 h-4" /> 3. No Automated Wakeup Without Scheduled Rule
+                </div>
+                <p className="text-slate-300 leading-relaxed">
+                  A direct stop action is one-way. AWS will <strong>NOT</strong> turn these instances back on tomorrow at 9:00 AM unless an EventBridge start rule or manual team wake-up plan is configured.
+                </p>
+              </div>
+            </div>
+
+            {/* Mandatory Checkboxes */}
+            <div className="space-y-2.5 p-4 rounded-xl bg-slate-900 border border-slate-800 text-xs text-slate-300">
+              <div className="text-xs font-bold text-white uppercase tracking-wider mb-2">
+                Mandatory Safety Acknowledgment (Check all 3 to proceed):
+              </div>
+              <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={ackDynamicIp}
+                  onChange={(e) => setAckDynamicIp(e.target.checked)}
+                  className="mt-0.5 rounded border-slate-700 text-amber-500 focus:ring-0 cursor-pointer"
+                />
+                <span>I acknowledge that dynamic public IPv4 addresses will be lost and reassigned on boot.</span>
+              </label>
+              <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={ackMiddleware}
+                  onChange={(e) => setAckMiddleware(e.target.checked)}
+                  className="mt-0.5 rounded border-slate-700 text-amber-500 focus:ring-0 cursor-pointer"
+                />
+                <span>I have verified that stopping RabbitMQ/backend services will not break active team workflows.</span>
+              </label>
+              <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={ackSchedule}
+                  onChange={(e) => setAckSchedule(e.target.checked)}
+                  className="mt-0.5 rounded border-slate-700 text-amber-500 focus:ring-0 cursor-pointer"
+                />
+                <span>I have confirmed an automated morning Start schedule or team wake-up plan is in place.</span>
+              </label>
+            </div>
+
+            {/* Footer Buttons */}
+            <div className="flex items-center justify-between gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setCriticalModalAction(null)}
+                className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition"
+              >
+                Cancel & Keep Running
+              </button>
+
+              <button
+                type="button"
+                disabled={!ackDynamicIp || !ackMiddleware || !ackSchedule || executingSingleId === criticalModalAction.id}
+                onClick={handleConfirmCriticalModal}
+                className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold shadow-lg shadow-rose-900/30 flex items-center gap-2 transition"
+              >
+                {executingSingleId === criticalModalAction.id ? (
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4" />
+                )}
+                Confirm & Stop Instances (Manual Override)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
