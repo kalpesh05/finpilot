@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.5.0] - 2026-10-18
+
+### Added
+- **Real-Time Runaway Spend Circuit Breaker (`src/lib/circuit-breaker/`, `src/app/api/circuit-breaker/`, `src/components/CircuitBreakerCard.tsx`, `src/app/circuit-breaker/page.tsx`)**:
+  - Provides a continuous 5-minute telemetry watchdog that detects catastrophic cloud spend surges and automatically quarantines runaway resources in under 30 seconds.
+  - **Automated Emergency Quarantine Capabilities:**
+    - **Infinite Lambda Recursion Storms:** Automatically sets `ReservedConcurrentExecutions = 0` via AWS Lambda API to halt self-amplifying SQS/SNS loop storms.
+    - **Untagged Rogue GPU Spikes:** Detects unauthorized GPU/p4/g5 instance launches outside working hours and halts them via `ec2:StopInstances`.
+    - **Compromised IAM Credentials:** Attaches emergency deny-all session policies and revokes older STS tokens.
+    - **S3 Egress Scraping Attacks:** Enforces S3 Block Public Access configurations.
+  - **Interactive Threat HUD & Live Simulation:**
+    - Dedicated `/circuit-breaker` page featuring live "Armed" status, contained loss totals, Mean Time to Containment (MTTC: ~24s), and 1-click test simulation buttons for Lambda loops and rogue GPU launches.
+    - 1-Click "Release Quarantine" controls for engineer sign-off.
+  - **Navigation & Palette:** Added to `Sidebar.tsx` under *Operations & Reliability* with a `Circuit Breaker` badge and registered in `CommandPalette.tsx`.
+  - **Test Suite Integration:** Added `tests/circuit-breaker.test.ts` to `tests/run-all.ts` with 100% test validation.
+
+---
+
 ## [2.4.0] - 2026-10-18
 
 ### Added

@@ -143,6 +143,7 @@ const ADVANCED_NAV_SECTIONS: NavSection[] = [
       { href: '/cloudtrail', label: 'CloudTrail Audit', icon: ShieldAlert, badge: 'Audit', badgeColor: 'rose' },
       { href: '/resilience', label: 'Resilience & DR', icon: Activity },
       { href: '/alerts', label: 'Incident Alerts', icon: Bell },
+      { href: '/circuit-breaker', label: 'Runaway Spend Guard', icon: ShieldAlert, badge: 'Circuit Breaker', badgeColor: 'rose' },
     ],
   },
   {

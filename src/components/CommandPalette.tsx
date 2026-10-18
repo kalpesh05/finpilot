@@ -402,6 +402,14 @@ export function CommandPalette({ isOpen: externalIsOpen, onClose: externalOnClos
       action: () => navigateTo('/sleep-wake'),
     },
     {
+      id: 'nav-circuit-breaker',
+      category: 'Tools',
+      label: 'Real-Time Runaway Spend Circuit Breaker',
+      description: 'Emergency automated quarantine for runaway Lambda loops and rogue GPU spikes',
+      icon: <ShieldAlert className="w-4 h-4 text-rose-400" />,
+      action: () => navigateTo('/circuit-breaker'),
+    },
+    {
       id: 'nav-health-events',
       category: 'Tools',
       label: 'AWS Health & Deprecation Sentinel',
