@@ -375,6 +375,14 @@ export function CommandPalette({ isOpen: externalIsOpen, onClose: externalOnClos
       icon: <GitPullRequest className="w-4 h-4 text-emerald-400" />,
       action: () => navigateTo('/gitops'),
     },
+    {
+      id: 'nav-compatibility',
+      category: 'Navigation',
+      label: 'ARM64 & Graviton Runtime Compatibility',
+      description: 'Pre-flight binary, package, and container OCI manifest inspection',
+      icon: <Cpu className="w-4 h-4 text-emerald-400" />,
+      action: () => navigateTo('/compatibility'),
+    },
     // Navigation - Operations & Reliability
     {
       id: 'nav-canary',

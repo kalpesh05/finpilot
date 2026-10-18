@@ -59,6 +59,7 @@ import { runEvalGoldenSetTests } from './eval-golden-set.test';
 import { runPricingRadarTests } from './pricing-radar.test';
 import { runGitOpsPrEngineTests } from './gitops-pr-engine.test';
 import { runCanaryEngineTests } from './canary-engine.test';
+import { runRuntimeCompatibilityTests } from './runtime-compatibility.test';
 
 async function main() {
   const startTime = Date.now();
@@ -126,10 +127,12 @@ async function main() {
     await runPricingRadarTests();
     await runGitOpsPrEngineTests();
     await runCanaryEngineTests();
+    await runRuntimeCompatibilityTests();
 
     const elapsed = Date.now() - startTime;
     console.log('\n=============================================================');
     console.log(`🎉 ALL TEST SUITES PASSED! (${elapsed}ms)`);
+    console.log('   • ARM64 & Graviton Runtime Compatibility Engine: 100% Validated');
     console.log('   • 60-Minute Autonomous Canary Watcher & Rollback Guard: 100% Validated');
     console.log('   • Autonomous GitOps Pull Request Engine: 100% Validated');
     console.log('   • AWS Pricing Radar & Doc Fine-Print Extractor: 100% Validated');

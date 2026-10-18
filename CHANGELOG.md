@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.3.0] - 2026-10-18
+
+### Added
+- **ARM64 & Graviton Runtime Compatibility Scanner (`src/lib/compatibility/`, `src/app/api/compatibility/`, `src/components/RuntimeCompatibilityCard.tsx`, `src/app/compatibility/page.tsx`)**:
+  - Provides pre-flight deep binary and container inspection before Graviton cutover to guarantee zero architecture crashes.
+  - **EC2 Workload Runtime & Package Inspector:**
+    - Detects interpreted JIT runtimes (Node.js, Python, Java OpenJDK, Go) vs. native C/C++ compiled dependencies.
+    - Flags known native extensions (`sharp`, `bcrypt`, `grpc`, `snappy`, `cryptography`, `numpy`, `psycopg2`, CGO sqlite) and provides platform-specific remediation commands.
+    - Detects proprietary x86_64 ELF binaries compiled without ARM64 cross-compilation targets.
+  - **Amazon ECR / OCI Container Manifest Inspector:**
+    - Queries image manifest lists (`manifest.list.v2+json` / OCI image index).
+    - Certifies images supporting `linux/arm64` and generates 1-click `docker buildx` commands for single-arch x86 images.
+  - **Interactive HUD & Navigation:**
+    - Dedicated `/compatibility` route with fleet readiness score (0–100%), workload filters, binary dependency breakdowns, and copyable buildx recipes.
+    - Added to `Sidebar.tsx` under *Infrastructure & K8s* and `CommandPalette.tsx`.
+  - **Test Suite Integration:** Added `tests/runtime-compatibility.test.ts` to `tests/run-all.ts` with 100% test validation.
+
+---
+
 ## [2.2.0] - 2026-10-18
 
 ### Added

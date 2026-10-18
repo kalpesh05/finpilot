@@ -126,6 +126,7 @@ const ADVANCED_NAV_SECTIONS: NavSection[] = [
       { href: '/k8s-headroom', label: 'K8s Fleet Headroom', icon: Boxes, badge: 'Karpenter', badgeColor: 'blue' },
       { href: '/devops', label: 'DevOps Playbooks', icon: Zap },
       { href: '/gitops', label: 'GitOps PR Center', icon: GitPullRequest, badge: 'PR Bot', badgeColor: 'emerald' },
+      { href: '/compatibility', label: 'Runtime Compatibility', icon: Cpu, badge: 'Graviton', badgeColor: 'emerald' },
       { href: '/cicd', label: 'CI/CD Cost Guard', icon: Cpu },
       { href: '/iac', label: 'IaC Guard & Drift', icon: FileCode },
     ],
