@@ -45,6 +45,29 @@ function LoginForm() {
     }
   };
 
+  const handleDemoSignIn = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ demoMode: true }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setError(data.error || 'Failed to initialize demo session.');
+        setLoading(false);
+        return;
+      }
+      router.push(redirectPath);
+      router.refresh();
+    } catch (err: any) {
+      setError(err.message || 'Network error occurred.');
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#070b14] text-slate-100 flex flex-col justify-center py-12 sm:px-6 lg:px-8 relative overflow-hidden">
       {/* Background Glow Orbs */}
@@ -140,6 +163,25 @@ function LoginForm() {
                   <ArrowRight className="w-4 h-4 ml-2 group-hover:translate-x-0.5 transition-transform" />
                 </>
               )}
+            </button>
+
+            <div className="relative my-4">
+              <div className="absolute inset-0 flex items-center">
+                <div className="w-full border-t border-slate-800" />
+              </div>
+              <div className="relative flex justify-center text-xs uppercase">
+                <span className="bg-[#0b101e] px-2 text-slate-500">Or evaluate without credentials</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleDemoSignIn}
+              disabled={loading}
+              className="w-full flex items-center justify-center py-2.5 px-4 bg-slate-900 hover:bg-slate-800 text-cyan-300 hover:text-cyan-200 border border-slate-700/80 font-semibold text-sm rounded-xl transition-all disabled:opacity-50"
+            >
+              <span>Instant 1-Click Demo Preview</span>
+              <ArrowRight className="w-4 h-4 ml-2" />
             </button>
           </form>
 

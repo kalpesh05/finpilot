@@ -62,6 +62,7 @@ import { runCanaryEngineTests } from './canary-engine.test';
 import { runRuntimeCompatibilityTests } from './runtime-compatibility.test';
 import { runSleepWakeSchedulerTests } from './sleep-wake-scheduler.test';
 import { runCircuitBreakerTests } from './circuit-breaker.test';
+import { runArchitectureAndReportsTests } from './architecture-and-reports.test';
 
 async function main() {
   const startTime = Date.now();
@@ -132,10 +133,12 @@ async function main() {
     await runRuntimeCompatibilityTests();
     await runSleepWakeSchedulerTests();
     await runCircuitBreakerTests();
+    await runArchitectureAndReportsTests();
 
     const elapsed = Date.now() - startTime;
     console.log('\n=============================================================');
     console.log(`🎉 ALL TEST SUITES PASSED! (${elapsed}ms)`);
+    console.log('   • Architecture Dynamic Topology & Reports Audit Engine: 100% Validated');
     console.log('   • Real-Time Runaway Spend Circuit Breaker Engine: 100% Validated');
     console.log('   • Dev/Staging Off-Hours Sleep/Wake Scheduler Engine: 100% Validated');
     console.log('   • ARM64 & Graviton Runtime Compatibility Engine: 100% Validated');

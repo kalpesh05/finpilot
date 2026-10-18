@@ -31,7 +31,80 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    const { email, password, switchUserId } = await req.json();
+    const { email, password, switchUserId, demoMode } = await req.json();
+
+    if (demoMode) {
+      let demoTenant = await db.tenant
+        .findFirst({
+          where: { name: 'Demo Organization' },
+        })
+        .catch(() => null);
+
+      if (!demoTenant) {
+        demoTenant = (await db.tenant
+          .create({
+            data: { name: 'Demo Organization' },
+          })
+          .catch(() => null)) || ({ id: 'demo-tenant-id', name: 'Demo Organization' } as any);
+      }
+
+      const demoTenantId = demoTenant?.id || 'demo-tenant-id';
+
+      let demoUser = await db.user
+        .findFirst({
+          where: { email: 'demo@finpilot.io' },
+        })
+        .catch(() => null);
+
+      if (!demoUser) {
+        demoUser = (await db.user
+          .create({
+            data: {
+              email: 'demo@finpilot.io',
+              name: 'Demo Architect',
+              role: 'owner',
+              tenantId: demoTenantId,
+              isActive: true,
+            },
+          })
+          .catch(() => null)) || ({
+          id: 'demo-user-id',
+          email: 'demo@finpilot.io',
+          name: 'Demo Architect',
+          role: 'owner',
+          tenantId: demoTenantId,
+          isActive: true,
+        } as any);
+      }
+
+      const demoUserId = demoUser?.id || 'demo-user-id';
+      const demoUserEmail = demoUser?.email || 'demo@finpilot.io';
+      const demoUserName = demoUser?.name || 'Demo Architect';
+      const demoUserRole: UserRole = (demoUser?.role as UserRole) || 'owner';
+
+      const sessionPayload = {
+        userId: demoUserId,
+        email: demoUserEmail,
+        name: demoUserName,
+        role: demoUserRole,
+        tenantId: demoTenantId,
+      };
+
+      const token = createSessionToken(sessionPayload);
+
+      cookies().set(SESSION_COOKIE_NAME, token, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        path: '/',
+        maxAge: 30 * 24 * 3600,
+      });
+
+      return NextResponse.json({
+        success: true,
+        user: sessionPayload,
+      });
+    }
 
     let targetUser;
 

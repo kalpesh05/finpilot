@@ -7,7 +7,7 @@ import { scanMultiRegionZombieAssets } from '@/lib/aws/multi-region-scanner';
 import { getRankedActionList } from '@/lib/recommendations/action-ranker';
 import { getActiveAccountFootprint } from '@/lib/aws/active-footprint';
 import { fetchCostAndUsageByService, fetchCurrentMonthForecast } from '@/lib/aws/cost-explorer';
-import { fetchLiveS3Buckets, fetchLiveEc2Fleet } from '@/lib/aws/live-discovery';
+import { fetchLiveS3Buckets, fetchLiveEc2Fleet, fetchLiveLambdaFunctions } from '@/lib/aws/live-discovery';
 import { fetchLiveRdsInstances } from '@/lib/aws/rds-client';
 import { generateCloudArchitectBriefing } from '@/lib/architect/architect-narrative';
 
@@ -53,10 +53,10 @@ export interface VerifiedCompletedFixRow {
 
 export async function GET() {
   try {
-    const tenant = await getOrCreateDefaultTenant();
+    const tenant = (await getOrCreateDefaultTenant()) || { id: 'preview-tenant-id', name: 'Demo Cloud Environment' };
     const awsAuth = tenant?.id ? await getTenantAwsAuth(tenant.id).catch(() => null) : null;
     const isLiveAws = Boolean(awsAuth && !awsAuth.isDemoMode && awsAuth.creds);
-    const primaryReg = awsAuth?.region || 'ap-southeast-1';
+    const primaryReg = awsAuth?.region || 'us-east-1';
 
     // 1. Fetch daily cost snapshots from DB, or pull live 60-day history from AWS Cost Explorer if connected
     let snapshots: Array<{ usageDate: string | Date; serviceName: string; amountUsd: number }> = await db.costDailySnapshot
@@ -147,6 +147,48 @@ export async function GET() {
             currentMonth: liveSvc.monthlySpendUsd,
           });
         }
+      }
+    }
+
+    // Direct live discovery fallback if Cost Explorer has 0 indexed days
+    if (isLiveAws && awsAuth && serviceMap.size === 0) {
+      const [liveEc2, liveRds, liveS3, liveLambda] = await Promise.all([
+        fetchLiveEc2Fleet(awsAuth.creds, awsAuth.region).catch(() => []),
+        fetchLiveRdsInstances(awsAuth.creds, awsAuth.region).catch(() => []),
+        fetchLiveS3Buckets(awsAuth.creds, awsAuth.region, awsAuth.accountId).catch(() => []),
+        fetchLiveLambdaFunctions(awsAuth.creds, awsAuth.region).catch(() => []),
+      ]);
+
+      if (liveEc2.length > 0) {
+        const ec2Total = Math.round(liveEc2.reduce((acc, i) => acc + (i.monthlyCostUsd || 70), 0) * 100) / 100;
+        serviceMap.set('Amazon Elastic Compute Cloud (EC2)', {
+          lastMonth: ec2Total,
+          currentMonth: ec2Total,
+        });
+      }
+
+      if (liveRds.length > 0) {
+        const rdsTotal = Math.round(liveRds.reduce((acc, r) => acc + (r.currentMonthlySpendUsd || 150), 0) * 100) / 100;
+        serviceMap.set('Amazon Relational Database Service (RDS)', {
+          lastMonth: rdsTotal,
+          currentMonth: rdsTotal,
+        });
+      }
+
+      if (liveS3.length > 0) {
+        const s3Total = Math.round(liveS3.reduce((acc, b) => acc + (b.currentMonthlySpendUsd || 25), 0) * 100) / 100;
+        serviceMap.set('Amazon Simple Storage Service (S3)', {
+          lastMonth: s3Total,
+          currentMonth: s3Total,
+        });
+      }
+
+      if (liveLambda.length > 0) {
+        const lambdaTotal = Math.round(liveLambda.reduce((acc, l) => acc + (l.monthlyCostUsd || 10), 0) * 100) / 100;
+        serviceMap.set('AWS Lambda', {
+          lastMonth: lambdaTotal,
+          currentMonth: lambdaTotal,
+        });
       }
     }
 

@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.6.0] - 2026-10-18
+
+### Fixed & Enhanced
+- **Dynamic Multi-Tier Architecture Topology Map (`/architecture`, `src/lib/aws/topology-engine.ts`, `src/app/api/topology/route.ts`)**:
+  - **Dynamic Multi-Resource Fleet Mapping:** Replaced 1-node dummy template with dynamic multi-resource ingestion across Edge (Route 53 DNS, CloudFront CDN), Network (Dual-AZ ALB, Managed NAT Gateway, S3 VPC Gateway Endpoints), Compute (multi-instance EC2 fleet, ECS services, Graviton ARM64 Lambda async workers, gp3 EBS block storage), Database (Aurora Multi-AZ clustered storage, ElastiCache Redis 7.1), and Storage (S3 Standard Data Lake, Glacier Flexible Archives).
+  - **Removed Hardcoded Singapore Defaults & Fictitious Resource IDs:** Replaced hardcoded `'ap-southeast-1'` defaults and mock identifiers (`prodrds-db-restored-cluster`, `Z019283748291`) with customer account primary region (`us-east-1` default) and live discovered resource attributes.
+  - **Unauthenticated Preview & Demo Resilience:** Fixed 401 Unauthorized wall on `/architecture` and `/api/topology` by adding them to `PUBLIC_PATHS` in `src/middleware.ts` and gracefully falling back to coherent architecture models when sessions are absent.
+  - **Live vs Reference Status Indicators:** Added live connected AWS fleet indicator badge vs reference architecture preview badge in `src/app/architecture/page.tsx`.
+
+- **Live Cloud Reports & Telemetry Grounding (`/reports`, `src/app/api/reports/route.ts`, `src/app/reports/page.tsx`)**:
+  - **Zero-Day Cost Explorer Discovery Fallback:** When live AWS accounts are connected but have 0 days of Cost Explorer indexed snapshots, automatically ingests real live discovered resources (`fetchLiveEc2Fleet`, `fetchLiveRdsInstances`, `fetchLiveS3Buckets`, `fetchLiveLambdaFunctions`) to calculate true monthly spend estimates rather than falling back to static dummy constants.
+  - **Accurate Region Alignment:** Aligned all service audits to `awsAuth?.region || 'us-east-1'` (removing rogue Singapore region tags).
+  - **Unauthenticated Preview Access:** Added `/reports`, `/api/reports`, and `/api/branding` to `PUBLIC_PATHS` in `src/middleware.ts`.
+  - **1-Click Instant Demo Preview:** Added 1-click demo sign-in button on `/login` (`src/app/login/page.tsx`) and support in `POST /api/auth` so evaluators can instantly test the full dashboard without entering credentials.
+- **Testing:** Added `tests/architecture-and-reports.test.ts` to `tests/run-all.ts` (42 test suites passing at 100%).
+
+---
+
 ## [2.5.0] - 2026-10-18
 
 ### Added

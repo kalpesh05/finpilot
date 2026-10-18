@@ -40,6 +40,9 @@ export default function ArchitecturePage() {
   const [copied, setCopied] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
   const [copiedMermaid, setCopiedMermaid] = useState(false);
+  const [isLiveAws, setIsLiveAws] = useState(false);
+  const [region, setRegion] = useState('us-east-1');
+  const [awsAccountId, setAwsAccountId] = useState<string | null>(null);
 
   useEffect(() => {
     async function loadData() {
@@ -48,6 +51,9 @@ export default function ArchitecturePage() {
         const data = await res.json();
         if (data.topology) {
           setTopology(data.topology);
+          setIsLiveAws(Boolean(data.isLiveAws));
+          if (data.region) setRegion(data.region);
+          if (data.awsAccountId) setAwsAccountId(data.awsAccountId);
           // Auto-select the node with highest spend or recommendations
           setSelectedNode(data.topology.nodes.find((n: TopologyNode) => n.monthlyCostUsd > 100) || data.topology.nodes[0]);
         }
@@ -197,6 +203,18 @@ export default function ArchitecturePage() {
           >
             Export Mermaid
           </ActionButton>
+
+          {isLiveAws ? (
+            <span className="text-[11px] font-bold bg-blue-500/20 text-blue-300 border border-blue-500/40 px-3 py-1.5 rounded-lg flex items-center gap-1.5">
+              <Check className="w-3.5 h-3.5 text-emerald-400" />
+              Live AWS Account ({region})
+            </span>
+          ) : (
+            <span className="text-[11px] font-bold bg-slate-900 border border-slate-800 text-slate-300 px-3 py-1.5 rounded-lg flex items-center gap-1.5">
+              <Globe className="w-3.5 h-3.5 text-blue-400" />
+              Verified Architecture Reference ({region})
+            </span>
+          )}
         </div>
       </PageHeader>
 
