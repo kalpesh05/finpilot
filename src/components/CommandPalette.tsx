@@ -41,6 +41,7 @@ import {
   Award,
   BookOpen,
   GitPullRequest,
+  Radio,
 } from 'lucide-react';
 import { useToast } from '@/lib/toast-context';
 
@@ -375,6 +376,14 @@ export function CommandPalette({ isOpen: externalIsOpen, onClose: externalOnClos
       action: () => navigateTo('/gitops'),
     },
     // Navigation - Operations & Reliability
+    {
+      id: 'nav-canary',
+      category: 'Tools',
+      label: '60-Minute Autonomous Canary Watcher',
+      description: 'Continuous CloudWatch p99 latency & 5xx verification with <45s self-healing rollback',
+      icon: <Radio className="w-4 h-4 text-indigo-400" />,
+      action: () => navigateTo('/canary'),
+    },
     {
       id: 'nav-health-events',
       category: 'Tools',

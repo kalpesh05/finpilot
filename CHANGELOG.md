@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.2.0] - 2026-10-18
+
+### Added
+- **60-Minute Autonomous Canary Watcher & Automated Self-Healing Rollback Guard (`src/lib/canary/`, `src/app/api/canary/`, `src/components/CanaryWatcherCard.tsx`, `src/app/canary/page.tsx`)**:
+  - Provides a 60-minute post-deployment automated SRE guard that monitors real-time telemetry following any cloud modernization or migration.
+  - Automated CloudWatch telemetry sampling:
+    - **5xx Error Rate:** Triggers automated circuit breaker if 5xx error rate surges by $> +0.20\%$ above pre-deployment baseline.
+    - **p99 Latency:** Triggers automated circuit breaker if p99 latency degrades by $> +25\%$ above baseline.
+    - **Target Group & Host Health:** Triggers immediate emergency rollback if `HealthyHostCount == 0` or instance status checks fail.
+  - **Zero-Downtime Self-Healing Rollback:** Automatically swaps traffic (ALB Target Group, Route 53 DNS, or EIP) back to the 72-hour safety-held instance within 30–45 seconds with 0 customer downtime.
+  - **Production Certification:** Certifies modernizations as `healthy_certified` once the full 60-minute canary window concludes without breaches.
+  - **Interactive HUD & Synthetic Simulation:** Added `/canary` page, sidebar navigation, command palette entry, and a 1-click "Simulate 5xx Spike" button on `<CanaryWatcherCard />` for live testing.
+  - **Test Suite Integration:** Added `tests/canary-engine.test.ts` to `tests/run-all.ts` with 100% test validation.
+
+---
+
 ## [2.1.0] - 2026-10-18
 
 ### Added

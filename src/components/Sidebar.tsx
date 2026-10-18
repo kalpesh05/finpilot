@@ -47,6 +47,7 @@ import {
   X,
   BookOpen,
   GitPullRequest,
+  Radio,
 } from 'lucide-react';
 import { usePersona, PersonaLens, PERSONA_METADATA } from '@/lib/persona-context';
 
@@ -132,6 +133,7 @@ const ADVANCED_NAV_SECTIONS: NavSection[] = [
   {
     title: 'Operations & Reliability',
     items: [
+      { href: '/canary', label: 'Canary Watcher', icon: Radio, badge: 'Self-Healing', badgeColor: 'indigo' },
       { href: '/health-events', label: 'AWS Health & Deprecation', icon: Activity, badge: 'Health', badgeColor: 'rose' },
       { href: '/cloudwatch', label: 'CloudWatch Sentinel', icon: LineChart },
       { href: '/cleanup', label: 'Cloud Waste Cleaner', icon: Trash2 },
