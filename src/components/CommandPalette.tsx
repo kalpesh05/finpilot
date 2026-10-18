@@ -40,6 +40,7 @@ import {
   FolderTree,
   Award,
   BookOpen,
+  GitPullRequest,
 } from 'lucide-react';
 import { useToast } from '@/lib/toast-context';
 
@@ -364,6 +365,14 @@ export function CommandPalette({ isOpen: externalIsOpen, onClose: externalOnClos
       description: 'Terraform plan drift detection and baseline policies',
       icon: <Sliders className="w-4 h-4 text-blue-400" />,
       action: () => navigateTo('/iac'),
+    },
+    {
+      id: 'nav-gitops',
+      category: 'Navigation',
+      label: 'GitOps Pull Request Center',
+      description: 'Autonomous Terraform & OpenTofu pull requests with zero manual editing',
+      icon: <GitPullRequest className="w-4 h-4 text-emerald-400" />,
+      action: () => navigateTo('/gitops'),
     },
     // Navigation - Operations & Reliability
     {

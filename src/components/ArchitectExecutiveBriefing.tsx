@@ -6,6 +6,7 @@ import {
   ArchitectureTierSummary, 
   RoadmapActionItem 
 } from '@/lib/architect/architect-narrative';
+import Link from 'next/link';
 import { 
   Compass, 
   ShieldCheck, 
@@ -22,7 +23,8 @@ import {
   Server, 
   Database, 
   Network, 
-  Globe 
+  Globe,
+  GitPullRequest
 } from 'lucide-react';
 
 interface ArchitectExecutiveBriefingProps {
@@ -268,6 +270,15 @@ export function ArchitectExecutiveBriefing({ briefing, onOpenEc2Modal }: Archite
                       Launch Cloner
                     </button>
                   )}
+
+                  <Link
+                    href="/gitops"
+                    className="px-2.5 py-1.5 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 text-xs font-medium border border-cyan-500/30 transition-all inline-flex items-center gap-1.5"
+                    title="Open ready-to-merge Pull Request in GitOps Center"
+                  >
+                    <GitPullRequest className="w-3.5 h-3.5" />
+                    <span>Create PR</span>
+                  </Link>
 
                   <button
                     onClick={() => copyCommand(item.cliOrTerraform, item.id)}

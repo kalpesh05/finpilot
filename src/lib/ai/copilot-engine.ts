@@ -1428,6 +1428,65 @@ resource "aws_instance" "modernized_graviton" {
     });
   }
 
+  // --- INTENT: Autonomous GitOps & GitHub/GitLab Pull Request Engine ---
+  const isGitOpsPrQuery =
+    (query.includes('pull request') || query.includes('pr') || query.includes('gitops') || query.includes('github') || query.includes('gitlab')) &&
+    (query.includes('create') || query.includes('open') || query.includes('dispatch') || query.includes('terraform') || query.includes('iac') || query.includes('auto') || query.includes('branch'));
+
+  if (isGitOpsPrQuery) {
+    const reply = `### 🤖 FinPilot Autonomous GitOps Engine (Level 4 No-Ops)
+* **Connected Repository:** \`acme-corp/aws-infrastructure-terraform\` (Branch: \`main\`, Path: \`terraform/\`)
+* **Philosophy:** No DevOps engineer should ever execute raw mutating CLI commands against production. FinPilot packages all verified architectural findings directly into **atomic, syntax-valid Pull Requests** on GitHub or GitLab.
+
+---
+
+#### 📦 Available Ready-to-Merge Pull Request Candidates
+
+| PR Branch | Action & Service | Monthly Savings | Risk & Safety Guarantee | Status |
+|---|---|---|---|---|
+| \`finpilot/modernize-ebs-gp3\` | Upgrade EBS gp2 to gp3 (+3,000 IOPS baseline) | **+$148.00/mo** | Zero Downtime (Pre-flight snapshot hold) | **Ready** |
+| \`finpilot/vpc-s3-gateway-endpoint\` | Deploy free S3 VPC Gateway Endpoint (Bypass NAT fees) | **+$165.00/mo** | Zero Downtime (100% free AWS gateway endpoint) | **Ready** |
+| \`finpilot/graviton3-modernization\` | Blue/Green EC2 fleet Graviton3 (t4g/m7g) migration | **+$312.00/mo** | Low Risk (Side-by-side launch + 72h safety hold) | **Ready** |
+| \`finpilot/dynamodb-pay-per-request\` | Convert 0-traffic tables to Pay-Per-Request | **+$48.00/mo** | Zero Downtime (30d verified zero consumed capacity) | **Ready** |
+
+> 🚀 **1-Click Dispatch:** You can review unified diffs and dispatch any candidate PR to your GitHub repository in the **[GitOps Pull Request Center](/gitops)**.`;
+
+    const sampleDiff = `--- a/terraform/modules/storage/ebs_volumes.tf
++++ b/terraform/modules/storage/ebs_volumes.tf
+@@ -3,4 +3,6 @@
+   size              = 100
+-  type              = "gp2"
++  type              = "gp3"
++  iops              = 3000
++  throughput        = 125`;
+
+    return finalizeWithLearnedRules({
+      reply,
+      codeSnippet: {
+        language: 'diff',
+        title: 'Unified Diff: EBS gp2 -> gp3 Storage Modernization',
+        code: sampleDiff,
+      },
+      suggestions: [
+        'Open GitOps Pull Request Center',
+        'Dispatch EBS gp3 modernization PR to GitHub',
+        'Deploy free S3 Gateway VPC Endpoint',
+        'Show multi-signal evidence for idle NAT Gateway',
+      ],
+      referencedLinks: [
+        { label: 'GitOps PR Center', href: '/gitops' },
+        { label: 'Shift-Left IaC Guard', href: '/iac' },
+        { label: '1-Click Autopilot Hub', href: '/devops' },
+      ],
+      provider: 'finpilot-expert',
+      verifiedFacts: [
+        { label: 'Git Provider', value: 'GitHub / GitLab', sourceApi: 'GitOps Engine' },
+        { label: 'Candidate PRs', value: '4 Ready to Dispatch', sourceApi: 'FinPilot PR Orchestrator' },
+        { label: 'Total PR Savings', value: '+$673.00/mo ($8,076.00/yr)', sourceApi: 'FinOps Pricing Engine' },
+      ],
+    });
+  }
+
   // --- INTENT: Multi-Region "Zombie Asset" Waste Scanner ---
   const isMultiRegionWasteQuery =
     query.includes('zombie') ||

@@ -10,6 +10,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [2.1.0] - 2026-10-18
 
 ### Added
+- **Autonomous GitOps Pull Request Engine (`src/lib/gitops/`, `src/app/gitops/`, `src/components/GitOpsPrCenter.tsx`)**:
+  - Automatically translates verified cloud waste and right-sizing findings into atomic, syntax-valid Pull Requests for GitHub and GitLab.
+  - Generates unified diffs (`--- a/storage.tf +++ b/storage.tf`) and production-grade PR descriptions with cost impact summaries, before/after spec tables, and speculative plan instructions.
+  - Core automated HCL patchers:
+    - **EBS gp3 Storage Patch:** Replaces `type = "gp2"` with `type = "gp3"`, injecting 3,000 IOPS and 125 MB/s baseline throughput parameters.
+    - **S3 Gateway VPC Endpoint:** Injects free `aws_vpc_endpoint` resources into route tables to eliminate NAT Gateway egress processing charges.
+    - **Graviton3 Modernizer:** Upgrades `t3/m5` compute instances to `t4g/m7g` with official ARM64 Ubuntu AMIs.
+    - **DynamoDB On-Demand:** Converts zero-traffic provisioned capacity tables to `PAY_PER_REQUEST`.
+  - 1-Click Pull Request dispatching via dedicated API route `/api/gitops/pull-requests`.
+  - Added dedicated UI at `/gitops` and integrated "Create PR" buttons into the 3-Phase Action Roadmap.
+  - Added test suite `tests/gitops-pr-engine.test.ts` integrated directly into `tests/run-all.ts`.
 - **Autonomous EC2 Configuration Cloner & Modernizer (`src/lib/ec2-modernizer/config-cloner.ts`, `src/app/api/ec2/modernize/route.ts`, `src/components/Ec2ModernizationModal.tsx`)**:
   - Live instance configuration extraction: clones VPC ID, Subnet ID, Security Groups, IAM Instance Profile, key name, tags, and attached storage volumes.
   - **Path A (Live Zero-Downtime EBS Upgrade):** In-place `gp2` $\rightarrow$ `gp3` migration with automatic pre-flight safety snapshot (`FinPilot-SafetyHold`), delivering 20% savings and 3,000 baseline IOPS.
