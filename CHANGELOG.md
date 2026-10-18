@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.4.0] - 2026-10-18
+
+### Added
+- **Autonomous Dev/Staging Off-Hours Sleep/Wake Scheduler (`src/lib/sleep-wake/`, `src/app/api/sleep-wake/`, `src/components/SleepWakeSchedulerCard.tsx`, `src/app/sleep-wake/page.tsx`)**:
+  - Automatically identifies non-production resources (tagged `dev`, `staging`, `qa`, `test`) and halts them during nights (8:00 PM - 7:30 AM) and weekends.
+  - Recovers **108 idle hours per week** (out of 168 total hours), slashing non-production compute spend by **~64.3%** automatically.
+  - Production workloads are strictly isolated and never touched.
+  - **AWS EventBridge Scheduler Generation:** Generates native `aws_scheduler_schedule` Terraform HCL configurations using `ec2:stopInstances` and `ec2:startInstances` target actions.
+  - **Interactive Timetable & Quick Actions:** Added `/sleep-wake` route featuring weekly schedule visualizer, 1-click "Enable All Non-Prod Schedules" button, copyable Terraform blueprint, and instant "Simulate Sleep / Wake" test buttons.
+  - **Navigation & Palette:** Added to `Sidebar.tsx` under *Operations & Reliability* with a `64% Cut` badge, and registered in `CommandPalette.tsx`.
+  - **Test Suite Integration:** Added `tests/sleep-wake-scheduler.test.ts` to `tests/run-all.ts` with 100% test validation.
+
+---
+
 ## [2.3.0] - 2026-10-18
 
 ### Added

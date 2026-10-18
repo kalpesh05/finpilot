@@ -42,6 +42,7 @@ import {
   BookOpen,
   GitPullRequest,
   Radio,
+  Moon,
 } from 'lucide-react';
 import { useToast } from '@/lib/toast-context';
 
@@ -391,6 +392,14 @@ export function CommandPalette({ isOpen: externalIsOpen, onClose: externalOnClos
       description: 'Continuous CloudWatch p99 latency & 5xx verification with <45s self-healing rollback',
       icon: <Radio className="w-4 h-4 text-indigo-400" />,
       action: () => navigateTo('/canary'),
+    },
+    {
+      id: 'nav-sleep-wake',
+      category: 'Tools',
+      label: 'Dev/Staging Off-Hours Sleep/Wake Scheduler',
+      description: 'Halt non-prod instances on nights & weekends to slash spend by ~64.3%',
+      icon: <Moon className="w-4 h-4 text-emerald-400" />,
+      action: () => navigateTo('/sleep-wake'),
     },
     {
       id: 'nav-health-events',
