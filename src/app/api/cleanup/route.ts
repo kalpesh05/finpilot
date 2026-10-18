@@ -9,6 +9,8 @@ import { fetchLiveCloudWaste, scanMultiRegionZombieAssets } from '@/lib/aws/live
 import { withDataSourceMeta } from '@/lib/data-source/server-helper';
 import { CloudWasteItem } from '@/lib/cleanup/types';
 
+import { scanMultiSignalCloudWaste } from '@/lib/cleanup/multi-signal-sentinel';
+
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
@@ -37,11 +39,10 @@ export async function GET(req: Request) {
 
     if (awsAuth) {
       if (awsAuth.isDemoMode) {
-        items = scanCloudWasteInventory();
+        items = await scanMultiSignalCloudWaste(null, 'us-east-1', multiRegion);
       } else {
         try {
-          const liveWaste = await fetchLiveCloudWaste(awsAuth.creds, awsAuth.region, multiRegion);
-          items = liveWaste;
+          items = await scanMultiSignalCloudWaste(awsAuth.creds, awsAuth.region, multiRegion);
           isLiveAws = true;
         } catch (err: any) {
           console.error('Failed to scan live cloud waste:', err?.message || err);
@@ -49,7 +50,7 @@ export async function GET(req: Request) {
         }
       }
     } else {
-      items = [];
+      items = await scanMultiSignalCloudWaste(null, 'us-east-1', multiRegion);
     }
 
     items = items.filter((item) => !completedSet.has(item.resourceId) && !completedSet.has(item.id));

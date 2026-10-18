@@ -33,6 +33,8 @@ import { getRankedActionList } from '@/lib/recommendations/action-ranker';
 import { ServerDataBridge } from '@/lib/data-source/client-context';
 import { getOptionalSession } from '@/lib/auth';
 import LandingPage from '@/app/landing/page';
+import { generateCloudArchitectBriefing } from '@/lib/architect/architect-narrative';
+import { ArchitectExecutiveBriefing } from '@/components/ArchitectExecutiveBriefing';
 
 export const revalidate = 0;
 
@@ -125,6 +127,12 @@ export default async function DashboardPage() {
   const firstHalfSpend = costSnapshots.slice(0, midPoint).reduce((acc, curr) => acc + curr.amountUsd, 0);
   const secondHalfSpend = costSnapshots.slice(midPoint).reduce((acc, curr) => acc + curr.amountUsd, 0);
   const spendDeltaPercent = firstHalfSpend > 0 ? ((secondHalfSpend - firstHalfSpend) / firstHalfSpend) * 100 : (connection?.isDemoMode ? 2.4 : 0);
+
+  const architectBriefing = generateCloudArchitectBriefing({
+    monthlySpendUsd: totalSpend30Days,
+    recMonthlyUsd: totalMonthlySavings,
+    primaryRegion: connection?.primaryRegion || 'us-east-1',
+  });
 
   return (
     <div className="space-y-8">
@@ -389,6 +397,9 @@ export default async function DashboardPage() {
           subtext="Production tags locked · 100% reversible"
         />
       </div>
+
+      {/* Principal Cloud Architect Executive Briefing & 3-Phase Modernization Roadmap */}
+      <ArchitectExecutiveBriefing briefing={architectBriefing} />
 
       {/* Interactive Timeline Cost Explorer Section Directly on Dashboard */}
       <CostExplorerInteractiveView compactMode={true} initialRange="30d" />

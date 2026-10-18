@@ -9,6 +9,7 @@ import { getActiveAccountFootprint } from '@/lib/aws/active-footprint';
 import { fetchCostAndUsageByService, fetchCurrentMonthForecast } from '@/lib/aws/cost-explorer';
 import { fetchLiveS3Buckets, fetchLiveEc2Fleet } from '@/lib/aws/live-discovery';
 import { fetchLiveRdsInstances } from '@/lib/aws/rds-client';
+import { generateCloudArchitectBriefing } from '@/lib/architect/architect-narrative';
 
 export const dynamic = 'force-dynamic';
 
@@ -722,6 +723,11 @@ export async function GET() {
         regionBreakdown,
         recommendations,
         verifiedFixes,
+        architectBriefing: generateCloudArchitectBriefing({
+          monthlySpendUsd: currentMonthTotalSpend,
+          recMonthlyUsd: totalSavings,
+          primaryRegion: primaryReg,
+        }),
       },
     });
   } catch (error: any) {

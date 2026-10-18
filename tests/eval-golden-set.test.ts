@@ -21,6 +21,9 @@ import { analyzeIacPlan } from '@/lib/devops/iac-analyzer';
 import { buildPlainEnglishServiceAudit } from '@/lib/reports/service-audit';
 import { sanitizeAndElevateAssistantReply } from '@/lib/ai/copilot-engine';
 import { decryptString, encryptString } from '@/lib/crypto';
+import { extractLiveInstanceConfig, orchestrateGravitonBlueGreenCutover } from '@/lib/ec2-modernizer/config-cloner';
+import { scanMultiSignalCloudWaste } from '@/lib/cleanup/multi-signal-sentinel';
+import { generateCloudArchitectBriefing } from '@/lib/architect/architect-narrative';
 
 export async function runEvalGoldenSetTests() {
   console.log('\n--- Running 15-Scenario Golden-Set Accuracy & Regression Evals (EVAL-01 .. EVAL-15) ---');
@@ -501,7 +504,141 @@ export async function runEvalGoldenSetTests() {
     assert.strictEqual(parsed.secretAccessKey, 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY');
   }
 
-  console.log('✅ ALL 15 Golden-Set Evaluation Scenarios PASSED cleanly!\n');
+  // =========================================================================
+  // EVAL-16: Autonomous EC2 Configuration Cloner & Blue/Green Parity
+  // =========================================================================
+  console.log('  Testing EVAL-16: Autonomous EC2 Configuration Cloner & Blue/Green Parity...');
+  {
+    const instanceId = 'i-0a8b9c1d2e3f4001';
+    const config = await extractLiveInstanceConfig(instanceId, 'us-east-1');
+    assert.strictEqual(
+      config.sourceInstanceType,
+      't3.large',
+      'EVAL-16 Failed: Source instance type must match t3.large'
+    );
+    assert.strictEqual(
+      config.targetInstanceType,
+      't4g.large',
+      'EVAL-16 Failed: Target instance type must be modern Graviton t4g.large'
+    );
+    assert(
+      config.volumes.length >= 1,
+      'EVAL-16 Failed: Attached EBS volumes must be cloned'
+    );
+    assert.strictEqual(
+      config.volumes[0].targetVolumeType,
+      'gp3',
+      'EVAL-16 Failed: Cloned volume target type must be gp3'
+    );
+
+    const cutover = await orchestrateGravitonBlueGreenCutover({
+      instanceId,
+      targetInstanceType: 't4g.large',
+      region: 'us-east-1',
+      dryRun: true,
+    });
+    assert.strictEqual(
+      cutover.success,
+      true,
+      'EVAL-16 Failed: Blue/green cutover dry-run execution failed'
+    );
+    assert.strictEqual(
+      cutover.cutoverStatus,
+      'simulated_success',
+      'EVAL-16 Failed: Blue/green cutover status must be simulated_success'
+    );
+    assert(
+      cutover.terraformHcl.includes('ami-0c7217cdde317cfec'),
+      'EVAL-16 Failed: Cloned Terraform HCL must include ARM64 Ubuntu AMI'
+    );
+    assert(
+      cutover.terraformHcl.includes('72h-safety'),
+      'EVAL-16 Failed: Cloned Terraform HCL must tag with 72h-safety hold'
+    );
+  }
+
+  // =========================================================================
+  // EVAL-17: Multi-Signal Abandoned Service & Hidden Charge Sentinel
+  // =========================================================================
+  console.log('  Testing EVAL-17: Multi-Signal Abandoned Service & Hidden Charge Sentinel...');
+  {
+    const wasteFleet = await scanMultiSignalCloudWaste();
+    assert(
+      wasteFleet.length >= 8,
+      `EVAL-17 Failed: Expected at least 8 verified waste items, found ${wasteFleet.length}`
+    );
+
+    // Verify NAT Gateway multi-signal telemetry
+    const natWaste = wasteFleet.find((w) => w.resourceType === 'nat_gateway');
+    assert(natWaste, 'EVAL-17 Failed: Idle NAT Gateway must be discovered');
+    assert(natWaste?.evidenceProof, 'EVAL-17 Failed: NAT Gateway must carry evidence proof');
+    assert(
+      natWaste!.evidenceProof!.confidencePercent >= 99.0,
+      'EVAL-17 Failed: NAT Gateway evidence proof confidence must be >= 99%'
+    );
+    assert(
+      natWaste!.evidenceProof!.signalsVerified.some((s) => s.includes('ActiveConnectionCount: 0')),
+      'EVAL-17 Failed: NAT Gateway must verify 0 ActiveConnectionCount'
+    );
+    assert(
+      natWaste!.evidenceProof!.signalsVerified.some((s) => s.includes('0 private subnets route')),
+      'EVAL-17 Failed: NAT Gateway must verify 0 routed private subnets'
+    );
+
+    // Verify all items have pre-deletion safety guarantee
+    for (const item of wasteFleet) {
+      assert(
+        item.evidenceProof && item.evidenceProof.preDeletionSafetyHold.length > 0,
+        `EVAL-17 Failed: Resource ${item.resourceId} missing pre-deletion safety guarantee`
+      );
+    }
+  }
+
+  // =========================================================================
+  // EVAL-18: Principal Cloud Architect Narrative & 3-Phase Roadmap Engine
+  // =========================================================================
+  console.log('  Testing EVAL-18: Principal Cloud Architect Narrative & 3-Phase Roadmap Engine...');
+  {
+    const briefing = generateCloudArchitectBriefing({
+      monthlySpendUsd: 6500.0,
+      wasteMonthlyUsd: 520.0,
+      recMonthlyUsd: 1400.0,
+      primaryRegion: 'us-east-1',
+    });
+
+    assert(
+      briefing.overallHealthScore >= 50 && briefing.overallHealthScore <= 100,
+      `EVAL-18 Failed: Overall health score ${briefing.overallHealthScore} out of bounds`
+    );
+    assert(
+      briefing.executiveNarrative.systemOverview.includes('us-east-1') &&
+      briefing.executiveNarrative.systemOverview.includes('$6,500.00'),
+      'EVAL-18 Failed: System overview missing region or spend'
+    );
+    assert(
+      briefing.executiveNarrative.inefficiencyAnalysis.includes('gp2') &&
+      briefing.executiveNarrative.inefficiencyAnalysis.includes('NAT Gateway'),
+      'EVAL-18 Failed: Inefficiency analysis missing storage or NAT cross-service patterns'
+    );
+    assert(
+      briefing.roadmap.day1.length >= 3,
+      'EVAL-18 Failed: Day 1 roadmap must contain at least 3 zero-downtime quick wins'
+    );
+    assert(
+      briefing.roadmap.day1.every((item) => item.risk === 'Zero Downtime'),
+      'EVAL-18 Failed: All Day 1 roadmap items must be certified Zero Downtime'
+    );
+    assert(
+      briefing.roadmap.week1.length >= 2,
+      'EVAL-18 Failed: Week 1 roadmap must contain controlled upgrades'
+    );
+    assert(
+      briefing.roadmap.month1.length >= 2,
+      'EVAL-18 Failed: Month 1 roadmap must contain strategic commitments'
+    );
+  }
+
+  console.log('✅ ALL 18 Golden-Set Evaluation Scenarios PASSED cleanly!\n');
 }
 
 if (process.argv[1]?.includes('eval-golden-set')) {

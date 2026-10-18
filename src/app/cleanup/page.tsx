@@ -35,6 +35,7 @@ import {
   CloudWasteItem,
   WasteCategory,
 } from '@/lib/cleanup/types';
+import { EvidenceProofBadge } from '@/components/EvidenceProofBadge';
 
 export default function CloudWasteCleanupPage() {
   const [data, setData] = useState<CleanupScanSummary | null>(null);
@@ -482,6 +483,15 @@ export default function CloudWasteCleanupPage() {
                     <p className="text-xs text-slate-300 mt-3 leading-relaxed">
                       {item.detectionReason}
                     </p>
+
+                    {/* Multi-Signal Evidence Badge */}
+                    <div className="mt-2.5">
+                      <EvidenceProofBadge 
+                        evidenceProof={item.evidenceProof} 
+                        resourceId={item.resourceId} 
+                        resourceType={item.resourceType} 
+                      />
+                    </div>
 
                     {/* Metadata tags */}
                     <div className="grid grid-cols-2 gap-2 p-3 rounded-xl bg-slate-950/60 border border-slate-800/80 my-3 text-xs">

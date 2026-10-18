@@ -118,3 +118,68 @@ export interface HumanVsAgentRoi {
   riskScoreAgent: 'Very Low';
   netSavingsYearOneUsd: number;
 }
+
+export interface ClonedVolumeSpec {
+  volumeId: string;
+  device: string;
+  sizeGb: number;
+  sourceVolumeType: string;
+  targetVolumeType: 'gp3';
+  targetIops: number;
+  targetThroughput: number;
+  deleteOnTermination: boolean;
+  preMigrationSnapshotId?: string;
+}
+
+export interface LiveClonedConfig {
+  instanceId: string;
+  instanceName: string;
+  sourceInstanceType: string;
+  targetInstanceType: string;
+  sourceArch: CpuArchitecture;
+  targetArch: CpuArchitecture;
+  targetAmiId: string;
+  osFamily: string;
+  osVersion: string;
+  region: string;
+  vpcId: string;
+  subnetId: string;
+  securityGroupIds: string[];
+  iamInstanceProfileArn?: string;
+  keyName?: string;
+  ingressType: IngressType;
+  volumes: ClonedVolumeSpec[];
+  tags: Record<string, string>;
+  userDataBase64?: string;
+}
+
+export interface EbsGp3UpgradeResult {
+  success: boolean;
+  volumeId: string;
+  preSnapshotId: string;
+  previousType: string;
+  newType: 'gp3';
+  baselineIops: number;
+  baselineThroughputMbps: number;
+  monthlySavingsUsd: number;
+  rollbackCommand: string;
+  message: string;
+}
+
+export interface ExecutionPipelineResult {
+  success: boolean;
+  action: 'gp3_live_modernize' | 'in_place_amd_resize' | 'blue_green_graviton_clone';
+  instanceId: string;
+  targetInstanceId?: string;
+  preSnapshotIds: string[];
+  stepsCompleted: string[];
+  cutoverStatus: 'verified_healthy' | 'standby_ready' | 'simulated_success';
+  monthlySavingsUsd: number;
+  annualSavingsUsd: number;
+  rollbackScript: string;
+  terraformHcl: string;
+  safetyHoldHours: number;
+  auditLogId: string;
+  timestamp: string;
+}
+

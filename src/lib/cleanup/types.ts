@@ -6,9 +6,21 @@ export type WasteCategory =
   | 'security_group'
   | 'log_group'
   | 'rds_proxy'
-  | 'nat_gateway';
+  | 'nat_gateway'
+  | 'dynamodb_table'
+  | 'elasticache_cluster'
+  | 'rds_instance';
 
 export type WasteRiskLevel = 'safe' | 'low' | 'medium';
+
+export interface EvidenceProof {
+  signalsVerified: string[];
+  daysInactive: number;
+  confidencePercent: number;
+  dependencyCheck: string;
+  monthlyCostLeakUsd: number;
+  preDeletionSafetyHold: string;
+}
 
 export interface CloudWasteItem {
   id: string;
@@ -28,6 +40,7 @@ export interface CloudWasteItem {
   terraformSnippet: string;
   rollbackCommand: string;
   tags: Record<string, string>;
+  evidenceProof?: EvidenceProof;
 }
 
 export interface CleanupPolicy {

@@ -372,6 +372,9 @@ export function getCleanupScanSummary(tenantId: string, customItems?: CloudWaste
     log_group: 0,
     rds_proxy: 0,
     nat_gateway: 0,
+    dynamodb_table: 0,
+    elasticache_cluster: 0,
+    rds_instance: 0,
   };
 
   const wasteCostByType: Record<WasteCategory, number> = {
@@ -383,6 +386,9 @@ export function getCleanupScanSummary(tenantId: string, customItems?: CloudWaste
     log_group: 0,
     rds_proxy: 0,
     nat_gateway: 0,
+    dynamodb_table: 0,
+    elasticache_cluster: 0,
+    rds_instance: 0,
   };
 
   let totalMonthlyWasteUsd = 0;

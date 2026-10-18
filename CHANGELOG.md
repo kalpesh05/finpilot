@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.1.0] - 2026-10-18
+
+### Added
+- **Autonomous EC2 Configuration Cloner & Modernizer (`src/lib/ec2-modernizer/config-cloner.ts`, `src/app/api/ec2/modernize/route.ts`, `src/components/Ec2ModernizationModal.tsx`)**:
+  - Live instance configuration extraction: clones VPC ID, Subnet ID, Security Groups, IAM Instance Profile, key name, tags, and attached storage volumes.
+  - **Path A (Live Zero-Downtime EBS Upgrade):** In-place `gp2` $\rightarrow$ `gp3` migration with automatic pre-flight safety snapshot (`FinPilot-SafetyHold`), delivering 20% savings and 3,000 baseline IOPS.
+  - **Path B (Blue/Green Graviton ARM64 Modernization):** Resolves official ARM64 AMI for Ubuntu/Amazon Linux/Debian/RHEL, provisions side-by-side Graviton instance, executes zero-downtime traffic cutover (ALB Target Group, Route 53 DNS alias, or EIP), and holds legacy x86 stopped for 72 hours for guaranteed 1-click rollback.
+  - Copyable Terraform HCL blueprint and bash rollback script generator.
+- **Multi-Signal Abandoned Service & Hidden Charge Sentinel (`src/lib/cleanup/multi-signal-sentinel.ts`, `src/components/EvidenceProofBadge.tsx`)**:
+  - Strict 14-day to 30-day multi-telemetry verification across 9 core AWS infrastructure services before certifying resources as abandoned.
+  - Multi-stream verification checks:
+    - **NAT Gateways:** 14-day `ActiveConnectionCount == 0`, `BytesOutToDestination == 0`, and VPC Route Table audit confirming 0 subnets route `0.0.0.0/0` to it.
+    - **Application Load Balancers:** 14-day `RequestCount == 0`, `HealthyHostCount == 0`, and 0 Route 53 DNS alias bindings.
+    - **Unattached Elastic IPs:** Association ID null for $\ge 14$ days and 0 network interfaces bound.
+    - **Staging RDS Databases:** 0 database connections and 0 IOPS for 14 days, with mandatory final DB snapshot before deletion.
+    - **DynamoDB Provisioned Tables:** 0 consumed read/write capacity over 30 days, recommending 1-click switch to Pay-Per-Request ($0 baseline).
+    - **ElastiCache Redis Clusters:** 0 connected clients and 0 cache hits for 14 days, with final cluster snapshot.
+  - `EvidenceProofBadge` interactive component displaying verified telemetry signals, inactive duration, and pre-deletion safety protocol.
+- **Senior Cloud Architect Executive Narrative & 3-Phase Modernization Roadmap (`src/lib/architect/architect-narrative.ts`, `src/components/ArchitectExecutiveBriefing.tsx`)**:
+  - Ingests fleet footprint and cross-service telemetry to generate an authoritative 3-paragraph plain-English Executive Narrative ("State of Your Cloud").
+  - Architectural Health Radar across Edge, Compute, Persistence, and Network tiers.
+  - 3-Phase Action Roadmap (Day 1: Instant Zero-Downtime Wins, Week 1: Controlled Modernization, Month 1: Strategic Commitments & FinOps Autopilot) embedded directly into Dashboard Home (`src/app/page.tsx`) and Client Audit Reports (`src/app/reports/page.tsx`).
+- **Ask the Cloud Architect Copilot Deepening (`src/lib/ai/copilot-engine.ts`)**:
+  - Grounded deterministic reasoning for EC2 Graviton/gp3 cloner and multi-signal abandoned service verification.
+- **Golden-Set Test Expansion (`tests/eval-golden-set.test.ts`)**:
+  - Added `EVAL-16` (Autonomous EC2 Cloner & Blue/Green Parity), `EVAL-17` (Multi-Signal Sentinel Verification), and `EVAL-18` (Architect Narrative & Roadmap Engine). All 18 scenarios passing.
+
+---
+
 ## [2.0.0] - 2026-10-14
 
 ### Added

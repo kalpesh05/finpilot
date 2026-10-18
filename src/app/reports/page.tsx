@@ -32,6 +32,8 @@ import { PageHeader } from '@/components/PageHeader';
 import { ActionButton } from '@/components/ActionButton';
 import { useToast } from '@/lib/toast-context';
 import { buildDetailedAuditReportHtml } from '@/lib/reports/detailed-pdf-template';
+import { ArchitectExecutiveBriefing } from '@/components/ArchitectExecutiveBriefing';
+import { CloudArchitectBriefing } from '@/lib/architect/architect-narrative';
 
 type PitchTemplateKey = 'post_audit_report' | 'cto_cold_pitch' | 'cfo_cold_pitch' | 'upwork_linkedin_pitch';
 
@@ -115,6 +117,7 @@ interface ReportData {
   regionBreakdown: RegionAuditRow[];
   recommendations: RecommendationRow[];
   verifiedFixes: VerifiedCompletedFixRow[];
+  architectBriefing?: CloudArchitectBriefing;
 }
 
 interface BrandingData {
@@ -1030,6 +1033,13 @@ ${data.recommendations
             </span>
           </div>
         </div>
+
+        {/* Senior Architect Executive Briefing & 3-Phase Modernization Roadmap */}
+        {data.architectBriefing && (
+          <div className="print-avoid-break">
+            <ArchitectExecutiveBriefing briefing={data.architectBriefing} />
+          </div>
+        )}
 
         {/* Plain-English Executive Verdict Box */}
         <div className="p-5 rounded-2xl bg-gradient-to-r from-blue-950/50 via-slate-950 to-emerald-950/30 print:bg-gray-50 border border-blue-500/30 print:border-gray-300 space-y-2 print-avoid-break">
