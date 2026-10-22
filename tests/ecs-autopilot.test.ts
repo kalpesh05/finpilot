@@ -54,4 +54,34 @@ export async function runEcsAutopilotTests() {
   assert(summary.totalServices === fleet.length, 'Total services count must match');
   assert(summary.potentialMonthlySavingsUsd > 150, 'Potential monthly savings must exceed $150');
   console.log('    ✓ ECS & Fargate fleet summary metrics validated');
+
+  // 6. EC2 Cluster Modernizer & Legacy Launch Config Conversion
+  const {
+    getSampleEc2EcsCluster,
+    getModernizationTargets,
+    generateModernizationBlueprint,
+    detectCpuArchitecture,
+  } = await import('../src/lib/ecs/ecs-asg-modernizer');
+
+  const ec2Cluster = getSampleEc2EcsCluster();
+  assert(ec2Cluster.instances.length === 3, 'Must discover 3 EC2 container instances');
+  assert(ec2Cluster.config?.configType === 'LAUNCH_CONFIGURATION', 'Must detect legacy Launch Configuration');
+  assert(ec2Cluster.config?.userDataScript?.includes('ECS_CLUSTER'), 'Must extract UserData with ECS cluster binding');
+
+  const targets = getModernizationTargets('t3.large');
+  assert(targets.amdTarget === 't3a.large', 'AMD target for t3.large must be t3a.large');
+  assert(targets.gravitonTarget === 't4g.large', 'Graviton target for t3.large must be t4g.large');
+  assert(detectCpuArchitecture('t3.large') === 'Intel', 't3.large must be detected as Intel');
+  assert(detectCpuArchitecture('t3a.large') === 'AMD', 't3a.large must be detected as AMD');
+  assert(detectCpuArchitecture('t4g.large') === 'Graviton', 't4g.large must be detected as Graviton');
+
+  const blueprint = generateModernizationBlueprint(ec2Cluster);
+  assert(blueprint.hasLegacyLaunchConfig === true, 'Blueprint must flag legacy launch configuration');
+  assert(blueprint.targetAmdInstanceType === 't3a.large', 'Target AMD must match t3a.large');
+  assert(blueprint.amdSavingsPercent >= 9, 'AMD savings percent must be ~10%');
+  assert(blueprint.gravitonSavingsPercent >= 18, 'Graviton savings percent must be ~20%');
+  assert(blueprint.steps.length >= 7, 'Blueprint must generate end-to-end rolling drain checklist');
+  assert(blueprint.rollbackPlan.length >= 3, 'Blueprint must provide zero-downtime rollback safety plan');
+  assert(blueprint.gravitonReadiness.dockerImageAudits.length > 0, 'Must audit Docker images for Graviton multi-arch readiness');
+  console.log('    ✓ ECS EC2 Auto-discovery, Launch Config converter & AMD/Graviton blueprint validated');
 }

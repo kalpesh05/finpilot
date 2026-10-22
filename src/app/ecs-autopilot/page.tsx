@@ -25,6 +25,7 @@ import {
   EcsOptimization,
   EcsFleetSummary,
 } from '@/lib/ecs/types';
+import { EcsEc2ModernizationView } from '@/components/ecs/EcsEc2ModernizationView';
 
 interface ServiceItem extends EcsService {
   optimization: EcsOptimization;
@@ -37,6 +38,7 @@ export default function EcsAutopilotPage() {
   const [selectedService, setSelectedService] = useState<ServiceItem | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'cli' | 'terraform'>('cli');
+  const [viewMode, setViewMode] = useState<'ec2_modernizer' | 'fargate_services'>('ec2_modernizer');
 
   useEffect(() => {
     fetchEcsData();
@@ -148,14 +150,47 @@ export default function EcsAutopilotPage() {
         </div>
       </div>
 
-      {/* Main Studio: Services on Left, Rightsizing Playbooks on Right */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        {/* Left Column: Services Fleet (5 cols) */}
-        <div className="lg:col-span-5 space-y-4">
-          <h3 className="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
-            <Boxes className="w-4 h-4 text-blue-400" />
-            <span>Fargate Services ({services.length})</span>
-          </h3>
+      {/* Mode Switcher: EC2 Modernizer vs Fargate Rightsizing */}
+      <div className="flex border-b border-slate-800 gap-8">
+        <button
+          onClick={() => setViewMode('ec2_modernizer')}
+          className={`pb-3.5 text-sm font-semibold transition-all flex items-center gap-2 border-b-2 ${
+            viewMode === 'ec2_modernizer'
+              ? 'border-blue-500 text-blue-400'
+              : 'border-transparent text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Server className="w-4 h-4" />
+          <span>EC2 Cluster Modernizer (AMD & Graviton)</span>
+          <span className="px-2 py-0.5 text-[11px] font-bold bg-blue-500/10 text-blue-400 border border-blue-500/20 rounded-full">
+            Autonomous
+          </span>
+        </button>
+
+        <button
+          onClick={() => setViewMode('fargate_services')}
+          className={`pb-3.5 text-sm font-semibold transition-all flex items-center gap-2 border-b-2 ${
+            viewMode === 'fargate_services'
+              ? 'border-blue-500 text-blue-400'
+              : 'border-transparent text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Boxes className="w-4 h-4" />
+          <span>Fargate Services & Rightsizing ({services.length})</span>
+        </button>
+      </div>
+
+      {viewMode === 'ec2_modernizer' ? (
+        <EcsEc2ModernizationView initialClusterName="production-core-ecs" />
+      ) : (
+        /* Main Studio: Services on Left, Rightsizing Playbooks on Right */
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+          {/* Left Column: Services Fleet (5 cols) */}
+          <div className="lg:col-span-5 space-y-4">
+            <h3 className="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
+              <Boxes className="w-4 h-4 text-blue-400" />
+              <span>Fargate Services ({services.length})</span>
+            </h3>
 
           <div className="space-y-3">
             {services.map((svc) => {
@@ -316,6 +351,7 @@ export default function EcsAutopilotPage() {
           )}
         </div>
       </div>
+      )}
     </div>
   );
 }
