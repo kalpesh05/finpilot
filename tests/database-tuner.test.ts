@@ -118,5 +118,25 @@ export async function runDatabaseTunerTests() {
   }
   console.log('    ✓ Declarative Terraform HCL and dry-run AWS CLI commands for RDS & DynamoDB verified');
 
-  console.log('  ✅ Amazon RDS & DynamoDB Performance/Cost Tuner Engine: ALL 6 TEST SUITES PASSED!\n');
+  // 7. Validate RDS Storage Sizing, <30% Utilization Detection & Space Reclamation Playbook
+  const { generateRdsStorageReclaimPlaybook } = await import('../src/lib/database-tuner/rds-storage-reclaim');
+  assert(defaultSummary.totalAllocatedStorageGb === 3950, `Expected 3,950 GB allocated, got ${defaultSummary.totalAllocatedStorageGb}`);
+  assert((defaultSummary.overallocatedInstancesCount ?? 0) >= 4, `Expected at least 4 overallocated instances, got ${defaultSummary.overallocatedInstancesCount}`);
+  assert((defaultSummary.totalReclaimableStorageGb ?? 0) > 2000, `Expected >2000 GB reclaimable, got ${defaultSummary.totalReclaimableStorageGb}`);
+
+  const analyticsDwInstance = defaultSummary.rdsInstances.find((r) => r.dbInstanceIdentifier === 'prod-analytics-dw')!;
+  assert(analyticsDwInstance.allocatedStorageGb === 2000, 'prod-analytics-dw must have 2000 GB allocated');
+  assert(analyticsDwInstance.usedStorageGb === 380, 'prod-analytics-dw must have 380 GB used');
+  assert(analyticsDwInstance.storageUtilizationPct === 19.0, 'prod-analytics-dw must have 19% storage utilization');
+  assert(analyticsDwInstance.isOverallocatedStorage === true, 'prod-analytics-dw must be flagged as overallocated');
+
+  const playbook = generateRdsStorageReclaimPlaybook(analyticsDwInstance);
+  assert(playbook.reclaimableStorageGb === 1500, `Expected 1500 GB reclaimable on prod-analytics-dw, got ${playbook.reclaimableStorageGb}`);
+  assert(playbook.monthlySavingsUsd > 0, 'Monthly savings must be > 0');
+  assert(playbook.strategies.blueGreen.cliCommands.includes('create-blue-green-deployment'), 'Playbook must include Blue/Green CLI');
+  assert(playbook.strategies.dumpRestore.bashScript.includes('pg_dump'), 'Playbook must include pg_dump script for postgres');
+  assert(playbook.strategies.inDatabaseVacuum.sqlQueries.includes('pg_stat_user_tables'), 'Playbook must include bloat inspection query');
+  console.log('    ✓ RDS Storage sizing telemetry, <30% usage detection & Space Reclamation Playbook verified');
+
+  console.log('  ✅ Amazon RDS & DynamoDB Performance/Cost Tuner Engine: ALL 7 TEST SUITES PASSED!\n');
 }

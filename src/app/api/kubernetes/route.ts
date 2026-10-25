@@ -23,16 +23,38 @@ export async function GET() {
     let isLiveAws = false;
 
     if (awsAuth) {
+      if (awsAuth.isDemoMode) {
+        const clusterData = analyzeKubernetesCluster(totalEc2Spend, customClusterName, customVersion);
+        return NextResponse.json({
+          success: true,
+          isLiveAws: false,
+          cluster: clusterData,
+        });
+      }
+
+      // Real Live AWS Account
+      let liveClusters: any[] = [];
       try {
-        const liveClusters = await fetchLiveEksClusters(awsAuth.creds, awsAuth.region);
-        if (liveClusters.length > 0) {
-          customClusterName = liveClusters[0].clusterName;
-          customVersion = liveClusters[0].version;
-          isLiveAws = true;
-        }
+        liveClusters = await fetchLiveEksClusters(awsAuth.creds, awsAuth.region);
       } catch (err: any) {
         console.error('Failed to fetch live EKS clusters:', err?.message || err);
       }
+
+      if (liveClusters.length === 0) {
+        return NextResponse.json({
+          success: true,
+          isLiveAws: true,
+          hasClusters: false,
+          cluster: null,
+          region: awsAuth.region,
+          awsAccountId: awsAuth.accountId,
+          message: `No active Amazon EKS clusters found in this AWS account (${awsAuth.region}).`,
+        });
+      }
+
+      customClusterName = liveClusters[0].clusterName;
+      customVersion = liveClusters[0].version;
+      isLiveAws = true;
 
       const ec2Cost = await db.costDailySnapshot.aggregate({
         where: {
@@ -45,6 +67,14 @@ export async function GET() {
       if (ec2Cost._sum.amountUsd && ec2Cost._sum.amountUsd > 0) {
         totalEc2Spend = ec2Cost._sum.amountUsd;
       }
+    } else {
+      // Demo mode fallback
+      const clusterData = analyzeKubernetesCluster(totalEc2Spend);
+      return NextResponse.json({
+        success: true,
+        isLiveAws: false,
+        cluster: clusterData,
+      });
     }
 
     const clusterData = analyzeKubernetesCluster(totalEc2Spend, customClusterName, customVersion);

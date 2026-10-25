@@ -112,6 +112,7 @@ export interface EcsEc2ClusterDiscovery {
   instances: EcsEc2ContainerInstance[];
   asg?: EcsAsgConfig;
   config?: EcsExtractedConfig;
+  serviceAudits?: GravitonDockerAuditItem[];
 }
 
 export interface EcsModernizationStep {
@@ -153,6 +154,8 @@ export interface EcsModernizationBlueprint {
   gravitonSavingsPercent: number;
 
   hasLegacyLaunchConfig: boolean;
+  isAmdPhaseComplete?: boolean;
+  isPureFargate?: boolean;
   steps: EcsModernizationStep[];
   rollbackPlan: string[];
 

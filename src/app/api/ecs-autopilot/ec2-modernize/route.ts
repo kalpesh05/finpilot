@@ -6,6 +6,7 @@ import {
   generateModernizationBlueprint,
   getSampleEc2EcsCluster,
 } from '@/lib/ecs/ecs-asg-modernizer';
+import { fetchLiveEcsClusters } from '@/lib/aws/live-discovery';
 import { withDataSourceMeta } from '@/lib/data-source/server-helper';
 
 export const dynamic = 'force-dynamic';
@@ -13,17 +14,44 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
-    const clusterName = searchParams.get('cluster') || 'production-core-ecs';
+    const requestedCluster = searchParams.get('cluster');
 
     const tenant = await getOrCreateDefaultTenant();
     const awsAuth = tenant?.id ? await getTenantAwsAuth(tenant.id).catch(() => null) : null;
 
-    let discovery;
+    let availableClusters: any[] = [];
     let isLiveAws = false;
 
     if (awsAuth && !awsAuth.isDemoMode) {
-      discovery = await discoverLiveEcsEc2Cluster(clusterName, awsAuth.region, awsAuth.creds);
+      availableClusters = await fetchLiveEcsClusters(awsAuth.creds, awsAuth.region).catch(() => []);
       isLiveAws = true;
+    } else {
+      availableClusters = [
+        {
+          clusterArn: 'arn:aws:ecs:us-east-1:123456789012:cluster/production-core-ecs',
+          clusterName: 'production-core-ecs',
+          status: 'ACTIVE',
+          registeredContainerInstancesCount: 3,
+          runningTasksCount: 7,
+          activeServicesCount: 3,
+        },
+      ];
+    }
+
+    let targetClusterName = requestedCluster;
+    if (isLiveAws && availableClusters.length > 0) {
+      const clusterExists = requestedCluster && availableClusters.some((c) => c.clusterName === requestedCluster);
+      if (!clusterExists || requestedCluster === 'production-core-ecs') {
+        const ec2Cluster = availableClusters.find((c) => c.registeredContainerInstancesCount > 0);
+        targetClusterName = ec2Cluster ? ec2Cluster.clusterName : availableClusters[0].clusterName;
+      }
+    } else if (!targetClusterName) {
+      targetClusterName = 'production-core-ecs';
+    }
+
+    let discovery;
+    if (isLiveAws && awsAuth) {
+      discovery = await discoverLiveEcsEc2Cluster(targetClusterName!, awsAuth.region, awsAuth.creds);
     } else {
       discovery = getSampleEc2EcsCluster();
     }
@@ -34,6 +62,8 @@ export async function GET(req: NextRequest) {
       success: true,
       isLiveAws,
       awsAccountId: awsAuth?.accountId || null,
+      availableClusters,
+      selectedCluster: targetClusterName,
       discovery,
       blueprint,
     });

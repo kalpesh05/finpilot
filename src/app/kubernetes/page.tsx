@@ -69,15 +69,15 @@ export default function KubernetesPage() {
         icon={Boxes}
         iconColor="text-blue-400"
         iconBg="bg-blue-500/10 border-blue-500/20"
-        title="No EKS Clusters Detected"
-        description="No active Amazon Elastic Kubernetes Service (EKS) clusters found in this AWS account, or IAM permissions need EKS DescribeCluster access."
+        title="No EKS Clusters Detected in this AWS Account"
+        description="No active Amazon Elastic Kubernetes Service (EKS) clusters are running in this connected AWS region. If your container workloads run on Amazon ECS or AWS Fargate, you can view and optimize them in ECS Autopilot."
         primaryAction={{
-          label: 'Check AWS Connections',
-          href: '/connect',
+          label: 'View ECS & Fargate Fleet',
+          href: '/ecs-autopilot',
         }}
         secondaryAction={{
-          label: 'Refresh Cluster List',
-          onClick: () => window.location.reload(),
+          label: 'AWS Connections & Regions',
+          href: '/connect',
         }}
       />
     );

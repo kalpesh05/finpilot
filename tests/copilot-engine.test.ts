@@ -59,6 +59,38 @@ export async function runCopilotTests() {
   });
   assert(routeRes.reply.includes('Data Transfer Radar'), 'Must identify active route guide');
 
+  // Test 8: RDS Storage Sizing & Space Reclamation Intent (<30% db usage)
+  const rdsReclaimRes = await processCopilotQuery(
+    tenantId,
+    'our RDS is huge but db usage is less than 30%, how to reclaim space?'
+  );
+  assert(rdsReclaimRes.reply.includes('RDS Storage Sizing & Space Reclamation'), 'Must identify RDS storage reclaim intent');
+  assert(rdsReclaimRes.reply.includes('Why AWS Doesn\'t Allow In-Place Downsizing') || rdsReclaimRes.reply.includes('InvalidParameterCombination'), 'Must explain AWS one-way storage constraint');
+  assert(rdsReclaimRes.reply.includes('Blue/Green Deployment'), 'Must provide Blue/Green zero-downtime playbook');
+  assert(rdsReclaimRes.codeSnippet?.code.includes('aws_db_instance') || rdsReclaimRes.codeSnippet?.language === 'hcl', 'Must provide code snippet');
+  assert(rdsReclaimRes.loggedToolCalls?.includes('COPILOT_TOOL_CALL:generateRdsStorageReclaimPlaybook'), 'Must log tool execution');
+
+  // Test 9: Zero-DevOps Autonomous Server Operations Intent
+  const zeroDevOpsRes = await processCopilotQuery(
+    tenantId,
+    'aim is make devops work minimum to 0 where developer can also do server stuff and take proper decision'
+  );
+  assert(zeroDevOpsRes.reply.includes('Zero-DevOps Server Operations Playbook'), 'Must identify zero-devops developer playbook');
+  assert(zeroDevOpsRes.reply.includes('AWS SSM Session Manager') || zeroDevOpsRes.reply.includes('start-session'), 'Must provide keyless SSM access');
+  assert(zeroDevOpsRes.reply.includes('Zero-Downtime Server & Database Restarts'), 'Must provide zero-downtime restart procedure');
+  // Test 10: Compute instances using IPv4 and IPv6 migration intent (with typo "insatce")
+  const ipv4Res = await processCopilotQuery(
+    tenantId,
+    'can you check all insatce where we using ipv4 and can use ipv6'
+  );
+  assert(ipv4Res.reply.includes('Instances Using Public IPv4 & IPv6 Dual-Stack Migration Potential'), 'Must identify instance IPv4/IPv6 audit intent');
+  assert(ipv4Res.reply.includes('redis_server') && ipv4Res.reply.includes('dev9server'), 'Must list specific instances');
+  assert(ipv4Res.reply.includes('$18.25/month') || ipv4Res.reply.includes('$3.65/month'), 'Must compute Public IPv4 surcharge');
+  assert(ipv4Res.reply.includes('Dual-Stack') && ipv4Res.reply.includes('SSM Session Manager'), 'Must recommend Dual-Stack IPv6 + SSM');
+  assert(ipv4Res.codeSnippet !== undefined, 'Must provide automation code snippet');
+  assert(ipv4Res.verifiedFacts && ipv4Res.verifiedFacts.length > 0, 'Must provide verified facts');
+  assert(ipv4Res.suggestions.length > 0, 'Must provide actionable suggestions');
+
   console.log('  ✅ AI FinOps Copilot Engine Tests Passed!');
   } finally {
     if (savedKey) process.env.GEMINI_API_KEY = savedKey;

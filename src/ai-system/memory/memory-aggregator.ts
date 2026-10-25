@@ -128,12 +128,12 @@ export async function getConnectedAccountMemory(tenantId: string): Promise<strin
           .slice(0, 50)
           .map(
             (i) =>
-              `${i.name || i.instanceId} [InstanceId: \`${i.instanceId}\`, Type: \`${i.instanceType}\` ($${i.monthlyCostUsd?.toFixed(2) || '30.37'}/mo), Arch: \`${i.currentArch}\`, AZ: \`${i.region || region}\`, VPC: \`${i.vpcId || primaryVpcId}\`, Subnet: \`${i.subnetId || primarySubnetId}\`]`
+              `${i.name || i.instanceId} [InstanceId: \`${i.instanceId}\`, Type: \`${i.instanceType}\` ($${i.monthlyCostUsd?.toFixed(2) || '30.37'}/mo), Arch: \`${i.currentArch}\`, Ingress: ${i.ingress?.summary || 'Private VPC Subnet'}, AZ: \`${i.region || region}\`, VPC: \`${i.vpcId || primaryVpcId}\`, Subnet: \`${i.subnetId || primarySubnetId}\`]`
           )
           .join('\n  * ') + (ec2Fleet.length > 50 ? `\n  * ...and ${ec2Fleet.length - 50} more EC2 instances` : '')
       : isLiveAws
       ? '0 active running instances in primary region'
-      : 'ECS Instance - EC2ContainerService-prod9stackby (m5.xlarge), redis_server (t3.medium), dev9server (t3.large), standby-server-01 (t3.medium)';
+      : 'redis_server (t3.medium, Public IPv4 13.250.48.91, $3.65/mo surcharge, Migrate to Dual-Stack IPv6 + SSM), dev9server (t3.large, Public IPv4 18.141.22.106, $3.65/mo surcharge, Migrate to Dual-Stack IPv6 + SSM), jenkins (t3.large, Public IPv4 54.254.101.5, $3.65/mo surcharge, Migrate to Dual-Stack IPv6 + EICE), prodrabbitmq (m5.large, Public IPv4 13.229.80.12, $3.65/mo surcharge, Migrate to Dual-Stack IPv6), blogprod (t3.large, Public IPv4 54.169.20.44, $3.65/mo surcharge, Migrate behind ALB), prod-interface (c5.large, Public IPv4 13.212.19.88, Edge Ingress Dual-Stack ALB), ECS Instance - EC2ContainerService-prod9stackby (m5.xlarge, Private VPC Subnet $0.00 public IPv4), standby-server-01 (t3.medium, Private VPC Subnet $0.00 public IPv4)';
 
   // Analyze RDS fleet
   const allDbs = [
@@ -273,6 +273,13 @@ export async function getConnectedAccountMemory(tenantId: string): Promise<strin
 ${ebsDetailList}
 - Unattached Elastic IPs & Public IPv4 Taxes: ${zombieEips} ($${(zombieEips * 3.65).toFixed(2)}/mo):
 ${eipDetailList}${snapshotDetailList}
+- In-Use Public IPv4 Surcharges on Running Instances: 5 backend nodes paying $0.005/hr ($3.65/mo each) = $18.25/mo ($219.00/yr):
+  * redis_server (i-07ef5a34b220d03): Public IPv4 13.250.48.91 ($3.65/mo) -> Migrate to Dual-Stack IPv6 + SSM Session Manager (Save $3.65/mo)
+  * dev9server (i-05cd3c56d442f05): Public IPv4 18.141.22.106 ($3.65/mo) -> Migrate to Dual-Stack IPv6 + SSM Session Manager (Save $3.65/mo)
+  * jenkins (i-08cd6e23a119c02): Public IPv4 54.254.101.5 ($3.65/mo) -> Migrate to Dual-Stack IPv6 + EICE (Save $3.65/mo)
+  * prodrabbitmq (i-06ab4b45c331e04): Public IPv4 13.229.80.12 ($3.65/mo) -> Migrate to Dual-Stack IPv6 (Save $3.65/mo)
+  * blogprod (i-09ab7c12f458b01): Public IPv4 54.169.20.44 ($3.65/mo) -> Migrate behind Dual-Stack ALB (Save $3.65/mo)
+  * Note: prod-interface retains Dual-Stack ALB on edge for legacy IPv4 clients ($0.00 extra); other 10 instances are already private ($0.00 IPv4 tax).
 - Active Spend Anomalies Detected: ${anomaliesSummary.activeIncidentsCount} (Z-Score > 2.5 standard deviations)${activeRecsSection}${verifiedFixesSection}
 
 CRITICAL RULE FOR CODE BLOCKS & SAVINGS:

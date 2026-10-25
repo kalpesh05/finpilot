@@ -22,6 +22,13 @@ export interface RdsInstanceInsight {
   region: string;
   instanceClass: string;
   allocatedStorageGb: number;
+  usedStorageGb?: number;              // Actual DB data and index size on disk (from CloudWatch FreeStorageSpace)
+  freeStorageGb?: number;              // Free disk space currently unwritten
+  storageUtilizationPct?: number;      // (usedStorageGb / allocatedStorageGb) * 100
+  isOverallocatedStorage?: boolean;    // Flagged when utilization is < 30% on large volumes
+  reclaimableStorageGb?: number;       // Storage that can safely be trimmed while keeping 30% growth headroom
+  safeTargetStorageGb?: number;        // Recommended target provisioned storage
+  storageReclaimSavingsUsd?: number;   // Monthly savings achievable by downsizing storage
   storageType: RdsStorageType;
   provisionedIops: number;
   multiAz: boolean;
@@ -101,11 +108,63 @@ export interface DatabaseTunerSummary {
   gravitonUpgradeSavingsUsd: number;
   dynamoOnDemandSavingsUsd: number;
   dynamoGsiWasteSavingsUsd: number;
+  totalAllocatedStorageGb?: number;
+  totalUsedStorageGb?: number;
+  totalReclaimableStorageGb?: number;
+  overallocatedInstancesCount?: number;
+  potentialStorageReclaimMonthlySavingsUsd?: number;
   config: DatabaseTunerConfig;
   rdsInstances: RdsInstanceInsight[];
   dynamoTables: DynamoDbTableInsight[];
   awsAccountId?: string;
   awsAccountName?: string;
+}
+
+export interface RdsStorageReclaimPlaybook {
+  instanceIdentifier: string;
+  engine: RdsEngineType;
+  allocatedStorageGb: number;
+  usedStorageGb: number;
+  freeStorageGb: number;
+  storageUtilizationPct: number;
+  safeTargetStorageGb: number;
+  reclaimableStorageGb: number;
+  monthlySavingsUsd: number;
+  multiAz: boolean;
+  whyDirectShrinkFails: string;
+  strategies: {
+    blueGreen: {
+      title: string;
+      downtimeEst: string;
+      riskLevel: string;
+      description: string;
+      steps: string[];
+      cliCommands: string;
+      terraformSnippet: string;
+    };
+    dumpRestore: {
+      title: string;
+      downtimeEst: string;
+      riskLevel: string;
+      description: string;
+      steps: string[];
+      bashScript: string;
+    };
+    inDatabaseVacuum: {
+      title: string;
+      downtimeEst: string;
+      riskLevel: string;
+      description: string;
+      steps: string[];
+      sqlQueries: string;
+    };
+    autoscalingCap: {
+      title: string;
+      description: string;
+      terraformSnippet: string;
+      cliCommands: string;
+    };
+  };
 }
 
 export type SafetyRating = 'SAFE' | 'WARNING_ACTION_REQUIRED' | 'CRITICAL_RISK';

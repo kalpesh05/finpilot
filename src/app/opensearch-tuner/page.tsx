@@ -27,6 +27,7 @@ import {
   OpenSearchOptimization,
   OpenSearchFleetSummary,
 } from '@/lib/opensearch/types';
+import EmptyState from '@/components/EmptyState';
 
 interface DomainItem extends OpenSearchDomain {
   optimization: OpenSearchOptimization;
@@ -78,6 +79,36 @@ export default function OpenSearchTunerPage() {
       <div className="flex flex-col items-center justify-center min-h-[60vh] space-y-4">
         <RefreshCw className="w-8 h-8 text-amber-400 animate-spin" />
         <p className="text-slate-400 text-sm">Auditing OpenSearch Clusters & Index Lifecycles...</p>
+      </div>
+    );
+  }
+
+  if (domains.length === 0) {
+    return (
+      <div className="space-y-8 pb-24">
+        <PageHeader
+          badge="Search & Analytics FinOps"
+          badgeIcon={<Search className="w-3.5 h-3.5 text-amber-400" />}
+          badgeVariant="amber"
+          title="Amazon OpenSearch Performance & Cost Tuner"
+          description="Autonomous storage tiering and search cluster optimizer. Identifies expensive historical log data stored on hot SSDs, automates Index State Management (ISM) rollover to UltraWarm and Cold Storage, and upgrades nodes to Graviton3 (r7g.search)."
+        />
+
+        <EmptyState
+          icon={Search}
+          iconColor="text-amber-400"
+          iconBg="bg-amber-500/10 border-amber-500/20"
+          title="No OpenSearch Domains Detected"
+          description="No active Amazon OpenSearch or Elasticsearch Service domains were found in your connected AWS account and region. Zero OpenSearch infrastructure costs are being incurred."
+          primaryAction={{
+            label: 'Check AWS Connections',
+            href: '/connect',
+          }}
+          secondaryAction={{
+            label: 'Refresh Domains',
+            onClick: () => fetchDomains(),
+          }}
+        />
       </div>
     );
   }

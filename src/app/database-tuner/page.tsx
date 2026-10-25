@@ -30,7 +30,9 @@ import {
   RdsSafetyEvaluationResult,
   RdsEngineType,
   RdsStorageType,
+  RdsStorageReclaimPlaybook,
 } from '@/lib/database-tuner/types';
+import { generateRdsStorageReclaimPlaybook } from '@/lib/database-tuner/rds-storage-reclaim';
 
 export default function DatabaseTunerPage() {
   const [summary, setSummary] = useState<DatabaseTunerSummary | null>(null);
@@ -45,8 +47,13 @@ export default function DatabaseTunerPage() {
 
   // UI state
   const [activeTab, setActiveTab] = useState<'rds' | 'dynamo' | 'safety'>('rds');
-  const [rdsFilter, setRdsFilter] = useState<'all' | 'high_savings' | 'iops_waste' | 'dev_multiaz'>('all');
+  const [rdsFilter, setRdsFilter] = useState<'all' | 'high_savings' | 'iops_waste' | 'dev_multiaz' | 'overallocated'>('all');
   const [dynamoFilter, setDynamoFilter] = useState<'all' | 'high_savings' | 'idle_provisioned' | 'dead_gsi'>('all');
+
+  // Space Reclamation Wizard State
+  const [reclaimModalInstance, setReclaimModalInstance] = useState<RdsInstanceInsight | null>(null);
+  const [reclaimStrategyTab, setReclaimStrategyTab] = useState<'blueGreen' | 'dumpRestore' | 'vacuum' | 'autoscale'>('blueGreen');
+  const [reclaimSnippetTab, setReclaimSnippetTab] = useState<'cli' | 'tf'>('cli');
 
   // Safety Evaluator State
   const [safetyResult, setSafetyResult] = useState<RdsSafetyEvaluationResult | null>(null);
@@ -185,6 +192,7 @@ export default function DatabaseTunerPage() {
     if (rdsFilter === 'high_savings') return r.monthlySavingsUsd >= 100;
     if (rdsFilter === 'iops_waste') return r.storageType === 'io1' || r.storageType === 'gp2';
     if (rdsFilter === 'dev_multiaz') return r.multiAz && r.environment !== 'production';
+    if (rdsFilter === 'overallocated') return r.isOverallocatedStorage || (r.storageUtilizationPct !== undefined && r.storageUtilizationPct < 30);
     return true;
   });
 
@@ -664,6 +672,17 @@ export default function DatabaseTunerPage() {
                 >
                   Dev Multi-AZ
                 </button>
+                <button
+                  onClick={() => setRdsFilter('overallocated')}
+                  className={`px-3 py-1 rounded-md transition-colors flex items-center gap-1.5 ${
+                    rdsFilter === 'overallocated'
+                      ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30 font-medium'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse" />
+                  Over-allocated (&lt;30% Used)
+                </button>
               </>
             ) : (
               <>
@@ -712,6 +731,42 @@ export default function DatabaseTunerPage() {
           </div>
         </div>
 
+        {/* Storage Reclaim Opportunity Alert Banner */}
+        {activeTab === 'rds' && summary && (summary.overallocatedInstancesCount ?? 0) > 0 && (
+          <div className="mt-4 p-4 rounded-xl bg-gradient-to-r from-rose-950/40 via-amber-950/30 to-slate-900 border border-amber-500/30 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/30 shrink-0 mt-0.5">
+                <HardDrive className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-bold text-white">
+                    Over-Allocated RDS Storage Detected ({summary.overallocatedInstancesCount} instances with &lt;30% usage)
+                  </span>
+                  <span className="px-2 py-0.5 text-[10px] font-semibold rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30">
+                    Space Reclaim Opportunity
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300 mt-1">
+                  Your fleet has <span className="font-semibold text-amber-300 font-mono">{summary.totalReclaimableStorageGb} GB</span> of unused allocated disk space costing approximately <span className="font-semibold text-emerald-400 font-mono">${(summary.potentialStorageReclaimMonthlySavingsUsd ?? 0).toFixed(2)}/mo</span>. Standard AWS RDS storage cannot be downsized in-place; use our 1-click Blue/Green or Streaming Dump playbooks.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                onClick={() => {
+                  const firstOver = summary.rdsInstances.find((r) => r.isOverallocatedStorage || (r.storageUtilizationPct && r.storageUtilizationPct < 30));
+                  if (firstOver) setReclaimModalInstance(firstOver);
+                }}
+                className="px-3.5 py-2 text-xs font-semibold text-white bg-gradient-to-r from-amber-600 to-rose-600 hover:from-amber-500 hover:to-rose-500 rounded-lg shadow-lg shadow-amber-950/40 transition-all flex items-center gap-1.5"
+              >
+                <HardDrive className="w-3.5 h-3.5" />
+                Open Space Reclamation Wizard
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Tab 1: RDS Content Table */}
         {activeTab === 'rds' && (
           <div className="mt-4 bg-slate-900/40 rounded-2xl border border-slate-800/80 overflow-hidden">
@@ -722,7 +777,7 @@ export default function DatabaseTunerPage() {
                     <th className="py-3 px-4">Database Identifier</th>
                     <th className="py-3 px-4">Engine & Env</th>
                     <th className="py-3 px-4">Instance Class</th>
-                    <th className="py-3 px-4">Storage & IOPS</th>
+                    <th className="py-3 px-4">Storage & Disk Usage</th>
                     <th className="py-3 px-4">Multi-AZ</th>
                     <th className="py-3 px-4">Current Spend</th>
                     <th className="py-3 px-4">Net Savings</th>
@@ -736,116 +791,158 @@ export default function DatabaseTunerPage() {
                         <Database className="w-8 h-8 text-slate-600 mx-auto mb-3" />
                         <div className="text-sm font-medium text-slate-300">No RDS instances discovered</div>
                         <div className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-                          No active RDS or Aurora database instances were found in your connected AWS account. Ensure your IAM role includes `rds:DescribeDBInstances` permissions, or trigger an account sync.
+                          No active RDS or Aurora database instances were found matching this filter.
                         </div>
                       </td>
                     </tr>
                   ) : (
-                    filteredRds.map((r) => (
-                    <tr key={r.id} className="hover:bg-slate-800/30 transition-colors">
-                      <td className="py-3.5 px-4">
-                        <div className="font-semibold text-white font-mono">{r.dbInstanceIdentifier}</div>
-                        <div className="text-[11px] text-slate-400">{r.region}</div>
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <span className="capitalize font-medium text-slate-200 block">{r.engine}</span>
-                        <span
-                          className={`inline-block text-[10px] px-2 py-0.5 rounded-full font-medium mt-0.5 ${
-                            r.environment === 'production'
-                              ? 'bg-blue-500/10 text-blue-400 border border-blue-500/20'
-                              : r.environment === 'staging'
-                              ? 'bg-purple-500/10 text-purple-400 border border-purple-500/20'
-                              : 'bg-slate-500/10 text-slate-300 border border-slate-500/20'
-                          }`}
-                        >
-                          {r.environment}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <span className="font-mono text-slate-300 block">{r.instanceClass}</span>
-                        {r.recommendedInstanceClass !== r.instanceClass && (
-                          <span className="text-[11px] text-emerald-400 font-mono block">
-                            &rarr; {r.recommendedInstanceClass}
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <div className="font-mono text-slate-300">
-                          {r.allocatedStorageGb} GB ({r.storageType})
-                        </div>
-                        {r.storageType === 'io1' && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 mt-0.5 inline-block">
-                            6,000 Provisioned IOPS ($390/mo)
-                          </span>
-                        )}
-                        {r.storageType === 'gp2' && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 mt-0.5 inline-block">
-                            Legacy gp2 Volume
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-4">
-                        {r.multiAz ? (
+                    filteredRds.map((r) => {
+                      const utilPct = r.storageUtilizationPct !== undefined ? r.storageUtilizationPct : Math.round(((r.usedStorageGb || 25) / (r.allocatedStorageGb || 100)) * 100);
+                      const isLowUtil = utilPct < 30 || r.isOverallocatedStorage;
+                      return (
+                      <tr key={r.id} className="hover:bg-slate-800/30 transition-colors">
+                        <td className="py-3.5 px-4">
+                          <div className="font-semibold text-white font-mono">{r.dbInstanceIdentifier}</div>
+                          <div className="text-[11px] text-slate-400">{r.region}</div>
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <span className="capitalize font-medium text-slate-200 block">{r.engine}</span>
                           <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                              r.environment !== 'production'
-                                ? 'bg-amber-500/10 text-amber-300 border-amber-500/30'
-                                : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                            className={`inline-block text-[10px] px-2 py-0.5 rounded-full font-medium mt-0.5 ${
+                              r.environment === 'production'
+                                ? 'bg-blue-500/10 text-blue-400 border border-blue-500/20'
+                                : r.environment === 'staging'
+                                ? 'bg-purple-500/10 text-purple-400 border border-purple-500/20'
+                                : 'bg-slate-500/10 text-slate-300 border border-slate-500/20'
                             }`}
                           >
-                            Multi-AZ {r.environment !== 'production' && '(Waste)'}
+                            {r.environment}
                           </span>
-                        ) : (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-800 text-slate-400 border border-slate-700">
-                            Single-AZ
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-4 font-mono font-medium text-slate-200">
-                        ${r.currentMonthlySpendUsd.toFixed(2)}
-                      </td>
-                      <td className="py-3.5 px-4 font-mono">
-                        {r.monthlySavingsUsd > 0 ? (
-                          <div>
-                            <span className="text-emerald-400 font-bold block">
-                              -${r.monthlySavingsUsd.toFixed(2)}
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <span className="font-mono text-slate-300 block">{r.instanceClass}</span>
+                          {r.recommendedInstanceClass !== r.instanceClass && (
+                            <span className="text-[11px] text-emerald-400 font-mono block">
+                              &rarr; {r.recommendedInstanceClass}
                             </span>
-                            <span className="text-[10px] text-slate-400">
-                              Target: ${r.optimizedMonthlySpendUsd.toFixed(2)}
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 min-w-[210px]">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-mono text-white font-medium">
+                              {r.allocatedStorageGb} GB <span className="text-slate-400">({r.storageType})</span>
+                            </span>
+                            <span className={`text-[11px] font-mono font-semibold ${
+                              isLowUtil ? 'text-amber-400' : 'text-emerald-400'
+                            }`}>
+                              {r.usedStorageGb ?? Math.round(r.allocatedStorageGb * 0.25)} GB used ({utilPct}%)
                             </span>
                           </div>
-                        ) : (
-                          <span className="text-slate-500 font-sans text-xs">Optimal</span>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-4 text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          <button
-                            onClick={() => openSafetyAuditForRds(r)}
-                            className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-amber-300 bg-amber-950/40 hover:bg-amber-900/60 border border-amber-800/60 transition-colors inline-flex items-center gap-1.5"
-                            title="Audit connection ceiling and cold-reboot safety"
-                          >
-                            <ShieldCheck className="w-3 h-3 text-amber-400" />
-                            Safety Audit
-                          </button>
-                          <button
-                            onClick={() =>
-                              openDrawerForResource(
-                                r.dbInstanceIdentifier,
-                                r.primaryOptimizationAction,
-                                r.terraformSnippet,
-                                r.cliSnippet
-                              )
-                            }
-                            className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-200 bg-slate-800/80 hover:bg-slate-700 hover:text-white border border-slate-700 transition-colors inline-flex items-center gap-1.5"
-                          >
-                            <Terminal className="w-3 h-3 text-emerald-400" />
-                            Remediate
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  )))}
+
+                          {/* Storage Utilization Visual Bar */}
+                          <div className="w-full h-1.5 bg-slate-800 rounded-full mt-1.5 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all ${
+                                isLowUtil ? 'bg-amber-400' : 'bg-emerald-400'
+                              }`}
+                              style={{ width: `${Math.max(5, Math.min(100, utilPct))}%` }}
+                            />
+                          </div>
+
+                          {/* Free storage & Overallocated Badge */}
+                          <div className="flex items-center justify-between mt-1 text-[10px] text-slate-400">
+                            <span>{r.freeStorageGb ?? (r.allocatedStorageGb - (r.usedStorageGb || 0))} GB free</span>
+                            {isLowUtil && (
+                              <span className="text-amber-300 font-semibold bg-amber-500/10 px-1.5 py-0.2 rounded border border-amber-500/20">
+                                Reclaim {r.reclaimableStorageGb || Math.round(r.allocatedStorageGb * 0.65)} GB
+                              </span>
+                            )}
+                          </div>
+
+                          {r.storageType === 'io1' && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 mt-1 inline-block">
+                              6,000 Provisioned IOPS ($390/mo)
+                            </span>
+                          )}
+                          {r.storageType === 'gp2' && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 mt-1 inline-block">
+                              Legacy gp2 Volume
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4">
+                          {r.multiAz ? (
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                                r.environment !== 'production'
+                                  ? 'bg-amber-500/10 text-amber-300 border-amber-500/30'
+                                  : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
+                              }`}
+                            >
+                              Multi-AZ {r.environment !== 'production' && '(Waste)'}
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-800 text-slate-400 border border-slate-700">
+                              Single-AZ
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 font-mono font-medium text-slate-200">
+                          ${r.currentMonthlySpendUsd.toFixed(2)}
+                        </td>
+                        <td className="py-3.5 px-4 font-mono">
+                          {r.monthlySavingsUsd > 0 ? (
+                            <div>
+                              <span className="text-emerald-400 font-bold block">
+                                -${r.monthlySavingsUsd.toFixed(2)}
+                              </span>
+                              <span className="text-[10px] text-slate-400">
+                                Target: ${r.optimizedMonthlySpendUsd.toFixed(2)}
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-slate-500 font-sans text-xs">Optimal</span>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 text-right">
+                          <div className="flex items-center justify-end gap-2">
+                            {isLowUtil && (
+                              <button
+                                onClick={() => setReclaimModalInstance(r)}
+                                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-amber-300 bg-amber-950/50 hover:bg-amber-900/60 border border-amber-700/60 transition-colors inline-flex items-center gap-1.5 shadow-sm"
+                                title="Reclaim over-provisioned disk space"
+                              >
+                                <HardDrive className="w-3 h-3 text-amber-400" />
+                                Reclaim Space
+                              </button>
+                            )}
+                            <button
+                              onClick={() => openSafetyAuditForRds(r)}
+                              className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 bg-slate-800/80 hover:bg-slate-700 hover:text-white border border-slate-700 transition-colors inline-flex items-center gap-1.5"
+                              title="Audit connection ceiling and cold-reboot safety"
+                            >
+                              <ShieldCheck className="w-3 h-3 text-amber-400" />
+                              Safety
+                            </button>
+                            <button
+                              onClick={() =>
+                                openDrawerForResource(
+                                  r.dbInstanceIdentifier,
+                                  r.primaryOptimizationAction,
+                                  r.terraformSnippet,
+                                  r.cliSnippet
+                                )
+                              }
+                              className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-200 bg-slate-800/80 hover:bg-slate-700 hover:text-white border border-slate-700 transition-colors inline-flex items-center gap-1.5"
+                            >
+                              <Terminal className="w-3 h-3 text-emerald-400" />
+                              Remediate
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  }))}
                 </tbody>
               </table>
             </div>
@@ -1641,6 +1738,386 @@ export default function DatabaseTunerPage() {
           </div>
         </div>
       )}
+
+      {/* ── RDS Space Reclamation Decision Modal ─────────────────────────────── */}
+      {reclaimModalInstance && (() => {
+        const playbook = generateRdsStorageReclaimPlaybook(reclaimModalInstance);
+        return (
+          <div className="fixed inset-0 z-50 overflow-hidden bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
+            <div className="w-full max-w-4xl bg-[#0b101b] border border-slate-700/80 rounded-2xl p-6 sm:p-8 flex flex-col shadow-2xl max-h-[92vh] overflow-y-auto">
+              {/* Modal Header */}
+              <div className="flex items-start justify-between pb-4 border-b border-slate-800">
+                <div className="flex items-center gap-3">
+                  <div className="p-3 rounded-xl bg-gradient-to-br from-amber-500/20 to-rose-500/20 border border-amber-500/30 text-amber-400">
+                    <HardDrive className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-xl font-bold text-white font-mono">{playbook.instanceIdentifier}</h2>
+                      <span className="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-rose-500/10 text-rose-300 border border-rose-500/20">
+                        {playbook.storageUtilizationPct}% Utilized
+                      </span>
+                      <span className="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-blue-500/10 text-blue-300 border border-blue-500/20">
+                        {playbook.engine}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-400 mt-1">
+                      Interactive RDS Space Reclamation Wizard &bull; Zero-DevOps Decision Engine
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setReclaimModalInstance(null)}
+                  className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* 4 Storage Dimension KPI Cards */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6">
+                <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800">
+                  <div className="text-[11px] text-slate-400 font-medium uppercase tracking-wider">Allocated Disk</div>
+                  <div className="text-xl font-bold text-white font-mono mt-1">
+                    {playbook.allocatedStorageGb} <span className="text-xs font-normal text-slate-400">GB</span>
+                  </div>
+                  <div className="text-[10px] text-slate-500 mt-0.5">{reclaimModalInstance.storageType.toUpperCase()} volume</div>
+                </div>
+
+                <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800">
+                  <div className="text-[11px] text-slate-400 font-medium uppercase tracking-wider">Actual DB Usage</div>
+                  <div className="text-xl font-bold text-amber-300 font-mono mt-1">
+                    {playbook.usedStorageGb} <span className="text-xs font-normal text-slate-400">GB</span>
+                  </div>
+                  <div className="text-[10px] text-amber-400 mt-0.5">Only {playbook.storageUtilizationPct}% utilized</div>
+                </div>
+
+                <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800">
+                  <div className="text-[11px] text-slate-400 font-medium uppercase tracking-wider">Safe Target Size</div>
+                  <div className="text-xl font-bold text-cyan-300 font-mono mt-1">
+                    {playbook.safeTargetStorageGb} <span className="text-xs font-normal text-slate-400">GB</span>
+                  </div>
+                  <div className="text-[10px] text-cyan-400 mt-0.5">+35% growth headroom</div>
+                </div>
+
+                <div className="p-4 rounded-xl bg-gradient-to-br from-emerald-950/40 to-slate-900 border border-emerald-500/30">
+                  <div className="text-[11px] text-emerald-400 font-medium uppercase tracking-wider">Reclaim & Save</div>
+                  <div className="text-xl font-bold text-emerald-300 font-mono mt-1">
+                    +{playbook.reclaimableStorageGb} <span className="text-xs font-normal text-slate-400">GB</span>
+                  </div>
+                  <div className="text-[10px] text-emerald-400 mt-0.5">+${playbook.monthlySavingsUsd}/mo (${(playbook.monthlySavingsUsd * 12).toFixed(2)}/yr)</div>
+                </div>
+              </div>
+
+              {/* AWS RDS Constraint Callout */}
+              <div className="mt-5 p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-200/90 flex items-start gap-3">
+                <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-semibold text-white block">Why AWS does not support in-place storage reduction</span>
+                  <p className="mt-1 leading-relaxed text-amber-300/80">
+                    Standard AWS RDS EBS volumes can only be scaled <strong>UP</strong>, never scaled <strong>DOWN</strong> in-place via <code className="bg-amber-950/60 px-1 py-0.5 rounded text-amber-200">modify-db-instance</code>. If you attempt to reduce storage in the AWS Console, it will fail with <code className="bg-amber-950/60 px-1 py-0.5 rounded text-amber-200">InvalidParameterCombination</code>. Below are the 4 battle-tested, zero-devops paths to reclaim your storage and save money.
+                  </p>
+                </div>
+              </div>
+
+              {/* Strategy Selector Navigation */}
+              <div className="flex flex-wrap items-center gap-2 mt-6 pb-2 border-b border-slate-800">
+                <button
+                  onClick={() => setReclaimStrategyTab('blueGreen')}
+                  className={`px-3.5 py-2 text-xs font-medium rounded-lg transition-colors flex items-center gap-1.5 ${
+                    reclaimStrategyTab === 'blueGreen'
+                      ? 'bg-blue-500/20 text-blue-300 border border-blue-500/30 font-semibold'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+                  }`}
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-blue-400" />
+                  Strategy A: Blue/Green (Near-Zero Downtime)
+                </button>
+                <button
+                  onClick={() => setReclaimStrategyTab('dumpRestore')}
+                  className={`px-3.5 py-2 text-xs font-medium rounded-lg transition-colors flex items-center gap-1.5 ${
+                    reclaimStrategyTab === 'dumpRestore'
+                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-semibold'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+                  }`}
+                >
+                  <Database className="w-3.5 h-3.5 text-emerald-400" />
+                  Strategy B: Streaming Dump & Restore (Dev/Staging)
+                </button>
+                <button
+                  onClick={() => setReclaimStrategyTab('vacuum')}
+                  className={`px-3.5 py-2 text-xs font-medium rounded-lg transition-colors flex items-center gap-1.5 ${
+                    reclaimStrategyTab === 'vacuum'
+                      ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30 font-semibold'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+                  }`}
+                >
+                  <Trash2 className="w-3.5 h-3.5 text-amber-400" />
+                  Strategy C: In-Database Bloat Reclaim
+                </button>
+                <button
+                  onClick={() => setReclaimStrategyTab('autoscale')}
+                  className={`px-3.5 py-2 text-xs font-medium rounded-lg transition-colors flex items-center gap-1.5 ${
+                    reclaimStrategyTab === 'autoscale'
+                      ? 'bg-purple-500/20 text-purple-300 border border-purple-500/30 font-semibold'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+                  }`}
+                >
+                  <Sliders className="w-3.5 h-3.5 text-purple-400" />
+                  Strategy D: Autoscale Cap Guardrail
+                </button>
+              </div>
+
+              {/* Strategy Content */}
+              <div className="mt-4">
+                {reclaimStrategyTab === 'blueGreen' && (
+                  <div>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3">
+                      <div>
+                        <h3 className="text-sm font-semibold text-white">{playbook.strategies.blueGreen.title}</h3>
+                        <p className="text-xs text-slate-400 mt-0.5">{playbook.strategies.blueGreen.description}</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="px-2.5 py-0.5 text-xs rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-medium">
+                          Downtime: {playbook.strategies.blueGreen.downtimeEst}
+                        </span>
+                        <span className="px-2.5 py-0.5 text-xs rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20 font-medium">
+                          {playbook.strategies.blueGreen.riskLevel}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Step-by-Step Execution List */}
+                    <div className="p-3.5 rounded-xl bg-slate-900/60 border border-slate-800 mt-2 text-xs text-slate-300">
+                      <span className="font-semibold text-white block mb-2">Step-by-Step Procedure for Developers:</span>
+                      <ol className="list-decimal list-inside space-y-1 text-slate-300">
+                        {playbook.strategies.blueGreen.steps.map((st, i) => (
+                          <li key={i}>{st}</li>
+                        ))}
+                      </ol>
+                    </div>
+
+                    {/* Snippet Header */}
+                    <div className="flex items-center justify-between mt-4 mb-2">
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => setReclaimSnippetTab('cli')}
+                          className={`px-3 py-1 text-xs rounded font-medium transition-colors ${
+                            reclaimSnippetTab === 'cli'
+                              ? 'bg-blue-500/20 text-blue-300 border border-blue-500/30'
+                              : 'text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          AWS CLI Commands
+                        </button>
+                        <button
+                          onClick={() => setReclaimSnippetTab('tf')}
+                          className={`px-3 py-1 text-xs rounded font-medium transition-colors ${
+                            reclaimSnippetTab === 'tf'
+                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                              : 'text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          Terraform Blueprint
+                        </button>
+                      </div>
+                      <button
+                        onClick={() =>
+                          copyToClipboard(
+                            reclaimSnippetTab === 'cli'
+                              ? playbook.strategies.blueGreen.cliCommands
+                              : playbook.strategies.blueGreen.terraformSnippet,
+                            'reclaim_bg'
+                          )
+                        }
+                        className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 hover:text-white rounded border border-slate-700 transition-colors"
+                      >
+                        {copiedKey === 'reclaim_bg' ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                            <span className="text-emerald-400">Copied!</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>Copy Code</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    <div className="bg-black/60 rounded-xl p-4 border border-slate-800 font-mono text-xs overflow-x-auto text-slate-200">
+                      <pre className="leading-relaxed">
+                        {reclaimSnippetTab === 'cli'
+                          ? playbook.strategies.blueGreen.cliCommands
+                          : playbook.strategies.blueGreen.terraformSnippet}
+                      </pre>
+                    </div>
+                  </div>
+                )}
+
+                {reclaimStrategyTab === 'dumpRestore' && (
+                  <div>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3">
+                      <div>
+                        <h3 className="text-sm font-semibold text-white">{playbook.strategies.dumpRestore.title}</h3>
+                        <p className="text-xs text-slate-400 mt-0.5">{playbook.strategies.dumpRestore.description}</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="px-2.5 py-0.5 text-xs rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20 font-medium">
+                          Downtime: {playbook.strategies.dumpRestore.downtimeEst}
+                        </span>
+                        <span className="px-2.5 py-0.5 text-xs rounded-full bg-slate-800 text-slate-300 border border-slate-700 font-medium">
+                          {playbook.strategies.dumpRestore.riskLevel}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="p-3.5 rounded-xl bg-slate-900/60 border border-slate-800 mt-2 text-xs text-slate-300">
+                      <span className="font-semibold text-white block mb-2">Step-by-Step Procedure:</span>
+                      <ol className="list-decimal list-inside space-y-1 text-slate-300">
+                        {playbook.strategies.dumpRestore.steps.map((st, i) => (
+                          <li key={i}>{st}</li>
+                        ))}
+                      </ol>
+                    </div>
+
+                    <div className="flex items-center justify-between mt-4 mb-2">
+                      <span className="text-xs font-mono text-slate-400 font-medium">Fast Streaming Migration Bash Script (Direct Pipe)</span>
+                      <button
+                        onClick={() => copyToClipboard(playbook.strategies.dumpRestore.bashScript, 'reclaim_dump')}
+                        className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 hover:text-white rounded border border-slate-700 transition-colors"
+                      >
+                        {copiedKey === 'reclaim_dump' ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                            <span className="text-emerald-400">Copied!</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>Copy Script</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    <div className="bg-black/60 rounded-xl p-4 border border-slate-800 font-mono text-xs overflow-x-auto text-slate-200">
+                      <pre className="leading-relaxed">{playbook.strategies.dumpRestore.bashScript}</pre>
+                    </div>
+                  </div>
+                )}
+
+                {reclaimStrategyTab === 'vacuum' && (
+                  <div>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3">
+                      <div>
+                        <h3 className="text-sm font-semibold text-white">{playbook.strategies.inDatabaseVacuum.title}</h3>
+                        <p className="text-xs text-slate-400 mt-0.5">{playbook.strategies.inDatabaseVacuum.description}</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="px-2.5 py-0.5 text-xs rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-medium">
+                          {playbook.strategies.inDatabaseVacuum.downtimeEst}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="p-3.5 rounded-xl bg-slate-900/60 border border-slate-800 mt-2 text-xs text-slate-300">
+                      <span className="font-semibold text-white block mb-2">Instructions:</span>
+                      <ol className="list-decimal list-inside space-y-1 text-slate-300">
+                        {playbook.strategies.inDatabaseVacuum.steps.map((st, i) => (
+                          <li key={i}>{st}</li>
+                        ))}
+                      </ol>
+                    </div>
+
+                    <div className="flex items-center justify-between mt-4 mb-2">
+                      <span className="text-xs font-mono text-slate-400 font-medium">SQL Defragmentation & Vacuum Queries</span>
+                      <button
+                        onClick={() => copyToClipboard(playbook.strategies.inDatabaseVacuum.sqlQueries, 'reclaim_sql')}
+                        className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 hover:text-white rounded border border-slate-700 transition-colors"
+                      >
+                        {copiedKey === 'reclaim_sql' ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                            <span className="text-emerald-400">Copied!</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>Copy SQL</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    <div className="bg-black/60 rounded-xl p-4 border border-slate-800 font-mono text-xs overflow-x-auto text-slate-200">
+                      <pre className="leading-relaxed">{playbook.strategies.inDatabaseVacuum.sqlQueries}</pre>
+                    </div>
+                  </div>
+                )}
+
+                {reclaimStrategyTab === 'autoscale' && (
+                  <div>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3">
+                      <div>
+                        <h3 className="text-sm font-semibold text-white">{playbook.strategies.autoscalingCap.title}</h3>
+                        <p className="text-xs text-slate-400 mt-0.5">{playbook.strategies.autoscalingCap.description}</p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-3">
+                      <div>
+                        <div className="flex items-center justify-between mb-1.5">
+                          <span className="text-xs font-mono text-slate-400">AWS CLI modify-db-instance</span>
+                          <button
+                            onClick={() => copyToClipboard(playbook.strategies.autoscalingCap.cliCommands, 'cap_cli')}
+                            className="text-xs text-slate-400 hover:text-white"
+                          >
+                            Copy CLI
+                          </button>
+                        </div>
+                        <div className="bg-black/60 rounded-xl p-3 border border-slate-800 font-mono text-xs overflow-x-auto text-slate-200">
+                          <pre>{playbook.strategies.autoscalingCap.cliCommands}</pre>
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="flex items-center justify-between mb-1.5">
+                          <span className="text-xs font-mono text-slate-400">Terraform max_allocated_storage</span>
+                          <button
+                            onClick={() => copyToClipboard(playbook.strategies.autoscalingCap.terraformSnippet, 'cap_tf')}
+                            className="text-xs text-slate-400 hover:text-white"
+                          >
+                            Copy HCL
+                          </button>
+                        </div>
+                        <div className="bg-black/60 rounded-xl p-3 border border-slate-800 font-mono text-xs overflow-x-auto text-slate-200">
+                          <pre>{playbook.strategies.autoscalingCap.terraformSnippet}</pre>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Safety Assurance Footer */}
+              <div className="mt-6 pt-4 border-t border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-400">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                  <span>Pre-flight snapshot recommended before switchover: <code className="text-slate-300">aws rds create-db-snapshot --db-instance-identifier {playbook.instanceIdentifier}</code></span>
+                </div>
+                <button
+                  onClick={() => setReclaimModalInstance(null)}
+                  className="px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-medium transition-colors"
+                >
+                  Close Wizard
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

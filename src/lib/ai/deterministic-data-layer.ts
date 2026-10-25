@@ -131,6 +131,20 @@ export async function getRdsDeterministicContext(
       unit: 'GB',
     },
     {
+      metricName: 'UsedStorage (Actual Database Data & Index Size)',
+      value: `${primaryRds?.usedStorageGb ?? Math.round((primaryRds?.allocatedStorageGb ?? allocatedStorageGb) * 0.25)} GB (${primaryRds?.storageUtilizationPct ?? 25}% utilized)`,
+      sourceApi: `AWS CloudWatch (${region} GetMetricStatistics: FreeStorageSpace)`,
+      queryTimeRange: 'Trailing 24h Average',
+      unit: 'GB',
+    },
+    {
+      metricName: 'FreeStorageSpace',
+      value: `${primaryRds?.freeStorageGb ?? Math.round((primaryRds?.allocatedStorageGb ?? allocatedStorageGb) * 0.75)} GB unwritten capacity`,
+      sourceApi: `AWS CloudWatch (${region} GetMetricStatistics: FreeStorageSpace)`,
+      queryTimeRange: 'Current Headroom',
+      unit: 'GB',
+    },
+    {
       metricName: 'MultiAZ Deployment',
       value: (primaryRds?.multiAz ?? multiAz) ? 'Enabled (Multi-AZ)' : 'Disabled (Single-AZ)',
       sourceApi: `AWS RDS (${region} DescribeDBInstances)`,

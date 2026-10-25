@@ -101,7 +101,7 @@ export default function EcsAutopilotPage() {
             <span className="text-xs text-slate-400">({summary.totalTasks} Tasks)</span>
           </div>
           <div className="mt-2 text-xs text-slate-400">
-            Running on AWS Fargate serverless
+            Across Production & Staging Fleets
           </div>
         </div>
 
@@ -115,7 +115,7 @@ export default function EcsAutopilotPage() {
             <span className="text-xs text-slate-400">/mo</span>
           </div>
           <div className="mt-2 text-xs text-slate-400">
-            Fargate vCPU & Memory baseline
+            Active container resource baseline
           </div>
         </div>
 
@@ -181,7 +181,7 @@ export default function EcsAutopilotPage() {
       </div>
 
       {viewMode === 'ec2_modernizer' ? (
-        <EcsEc2ModernizationView initialClusterName="production-core-ecs" />
+        <EcsEc2ModernizationView onSwitchToFargate={() => setViewMode('fargate_services')} />
       ) : (
         /* Main Studio: Services on Left, Rightsizing Playbooks on Right */
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">

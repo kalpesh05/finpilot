@@ -8,6 +8,8 @@ import {
   ListTasksCommand,
   DescribeTasksCommand,
   DescribeTaskDefinitionCommand,
+  ListServicesCommand,
+  DescribeServicesCommand,
 } from '@aws-sdk/client-ecs';
 import {
   EC2Client,
@@ -237,20 +239,27 @@ export function getSampleEc2EcsCluster(): EcsEc2ClusterDiscovery {
 export function generateModernizationBlueprint(
   discovery: EcsEc2ClusterDiscovery
 ): EcsModernizationBlueprint {
-  const currentCount = discovery.instances.length || 3;
-  const currentInstanceType = discovery.config?.instanceType || discovery.instances[0]?.instanceType || 't3.large';
-  const currentArch = detectCpuArchitecture(currentInstanceType);
-  const targets = getModernizationTargets(currentInstanceType);
+  const isPureFargate = discovery.registeredInstancesCount === 0 || discovery.instances.length === 0;
+  const currentCount = isPureFargate ? 0 : discovery.instances.length;
+  const currentInstanceType = isPureFargate
+    ? 'Fargate Serverless'
+    : (discovery.config?.instanceType || discovery.instances[0]?.instanceType || 't3.large');
+  const currentArch = isPureFargate ? 'AMD' : detectCpuArchitecture(currentInstanceType);
+  const targets = isPureFargate
+    ? { amdTarget: 'N/A', gravitonTarget: 'N/A' }
+    : getModernizationTargets(currentInstanceType);
 
-  const currentMonthlyCost = getMonthlyCost(currentInstanceType, currentCount);
-  const amdMonthlyCost = getMonthlyCost(targets.amdTarget, currentCount);
-  const gravitonMonthlyCost = getMonthlyCost(targets.gravitonTarget, currentCount);
+  const isAmdPhaseComplete = !isPureFargate && (currentArch === 'AMD' || currentInstanceType.startsWith('t3a') || currentInstanceType.includes('a.'));
 
-  const amdSavingsUsd = Math.max(0, Math.round((currentMonthlyCost - amdMonthlyCost) * 100) / 100);
-  const amdSavingsPct = currentMonthlyCost > 0 ? Math.round((amdSavingsUsd / currentMonthlyCost) * 100) : 10;
+  const currentMonthlyCost = isPureFargate ? 0 : getMonthlyCost(currentInstanceType, currentCount);
+  const amdMonthlyCost = isPureFargate || isAmdPhaseComplete ? currentMonthlyCost : getMonthlyCost(targets.amdTarget, currentCount);
+  const gravitonMonthlyCost = isPureFargate ? 0 : getMonthlyCost(targets.gravitonTarget, currentCount);
 
-  const gravitonSavingsUsd = Math.max(0, Math.round((currentMonthlyCost - gravitonMonthlyCost) * 100) / 100);
-  const gravitonSavingsPct = currentMonthlyCost > 0 ? Math.round((gravitonSavingsUsd / currentMonthlyCost) * 100) : 20;
+  const amdSavingsUsd = isAmdPhaseComplete || isPureFargate ? 0 : Math.max(0, Math.round((currentMonthlyCost - amdMonthlyCost) * 100) / 100);
+  const amdSavingsPct = currentMonthlyCost > 0 && !isAmdPhaseComplete ? Math.round((amdSavingsUsd / currentMonthlyCost) * 100) : 0;
+
+  const gravitonSavingsUsd = isPureFargate ? 0 : Math.max(0, Math.round((currentMonthlyCost - gravitonMonthlyCost) * 100) / 100);
+  const gravitonSavingsPct = currentMonthlyCost > 0 ? Math.round((gravitonSavingsUsd / currentMonthlyCost) * 100) : (isPureFargate ? 0 : 20);
 
   const hasLegacyLaunchConfig = discovery.config?.configType === 'LAUNCH_CONFIGURATION';
 
@@ -258,60 +267,117 @@ export function generateModernizationBlueprint(
   const steps: EcsModernizationStep[] = [];
   let stepIdx = 1;
 
-  steps.push({
-    id: 'step_synthesize_lt',
-    stepNumber: stepIdx++,
-    title: hasLegacyLaunchConfig
-      ? `Convert Legacy Launch Config ➔ Launch Template (${targets.amdTarget})`
-      : `Create New Launch Template Version (${targets.amdTarget})`,
-    description: `Extracts AMI, IAM role, security groups, and original UserData (ECS_CLUSTER=${discovery.clusterName}). Upgrades root volume to gp3 and sets instance type to ${targets.amdTarget}.`,
-    status: 'PENDING',
-  });
-
-  steps.push({
-    id: 'step_asg_attach',
-    stepNumber: stepIdx++,
-    title: 'Attach Launch Template to Auto Scaling Group',
-    description: `Updates ${discovery.asg?.asgName || 'ASG'} to default to the newly generated AMD Launch Template.`,
-    status: 'PENDING',
-  });
-
-  steps.push({
-    id: 'step_headroom_surge',
-    stepNumber: stepIdx++,
-    title: `Expand ASG Headroom (${currentCount} ➔ ${currentCount + 1})`,
-    description: `Temporarily increases MaxSize from ${discovery.asg?.maxSize || currentCount} to ${currentCount + 1} and DesiredCapacity to ${currentCount + 1} to spawn an AMD canary node without task eviction.`,
-    status: 'PENDING',
-  });
-
-  steps.push({
-    id: 'step_wait_canary_active',
-    stepNumber: stepIdx++,
-    title: 'Verify Canary AMD Instance Joins ECS Cluster',
-    description: 'Polls ECS container instances until the new AMD node connects with ACTIVE status and healthy agent telemetry.',
-    status: 'PENDING',
-  });
-
-  discovery.instances.forEach((inst, i) => {
+  if (isPureFargate) {
     steps.push({
-      id: `step_drain_${inst.ec2InstanceId}`,
+      id: 'step_pure_fargate_info',
       stepNumber: stepIdx++,
-      title: `Graceful Drain & Terminate Node ${i + 1}/${discovery.instances.length} (${inst.ec2InstanceId})`,
-      description: `Sets ${inst.ec2InstanceId} to DRAINING. ECS orchestrator shifts tasks to AMD nodes. Once running task count hits 0, terminates instance cleanly.`,
+      title: 'Serverless Compute Architecture (AWS Fargate)',
+      description: `Cluster ${discovery.clusterName} runs 100% on serverless AWS Fargate. No underlying EC2 container instances or Auto Scaling Groups require node modernization.`,
+      status: 'COMPLETED',
+      completedAt: new Date().toISOString(),
+      details: 'All tasks run as micro-VMs managed directly by AWS Fargate.',
+    });
+    steps.push({
+      id: 'step_pure_fargate_spot',
+      stepNumber: stepIdx++,
+      title: 'Adopt Fargate Spot for Stateless Tasks',
+      description: 'Switch eligible non-critical background and worker tasks to FARGATE_SPOT for up to 70% per-task compute savings.',
       status: 'PENDING',
     });
-  });
+    steps.push({
+      id: 'step_pure_fargate_graviton',
+      stepNumber: stepIdx++,
+      title: 'Enable Fargate Graviton (ARM64)',
+      description: 'Configure cpuArchitecture: ARM64 in task definitions for 20% lower vCPU and memory rates.',
+      status: 'PENDING',
+    });
+  } else if (isAmdPhaseComplete) {
+    steps.push({
+      id: 'step_amd_already_active',
+      stepNumber: stepIdx++,
+      title: `Phase 1 Verified: Running on AMD Zen 3 (${currentInstanceType})`,
+      description: `Cluster is already running on AMD hardware (${currentInstanceType}). Zero Intel legacy waste detected. Auto Scaling Group: ${discovery.asg?.asgName || 'Active ASG'}.`,
+      status: 'COMPLETED',
+      completedAt: new Date().toISOString(),
+      details: `Active Launch Template: ${discovery.config?.configName || 'Managed LT'} (${discovery.config?.ebsVolumeType || 'gp3'})`,
+    });
+    steps.push({
+      id: 'step_graviton_multiarch',
+      stepNumber: stepIdx++,
+      title: 'Graviton ARM64 Container Image Audit (Phase 2)',
+      description: `Verify and rebuild container images to support multi-arch (linux/arm64) before attaching Graviton (${targets.gravitonTarget}) nodes.`,
+      status: 'PENDING',
+    });
+    steps.push({
+      id: 'step_graviton_asg_attach',
+      stepNumber: stepIdx++,
+      title: `Attach Graviton Capacity Provider (${targets.gravitonTarget})`,
+      description: `Create ARM64 Launch Template and attach secondary capacity provider to ${discovery.asg?.asgName || 'ASG'} for zero-downtime task migration.`,
+      status: 'PENDING',
+    });
+    steps.push({
+      id: 'step_graviton_shift',
+      stepNumber: stepIdx++,
+      title: 'Canary Shift Tasks to Graviton Nodes',
+      description: `Gradually update service capacity provider weights to 100% Graviton ARM64, realizing an additional $${gravitonSavingsUsd}/mo (-${gravitonSavingsPct}%) cost cut.`,
+      status: 'PENDING',
+    });
+  } else {
+    steps.push({
+      id: 'step_synthesize_lt',
+      stepNumber: stepIdx++,
+      title: hasLegacyLaunchConfig
+        ? `Convert Legacy Launch Config ➔ Launch Template (${targets.amdTarget})`
+        : `Create New Launch Template Version (${targets.amdTarget})`,
+      description: `Extracts AMI, IAM role, security groups, and original UserData (ECS_CLUSTER=${discovery.clusterName}). Upgrades root volume to gp3 and sets instance type to ${targets.amdTarget}.`,
+      status: 'PENDING',
+    });
 
-  steps.push({
-    id: 'step_restore_asg',
-    stepNumber: stepIdx++,
-    title: `Stabilize ASG Capacity (Reset to ${currentCount})`,
-    description: `Resets ASG MaxSize and DesiredCapacity back to ${currentCount}. Fleet is now 100% AMD.`,
-    status: 'PENDING',
-  });
+    steps.push({
+      id: 'step_asg_attach',
+      stepNumber: stepIdx++,
+      title: 'Attach Launch Template to Auto Scaling Group',
+      description: `Updates ${discovery.asg?.asgName || 'ASG'} to default to the newly generated AMD Launch Template.`,
+      status: 'PENDING',
+    });
 
-  // Graviton Docker Audit Simulation
-  const dockerAudits: GravitonDockerAuditItem[] = [
+    steps.push({
+      id: 'step_headroom_surge',
+      stepNumber: stepIdx++,
+      title: `Expand ASG Headroom (${currentCount} ➔ ${currentCount + 1})`,
+      description: `Temporarily increases MaxSize from ${discovery.asg?.maxSize || currentCount} to ${currentCount + 1} and DesiredCapacity to ${currentCount + 1} to spawn an AMD canary node without task eviction.`,
+      status: 'PENDING',
+    });
+
+    steps.push({
+      id: 'step_wait_canary_active',
+      stepNumber: stepIdx++,
+      title: 'Verify Canary AMD Instance Joins ECS Cluster',
+      description: 'Polls ECS container instances until the new AMD node connects with ACTIVE status and healthy agent telemetry.',
+      status: 'PENDING',
+    });
+
+    discovery.instances.forEach((inst, i) => {
+      steps.push({
+        id: `step_drain_${inst.ec2InstanceId}`,
+        stepNumber: stepIdx++,
+        title: `Graceful Drain & Terminate Node ${i + 1}/${discovery.instances.length} (${inst.ec2InstanceId})`,
+        description: `Sets ${inst.ec2InstanceId} to DRAINING. ECS orchestrator shifts tasks to AMD nodes. Once running task count hits 0, terminates instance cleanly.`,
+        status: 'PENDING',
+      });
+    });
+
+    steps.push({
+      id: 'step_restore_asg',
+      stepNumber: stepIdx++,
+      title: `Stabilize ASG Capacity (Reset to ${currentCount})`,
+      description: `Resets ASG MaxSize and DesiredCapacity back to ${currentCount}. Fleet is now 100% AMD.`,
+      status: 'PENDING',
+    });
+  }
+
+  // Graviton Docker Audit (use real live audits if available)
+  const defaultDockerAudits: GravitonDockerAuditItem[] = [
     {
       serviceName: 'api-gateway',
       taskDefinitionFamily: 'api-gateway-task',
@@ -335,6 +401,12 @@ export function generateModernizationBlueprint(
     },
   ];
 
+  const dockerAudits = discovery.serviceAudits && discovery.serviceAudits.length > 0
+    ? discovery.serviceAudits
+    : defaultDockerAudits;
+
+  const armIncompatibleCount = dockerAudits.filter((d) => !d.supportsArm64).length;
+
   return {
     clusterName: discovery.clusterName,
     clusterArn: discovery.clusterArn,
@@ -343,7 +415,7 @@ export function generateModernizationBlueprint(
     currentArch,
     currentMonthlyCostUsd: currentMonthlyCost,
 
-    targetAmdInstanceType: targets.amdTarget,
+    targetAmdInstanceType: isAmdPhaseComplete ? currentInstanceType : targets.amdTarget,
     targetAmdMonthlyCostUsd: amdMonthlyCost,
     amdMonthlySavingsUsd: amdSavingsUsd,
     amdSavingsPercent: amdSavingsPct,
@@ -354,19 +426,25 @@ export function generateModernizationBlueprint(
     gravitonSavingsPercent: gravitonSavingsPct,
 
     hasLegacyLaunchConfig,
+    isAmdPhaseComplete,
+    isPureFargate,
     steps,
     rollbackPlan: [
-      'If the new AMD instance fails to join the ECS cluster within 300s, ASG desired capacity is immediately decremented back to 3.',
+      'If the canary instance fails to join the ECS cluster within 300s, ASG desired capacity is immediately reverted.',
       'Any instance in DRAINING state is reverted to ACTIVE via UpdateContainerInstancesStateCommand.',
       'ASG Launch Template pointer is restored to the previous version.',
       'Zero downtime guarantee: no tasks are killed until the new node is verified ACTIVE with available memory/CPU.',
     ],
     gravitonReadiness: {
-      isReady: false,
-      blockers: [
-        '2 of 3 services run x86_64-only container images that will crash with "exec format error" on Graviton.',
-        'ECS AMI must be upgraded to AWS ECS-Optimized Amazon Linux 2023 ARM64.',
-      ],
+      isReady: armIncompatibleCount === 0 && !isPureFargate,
+      blockers: isPureFargate
+        ? ['Cluster is managed via Fargate serverless. Graviton can be enabled per task definition.']
+        : armIncompatibleCount > 0
+        ? [
+            `${armIncompatibleCount} of ${dockerAudits.length} services run x86_64-only container images that require multi-arch rebuild before running on Graviton.`,
+            'ECS AMI must be upgraded to AWS ECS-Optimized Amazon Linux 2023 ARM64.',
+          ]
+        : ['Ready for Graviton cutover.'],
       dockerImageAudits: dockerAudits,
     },
   };
@@ -523,6 +601,38 @@ export async function discoverLiveEcsEc2Cluster(
       }
     }
 
+    // 5. Discover services for live Graviton Docker audits
+    let serviceAudits: GravitonDockerAuditItem[] = [];
+    try {
+      const sList: any = await ecs.send(new ListServicesCommand({ cluster: clusterName, maxResults: 10 }));
+      if (sList.serviceArns && sList.serviceArns.length > 0) {
+        const descSvcs: any = await ecs.send(
+          new DescribeServicesCommand({ cluster: clusterName, services: sList.serviceArns.slice(0, 10) })
+        );
+        for (const s of descSvcs.services || []) {
+          if (s.taskDefinition) {
+            try {
+              const tdRes = await ecs.send(
+                new DescribeTaskDefinitionCommand({ taskDefinition: s.taskDefinition })
+              );
+              const td = tdRes.taskDefinition;
+              const img = td?.containerDefinitions?.[0]?.image || 'unknown';
+              const isArm = td?.runtimePlatform?.cpuArchitecture === 'ARM64';
+              serviceAudits.push({
+                serviceName: s.serviceName || 'service',
+                taskDefinitionFamily: td?.family || s.serviceName || '',
+                image: img,
+                supportsArm64: isArm,
+                notes: isArm
+                  ? 'Multi-arch/ARM64 verified. Directly compatible with Graviton.'
+                  : 'Built for linux/amd64. Rebuild multi-arch with buildx before moving to Graviton.',
+              });
+            } catch {}
+          }
+        }
+      }
+    } catch {}
+
     return {
       clusterName: cluster.clusterName || clusterName,
       clusterArn: cluster.clusterArn || '',
@@ -533,6 +643,7 @@ export async function discoverLiveEcsEc2Cluster(
       instances,
       asg: asgConfig,
       config: extractedConfig,
+      serviceAudits,
     };
   } catch (err: any) {
     console.error('Error during discoverLiveEcsEc2Cluster, returning sample data:', err.message);

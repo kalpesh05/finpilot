@@ -13,12 +13,14 @@ import { ElastiCacheClient, DescribeCacheClustersCommand } from '@aws-sdk/client
 import { ECSClient, ListClustersCommand, DescribeClustersCommand, ListServicesCommand, DescribeServicesCommand, DescribeTaskDefinitionCommand } from '@aws-sdk/client-ecs';
 import { EKSClient, ListClustersCommand as EksListClustersCommand, DescribeClusterCommand } from '@aws-sdk/client-eks';
 import { CloudWatchClient, DescribeAlarmsCommand, GetMetricStatisticsCommand } from '@aws-sdk/client-cloudwatch';
+import { OpenSearchClient, ListDomainNamesCommand, DescribeDomainsCommand } from '@aws-sdk/client-opensearch';
 import { AssumedCredentials } from './sts-client';
 import { S3BucketInsight } from '../storage-lens/types';
 import { Ec2InstanceInventory, CpuArchitecture, ProcessorFamily } from '../ec2-modernizer/types';
 import { CloudWasteItem } from '../cleanup/types';
 import { LambdaFunction } from '../serverless/types';
 import { CloudWatchAlarmItem } from '../cloudwatch/types';
+import { OpenSearchDomain } from '../opensearch/types';
 
 function createAwsCredentials(creds: AssumedCredentials) {
   const c: any = {
@@ -1238,6 +1240,7 @@ export interface LiveEcsCluster {
   clusterArn: string;
   clusterName: string;
   status: string;
+  registeredContainerInstancesCount: number;
   runningTasksCount: number;
   pendingTasksCount: number;
   activeServicesCount: number;
@@ -1276,6 +1279,7 @@ export async function fetchLiveEcsClusters(
           clusterArn: c.clusterArn || '',
           clusterName: c.clusterName || 'ecs-cluster',
           status: c.status || 'ACTIVE',
+          registeredContainerInstancesCount: c.registeredContainerInstancesCount || 0,
           runningTasksCount: c.runningTasksCount || 0,
           pendingTasksCount: c.pendingTasksCount || 0,
           activeServicesCount: c.activeServicesCount || 0,
@@ -1345,7 +1349,15 @@ export async function fetchLiveEcsServices(
           const sName = s.serviceName || 'service';
           const desired = s.desiredCount || 1;
           const running = s.runningCount || 1;
-          const launchType = (s.launchType === 'EC2' ? 'EC2' : 'FARGATE') as any;
+          const hasFargateCp = s.capacityProviderStrategy?.some((cp: any) =>
+            cp.capacityProvider?.toUpperCase().includes('FARGATE')
+          );
+          const hasEc2Cp = s.capacityProviderStrategy?.some((cp: any) =>
+            !cp.capacityProvider?.toUpperCase().includes('FARGATE')
+          );
+          const launchType = s.launchType === 'EC2' || (hasEc2Cp && !hasFargateCp)
+            ? 'EC2'
+            : (s.launchType === 'FARGATE' || hasFargateCp ? 'FARGATE' : (s.launchType || 'FARGATE')) as any;
 
           // Inspect real Task Definition for CPU, Memory, and CPU Architecture
           let taskCpu = '1024';
@@ -1585,7 +1597,95 @@ export async function fetchLiveCloudWatchAlarms(
   }
 }
 
-// ─── 8. Multi-Region Zombie Scanner Re-export ────────────────────────────────
+// ─── 8. OpenSearch Domains Live Discovery ─────────────────────────────────────
+export async function fetchLiveOpenSearchDomains(
+  creds: AssumedCredentials,
+  region: string = 'us-east-1'
+): Promise<OpenSearchDomain[]> {
+  try {
+    const client = new OpenSearchClient({
+      region,
+      credentials: createAwsCredentials(creds),
+      maxAttempts: 2,
+    });
+
+    const listRes = await client.send(new ListDomainNamesCommand({}));
+    const names = (listRes.DomainNames || []).map((d) => d.DomainName).filter(Boolean) as string[];
+
+    if (names.length === 0) return [];
+
+    const descRes = await client.send(new DescribeDomainsCommand({ DomainNames: names }));
+    const domains: OpenSearchDomain[] = [];
+
+    for (const d of descRes.DomainStatusList || []) {
+      const name = d.DomainName || 'opensearch';
+      const clusterConfig = d.ClusterConfig || {};
+      const ebsOptions = d.EBSOptions || {};
+
+      const dataNodeType = clusterConfig.InstanceType || 'm5.large.search';
+      const dataNodeCount = clusterConfig.InstanceCount || 1;
+      const isDataGraviton = dataNodeType.includes('m6g') || dataNodeType.includes('r6g') || dataNodeType.includes('c6g');
+
+      const masterNodeType = clusterConfig.DedicatedMasterType;
+      const masterNodeCount = clusterConfig.DedicatedMasterCount || 0;
+      const isMasterGraviton = Boolean(masterNodeType && (masterNodeType.includes('m6g') || masterNodeType.includes('r6g')));
+
+      const warmNodeType = clusterConfig.WarmType;
+      const warmNodeCount = clusterConfig.WarmCount || 0;
+
+      const hotStorageGb = (ebsOptions.VolumeSize || 100) * dataNodeCount;
+      const totalStorageGb = hotStorageGb;
+
+      const isProd = name.toLowerCase().includes('prod');
+      const isStage = name.toLowerCase().includes('stage') || name.toLowerCase().includes('stg');
+
+      // Estimate monthly spend
+      const dataNodeHourly = isDataGraviton ? 0.12 : 0.142;
+      const masterNodeHourly = 0.142;
+      const dataNodeMonthly = dataNodeCount * dataNodeHourly * 730;
+      const masterNodeMonthly = masterNodeCount * masterNodeHourly * 730;
+      const storageMonthly = hotStorageGb * 0.10;
+      const monthlyCostUsd = Math.round((dataNodeMonthly + masterNodeMonthly + storageMonthly) * 100) / 100;
+
+      domains.push({
+        domainId: d.DomainId || name,
+        domainName: name,
+        domainArn: d.ARN,
+        environment: isProd ? 'production' : (isStage ? 'staging' : 'development'),
+        engineVersion: d.EngineVersion || 'OpenSearch_2.11',
+        topology: {
+          dataNodeType,
+          dataNodeCount,
+          isDataGraviton,
+          masterNodeType,
+          masterNodeCount,
+          isMasterGraviton,
+          warmNodeType,
+          warmNodeCount,
+        },
+        storage: {
+          hotStorageGb,
+          hotStorageCostPerGbMonth: 0.10,
+          warmStorageGb: 0,
+          warmStorageCostPerGbMonth: 0.024,
+          coldStorageGb: 0,
+          coldStorageCostPerGbMonth: 0.008,
+          totalStorageGb,
+        },
+        hasIsmPolicy: false,
+        monthlyCostUsd,
+        region,
+      });
+    }
+
+    return domains;
+  } catch (err: any) {
+    console.error('fetchLiveOpenSearchDomains error:', err?.message || err);
+    return [];
+  }
+}
+
+// ─── 9. Multi-Region Zombie Scanner Re-export ────────────────────────────────
 export {
   scanMultiRegionZombieAssets,
   getAvailableAwsRegions,

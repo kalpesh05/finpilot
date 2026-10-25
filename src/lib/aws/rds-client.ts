@@ -396,6 +396,51 @@ export async function fetchLiveRdsInstances(
               }
             } catch {}
 
+            let freeStorageGb: number | undefined = undefined;
+            let usedStorageGb: number | undefined = undefined;
+            let storageUtilizationPct: number | undefined = undefined;
+            let isOverallocatedStorage = false;
+            let reclaimableStorageGb = 0;
+            let safeTargetStorageGb = allocatedStorageGb;
+            let storageReclaimSavingsUsd = 0;
+
+            try {
+              const storageRes = await cw.send(
+                new GetMetricStatisticsCommand({
+                  Namespace: 'AWS/RDS',
+                  MetricName: 'FreeStorageSpace',
+                  Dimensions: [{ Name: 'DBInstanceIdentifier', Value: identifier }],
+                  StartTime: startTime,
+                  EndTime: endTime,
+                  Period: 86400,
+                  Statistics: ['Average', 'Minimum'],
+                })
+              );
+              const sdps = storageRes.Datapoints || [];
+              if (sdps.length > 0) {
+                const latestFreeBytes = sdps.sort(
+                  (a, b) => (b.Timestamp?.getTime() || 0) - (a.Timestamp?.getTime() || 0)
+                )[0]?.Average || 0;
+                if (latestFreeBytes > 0) {
+                  freeStorageGb = Number((latestFreeBytes / (1024 * 1024 * 1024)).toFixed(1));
+                  usedStorageGb = Number(Math.max(1, allocatedStorageGb - freeStorageGb).toFixed(1));
+                  storageUtilizationPct = Number(
+                    Math.min(100, Math.max(1, (usedStorageGb / allocatedStorageGb) * 100)).toFixed(1)
+                  );
+                  if (storageUtilizationPct < 35 && allocatedStorageGb >= 50) {
+                    isOverallocatedStorage = true;
+                    safeTargetStorageGb = Math.max(20, Math.ceil(usedStorageGb * 1.35));
+                    reclaimableStorageGb = Math.max(0, allocatedStorageGb - safeTargetStorageGb);
+                    const ratePerGb =
+                      storageType === 'io1' || storageType === 'io2' ? 0.125 : storageType === 'gp2' ? 0.115 : 0.08;
+                    storageReclaimSavingsUsd = Number(
+                      (reclaimableStorageGb * ratePerGb * (multiAz ? 2 : 1)).toFixed(2)
+                    );
+                  }
+                }
+              }
+            } catch {}
+
             const rec = calculateRdsRecommendations({
               dbInstanceIdentifier: identifier,
               engine,
@@ -417,6 +462,13 @@ export async function fetchLiveRdsInstances(
               region: reg,
               instanceClass,
               allocatedStorageGb,
+              usedStorageGb,
+              freeStorageGb,
+              storageUtilizationPct,
+              isOverallocatedStorage,
+              reclaimableStorageGb,
+              safeTargetStorageGb,
+              storageReclaimSavingsUsd,
               storageType,
               provisionedIops,
               multiAz,

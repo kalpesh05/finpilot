@@ -6,29 +6,47 @@ import {
   evaluateOpenSearchOptimizations,
   calculateOpenSearchSummary,
 } from '@/lib/opensearch/opensearch-engine';
+import { fetchLiveOpenSearchDomains } from '@/lib/aws/live-discovery';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
     const tenant = await getOrCreateDefaultTenant();
-    const auth = await getTenantAwsAuth(tenant.id);
+    const auth = tenant?.id ? await getTenantAwsAuth(tenant.id).catch(() => null) : null;
 
-    const fleet = getSampleOpenSearchFleet();
-    const acctId = auth?.accountNumber || '123456789012';
+    let fleet: any[] = [];
+    let isLiveAws = false;
+
+    if (auth) {
+      if (auth.isDemoMode) {
+        fleet = getSampleOpenSearchFleet();
+      } else {
+        try {
+          const liveDomains = await fetchLiveOpenSearchDomains(auth.creds, auth.region);
+          fleet = liveDomains;
+          isLiveAws = true;
+        } catch (err: any) {
+          console.error('Failed to fetch live OpenSearch domains:', err?.message || err);
+          fleet = [];
+        }
+      }
+    } else {
+      fleet = [];
+    }
 
     const domainsWithOptimizations = fleet.map((d) => ({
       ...d,
-      domainArn: `arn:aws:es:${auth?.region || d.region || 'us-east-1'}:${acctId}:domain/${d.domainName}`,
       optimization: evaluateOpenSearchOptimizations(d),
     }));
     const summary = calculateOpenSearchSummary(fleet);
 
     return NextResponse.json({
       success: true,
-      tenantId: tenant.id,
-      awsAccountId: auth?.accountNumber,
-      awsAccountName: auth?.accountName,
+      isLiveAws,
+      awsAccountId: auth?.accountId || auth?.accountNumber || null,
+      awsAccountName: auth?.accountName || null,
+      region: auth?.region || 'us-east-1',
       domains: domainsWithOptimizations,
       summary,
     });
