@@ -441,7 +441,18 @@ resource "aws_organizations_policy_attachment" "prod_regions" {
 `;
 }
 
-export function getOrganizationsSummary(connectedAccount?: { accountNumber: string; accountName: string }): OrganizationsSummary {
+export function getOrganizationsSummary(connectedAccount?: {
+  accountNumber?: string;
+  accountName?: string;
+  monthlySpendUsd?: number;
+  connections?: Array<{
+    id: string;
+    name: string;
+    roleArn: string;
+    region: string;
+    isDefault: boolean;
+  }>;
+}): OrganizationsSummary {
   if (connectedAccount?.accountNumber) {
     PROD_OU_ACCOUNTS[0].id = connectedAccount.accountNumber;
     PROD_OU_ACCOUNTS[0].name = `${connectedAccount.accountName || 'Primary Production Workloads'} (Connected Active Account)`;
@@ -450,6 +461,9 @@ export function getOrganizationsSummary(connectedAccount?: { accountNumber: stri
       ConnectedStatus: 'Active Live IAM Connection',
       AwsAccountId: connectedAccount.accountNumber,
     };
+    if (connectedAccount.monthlySpendUsd !== undefined && connectedAccount.monthlySpendUsd > 0) {
+      PROD_OU_ACCOUNTS[0].monthlySpendUsd = connectedAccount.monthlySpendUsd;
+    }
   }
 
   const coreSpend = CORE_OU_ACCOUNTS.reduce((sum, a) => sum + a.monthlySpendUsd, 0);
@@ -626,21 +640,26 @@ export function setActiveOrgSelection(
   tenantId: string = 'default-tenant',
   selection: {
     accountId: string;
-    mode?: 'consolidated_payer' | 'member_account';
-  }
+    mode?: 'consolidated_payer' | 'member_account' | 'none';
+  },
+  connectedAccount?: { accountNumber?: string; accountName?: string; monthlySpendUsd?: number }
 ): ActiveOrgSelection {
-  const summary = getOrganizationsSummary();
-  if (
+  const summary = getOrganizationsSummary(connectedAccount);
+  const masterId = connectedAccount?.accountNumber || summary.masterAccountId;
+  const isMaster =
     selection.mode === 'consolidated_payer' ||
+    selection.accountId === masterId ||
     selection.accountId === summary.masterAccountId ||
-    selection.accountId === 'r-root-001'
-  ) {
+    selection.accountId === 'r-root-001' ||
+    selection.accountId === '111122223333';
+
+  if (isMaster) {
     const rootSelection: ActiveOrgSelection = {
       mode: 'consolidated_payer',
-      accountId: summary.masterAccountId,
-      accountName: summary.masterAccountName,
-      monthlySpendUsd: summary.totalMonthlySpendUsd,
-      ouName: 'FinPilot Organization Root',
+      accountId: masterId,
+      accountName: connectedAccount?.accountName ? `${connectedAccount.accountName} (Payer Rollup)` : summary.masterAccountName,
+      monthlySpendUsd: connectedAccount?.monthlySpendUsd || summary.totalMonthlySpendUsd,
+      ouName: 'AWS Organization Root',
       ouId: 'r-root-001',
       lastSwitchedAt: new Date().toISOString(),
     };
@@ -674,5 +693,5 @@ export function setActiveOrgSelection(
     return memberSelection;
   }
 
-  return getActiveOrgSelection(tenantId);
+  return getActiveOrgSelection(tenantId, connectedAccount);
 }

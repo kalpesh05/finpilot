@@ -7,6 +7,7 @@ const SESSION_COOKIE_NAME = 'aws_manager_session';
 const PUBLIC_PATHS = [
   '/',
   '/landing',
+  '/founding',
   '/login',
   '/register',
   '/security',

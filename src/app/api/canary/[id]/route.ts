@@ -1,6 +1,11 @@
 import { NextResponse } from 'next/server';
 import { getOrCreateDefaultTenant } from '@/lib/tenant';
-import { getCanarySummary, simulateCanaryAnomaly } from '@/lib/canary/canary-engine';
+import { 
+  getCanarySummary, 
+  simulateCanaryAnomaly, 
+  pollCanaryCloudWatchTelemetry,
+  triggerManualRollback 
+} from '@/lib/canary/canary-engine';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,11 +45,21 @@ export async function POST(
     }
 
     const body = await req.json();
-    const { action, anomalyType } = body;
+    const { action, anomalyType, reason } = body;
 
     if (action === 'simulate_anomaly') {
       const canary = await simulateCanaryAnomaly(id, anomalyType || '5xx_spike');
       return NextResponse.json({ success: true, canary });
+    }
+
+    if (action === 'poll_cloudwatch') {
+      const result = await pollCanaryCloudWatchTelemetry(id, tenant.id);
+      return NextResponse.json({ success: true, canary: result.canary, triggeredRollback: result.triggeredRollback });
+    }
+
+    if (action === 'manual_rollback') {
+      const canary = await triggerManualRollback(id, reason);
+      return NextResponse.json({ success: true, canary, message: 'Emergency manual rollback executed successfully' });
     }
 
     return NextResponse.json({ error: `Unknown action: ${action}` }, { status: 400 });

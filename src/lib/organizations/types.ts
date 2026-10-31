@@ -72,7 +72,7 @@ export interface OrganizationsSummary {
 }
 
 export interface ActiveOrgSelection {
-  mode: 'consolidated_payer' | 'member_account';
+  mode: 'consolidated_payer' | 'member_account' | 'none';
   accountId: string;
   accountName: string;
   environment?: AccountEnvironment;

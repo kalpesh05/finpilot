@@ -85,6 +85,9 @@ export interface CanaryExecution {
   telemetrySamples: CanaryTelemetrySample[];
   anomaly?: CanaryAnomaly;
   rollback?: CanaryRollbackExecution;
+  remediationActionId?: string;
+  rollbackToken?: string;
+  isLiveAwsPolled?: boolean;
 }
 
 export interface CanarySummary {

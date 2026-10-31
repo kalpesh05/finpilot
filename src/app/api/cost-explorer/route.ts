@@ -82,6 +82,7 @@ export async function GET(req: NextRequest) {
     const startDateParam = url.searchParams.get('startDate');
     const endDateParam = url.searchParams.get('endDate');
     const serviceFilter = url.searchParams.get('service') || 'all';
+    const accountFilter = url.searchParams.get('accountId');
 
     const tenant = await getOrCreateDefaultTenant();
     const tenantId = tenant?.id || 'default-tenant';
@@ -131,16 +132,21 @@ export async function GET(req: NextRequest) {
     const priorStartStr = priorStartObj.toISOString().split('T')[0];
     const priorEndStr = priorEndObj.toISOString().split('T')[0];
 
-    // Fetch raw daily snapshots from DB
+    // Fetch raw daily snapshots from DB (optionally filtered by accountId if specified)
+    const snapshotWhere: any = {
+      tenantId,
+      usageDate: {
+        gte: priorStartStr,
+        lte: endStr,
+      },
+    };
+    if (accountFilter && accountFilter !== 'all' && accountFilter !== 'consolidated' && accountFilter !== 'r-root-001') {
+      snapshotWhere.awsAccountId = accountFilter;
+    }
+
     let dbSnapshots = await db.costDailySnapshot
       .findMany({
-        where: {
-          tenantId,
-          usageDate: {
-            gte: priorStartStr,
-            lte: endStr,
-          },
-        },
+        where: snapshotWhere,
         orderBy: { usageDate: 'asc' },
       })
       .catch(() => []);

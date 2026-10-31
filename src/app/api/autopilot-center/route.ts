@@ -161,8 +161,9 @@ export async function POST(req: Request) {
         }
 
         const isRealLiveSuccess = liveOutcome.executedLive && !liveOutcome.error;
-        await db.remediationAction
-          .create({
+        let actionRecord: any = null;
+        try {
+          actionRecord = await db.remediationAction.create({
             data: {
               tenantId: tenant.id,
               awsAccountId: result.awsAccountId || 'connected',
@@ -179,8 +180,29 @@ export async function POST(req: Request) {
                 error: liveOutcome.error || undefined,
               }),
             },
-          })
-          .catch((e) => console.error('Failed to log single remediation to DB:', e));
+          });
+        } catch (e) {
+          console.error('Failed to log single remediation to DB:', e);
+        }
+
+        // Auto-launch 60-Minute Autonomous Canary Watcher
+        try {
+          const { startCanaryWatch } = await import('@/lib/canary/canary-engine');
+          await startCanaryWatch({
+            tenantId: tenant.id,
+            resourceId: targetAction.resourceId,
+            resourceName: targetAction.title,
+            resourceType: targetAction.resourceType === 'EBS' ? 'ebs_volume' : targetAction.resourceType === 'RDS' ? 'rds_instance' : 'ec2_instance',
+            action: targetAction.actionType.includes('graviton') ? 'blue_green_graviton_clone' : targetAction.actionType.includes('gp3') ? 'gp3_live_modernize' : 'rds_instance_downsize',
+            sourceSpec: (targetAction as any)?.currentSpec || targetAction.description || 'Baseline Configuration',
+            targetSpec: (targetAction as any)?.targetSpec || targetAction.title,
+            region: auth?.region || 'us-east-1',
+            remediationActionId: actionRecord?.id,
+            rollbackToken: singleResult.rollbackToken,
+          });
+        } catch (canaryErr) {
+          console.error('Failed to auto-spawn canary watcher:', canaryErr);
+        }
       }
 
       return NextResponse.json(singleResult);

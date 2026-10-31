@@ -191,9 +191,9 @@ export default function LandingPage() {
       {/* Top Banner */}
       <div className="bg-gradient-to-r from-blue-900/60 via-indigo-900/60 to-slate-900 border-b border-blue-500/20 py-2 px-4 text-center text-xs font-medium text-blue-200 flex items-center justify-center space-x-2">
         <Sparkles className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-        <span>FinPilot v1.0.0 is officially released with Shift-Left IaC Cost Guard!</span>
-        <Link href="/" className="text-white underline hover:text-cyan-300 font-semibold ml-1">
-          Open Live App &rarr;
+        <span>🚀 Opening 20 Founding Beta Spots: Free Comprehensive Audit & 50% Lifetime Discount!</span>
+        <Link href="/founding" className="text-white underline hover:text-cyan-300 font-semibold ml-1">
+          Claim 1 of 20 Spots &rarr;
         </Link>
       </div>
 

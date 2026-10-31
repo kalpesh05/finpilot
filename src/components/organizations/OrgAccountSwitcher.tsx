@@ -24,15 +24,7 @@ export default function OrgAccountSwitcher() {
   const [isOpen, setIsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeSelection, setActiveSelection] = useState<ActiveOrgSelection>({
-    mode: 'consolidated_payer',
-    accountId: '111122223333',
-    accountName: 'FinPilot Master Consolidated Payer',
-    monthlySpendUsd: 28450.0,
-    ouName: 'FinPilot Organization Root',
-    ouId: 'r-root-001',
-    lastSwitchedAt: new Date().toISOString(),
-  });
+  const [activeSelection, setActiveSelection] = useState<ActiveOrgSelection | null>(null);
   const [summary, setSummary] = useState<OrganizationsSummary | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
@@ -131,7 +123,33 @@ export default function OrgAccountSwitcher() {
     }
   };
 
+  if (!activeSelection) {
+    return (
+      <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-slate-800 bg-slate-900/60 text-slate-400 text-xs animate-pulse">
+        <Building2 className="w-3.5 h-3.5 text-slate-500" />
+        <span className="max-w-[120px] truncate">Loading AWS Org...</span>
+      </div>
+    );
+  }
+
+  if (activeSelection.mode === 'none' || activeSelection.accountId === 'not_connected') {
+    return (
+      <Link
+        href="/connect"
+        className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 text-xs font-medium transition-all shadow-sm group"
+        title="No AWS Account Connected. Click to connect via IAM Role or Direct Credentials."
+      >
+        <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
+        <Building2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+        <span className="truncate max-w-[150px]">Connect AWS Account</span>
+      </Link>
+    );
+  }
+
   const isRootSelected = activeSelection.mode === 'consolidated_payer';
+  const masterAccountId = summary?.masterAccountId || activeSelection.accountId;
+  const masterAccountName = summary?.masterAccountName || activeSelection.accountName;
+  const masterMonthlySpend = Math.round(summary?.totalMonthlySpendUsd || activeSelection.monthlySpendUsd);
 
   return (
     <div className="relative" ref={dropdownRef}>
@@ -192,12 +210,12 @@ export default function OrgAccountSwitcher() {
                     AWS Organization Payer &amp; Accounts
                   </h4>
                   <p className="text-[10px] text-slate-400">
-                    8 Member Accounts &bull; 4 OUs &bull; $28,450/mo Consolidated
+                    {summary?.totalAccounts || 1} Member Accounts &bull; {summary?.totalOus || 1} OUs &bull; ${masterMonthlySpend.toLocaleString()}/mo Consolidated
                   </p>
                 </div>
               </div>
               <span className="text-[10px] font-bold font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
-                +$3,640/mo Saved
+                {summary?.pooledSavingsUsd ? `+$${Math.round(summary.pooledSavingsUsd).toLocaleString()}/mo Saved` : 'Org Connected'}
               </span>
             </div>
 
@@ -218,9 +236,9 @@ export default function OrgAccountSwitcher() {
               {/* Option 1: Master Consolidated Payer Root */}
               {(!searchQuery ||
                 'master consolidated payer root all'.includes(searchQuery.toLowerCase()) ||
-                '111122223333'.includes(searchQuery)) && (
+                masterAccountId.includes(searchQuery)) && (
                 <div
-                  onClick={() => handleSelect('111122223333', 'consolidated_payer')}
+                  onClick={() => handleSelect(masterAccountId, 'consolidated_payer')}
                   className={`p-2.5 rounded-xl border cursor-pointer transition-all ${
                     isRootSelected
                       ? 'bg-indigo-950/50 border-indigo-500/50 shadow-md shadow-indigo-900/20'
@@ -241,21 +259,21 @@ export default function OrgAccountSwitcher() {
                       <div>
                         <div className="flex items-center gap-1.5">
                           <span className="font-bold text-white text-xs">
-                            👑 Master Consolidated Payer (All Accounts)
+                            👑 {masterAccountName} (All Accounts)
                           </span>
                         </div>
                         <p className="text-[10px] text-slate-400 mt-0.5">
-                          Account <span className="font-mono text-slate-300">111122223333</span> &bull; 100% Rollup
+                          Account <span className="font-mono text-slate-300">{masterAccountId}</span> &bull; 100% Rollup
                         </p>
                         <p className="text-[10px] text-indigo-300/80 mt-1 flex items-center gap-1">
                           <Sparkles className="w-3 h-3 text-indigo-400 shrink-0" />
-                          <span>Pooled Compute SPs (94% coverage) + S3 Tier 3 Volume Discounts</span>
+                          <span>Pooled Compute SPs + Consolidated S3 Volume Discounts</span>
                         </p>
                       </div>
                     </div>
                     <div className="text-right shrink-0">
                       <span className="text-xs font-bold font-mono text-emerald-400 block">
-                        $28,450/mo
+                        ${masterMonthlySpend.toLocaleString()}/mo
                       </span>
                       <span className="text-[9px] text-slate-500">Master Root</span>
                     </div>

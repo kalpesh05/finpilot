@@ -36,6 +36,8 @@ export function CanaryWatcherCard({ initialSummary }: CanaryWatcherCardProps) {
 
   const selectedCanary = canaries.find((c) => c.id === selectedCanaryId) || canaries[0];
 
+  const [isPollingCw, setIsPollingCw] = useState(false);
+
   const handleSimulateAnomaly = async (canaryId: string, anomalyType: '5xx_spike' | 'latency_spike') => {
     setIsSimulating(true);
     try {
@@ -52,6 +54,51 @@ export function CanaryWatcherCard({ initialSummary }: CanaryWatcherCardProps) {
       }
     } catch (e) {
       console.error('Failed to simulate canary anomaly:', e);
+    } finally {
+      setIsSimulating(false);
+    }
+  };
+
+  const handlePollCloudWatch = async (canaryId: string) => {
+    setIsPollingCw(true);
+    try {
+      const res = await fetch(`/api/canary/${canaryId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'poll_cloudwatch' }),
+      });
+      const data = await res.json();
+      if (data.success && data.canary) {
+        setCanaries((prev) =>
+          prev.map((c) => (c.id === canaryId ? data.canary : c))
+        );
+      }
+    } catch (e) {
+      console.error('Failed to poll CloudWatch canary metrics:', e);
+    } finally {
+      setIsPollingCw(false);
+    }
+  };
+
+  const handleManualRollback = async (canaryId: string) => {
+    if (!window.confirm('Are you sure you want to trigger an immediate zero-downtime rollback for this canary? Traffic will be reverted to legacy configuration.')) {
+      return;
+    }
+    setIsSimulating(true);
+    try {
+      const res = await fetch(`/api/canary/${canaryId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'manual_rollback', reason: 'Emergency rollback requested by Cloud Architect' }),
+      });
+      const data = await res.json();
+      if (data.success && data.canary) {
+        setCanaries((prev) =>
+          prev.map((c) => (c.id === canaryId ? data.canary : c))
+        );
+      }
+    } catch (e) {
+      console.error('Failed to execute manual rollback:', e);
     } finally {
       setIsSimulating(false);
     }
@@ -191,6 +238,11 @@ export function CanaryWatcherCard({ initialSummary }: CanaryWatcherCardProps) {
             <div>
               <div className="flex items-center gap-2 flex-wrap mb-1">
                 {getStatusBadge(selectedCanary.status)}
+                {selectedCanary.isLiveAwsPolled && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                    Live CloudWatch Synced
+                  </span>
+                )}
                 <span className="text-xs text-slate-400">&bull;</span>
                 <span className="text-xs font-mono text-slate-300">ID: {selectedCanary.resourceId}</span>
                 <span className="text-xs text-slate-400">&bull;</span>
@@ -204,7 +256,21 @@ export function CanaryWatcherCard({ initialSummary }: CanaryWatcherCardProps) {
 
             {/* Test Simulation Controls */}
             {selectedCanary.status === 'active_monitoring' && (
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  onClick={() => handlePollCloudWatch(selectedCanary.id)}
+                  disabled={isPollingCw}
+                  className="px-3.5 py-2 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 text-xs font-semibold transition-all inline-flex items-center gap-1.5 shadow-sm"
+                  title="Query real AWS CloudWatch telemetry for this canary resource right now"
+                >
+                  {isPollingCw ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Activity className="w-3.5 h-3.5 text-cyan-400" />
+                  )}
+                  Poll CloudWatch
+                </button>
+
                 <button
                   onClick={() => handleSimulateAnomaly(selectedCanary.id, '5xx_spike')}
                   disabled={isSimulating}
@@ -216,7 +282,17 @@ export function CanaryWatcherCard({ initialSummary }: CanaryWatcherCardProps) {
                   ) : (
                     <Flame className="w-3.5 h-3.5 text-rose-400" />
                   )}
-                  Simulate 5xx Spike (Test Auto-Rollback)
+                  Simulate 5xx Spike
+                </button>
+
+                <button
+                  onClick={() => handleManualRollback(selectedCanary.id)}
+                  disabled={isSimulating}
+                  className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-semibold transition-all inline-flex items-center gap-1.5 shadow-sm"
+                  title="Emergency manual trigger: Immediately revert traffic to verified baseline"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
+                  Instant Rollback
                 </button>
               </div>
             )}
