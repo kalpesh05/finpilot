@@ -77,9 +77,12 @@ export async function POST(req: Request) {
             usageDate: snap.usageDate,
             serviceName: snap.serviceName,
             amountUsd: snap.amountUsd,
-            unblendedCost: snap.amountUsd,
+            unblendedCost: (snap as any).unblendedCost ?? snap.amountUsd,
           },
-          update: { amountUsd: snap.amountUsd },
+          update: {
+            amountUsd: snap.amountUsd,
+            unblendedCost: (snap as any).unblendedCost ?? snap.amountUsd,
+          },
         });
       }
       costCount = costSnapshots.length;

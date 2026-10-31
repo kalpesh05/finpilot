@@ -576,21 +576,49 @@ export function getAccountById(id: string): AwsAccountNode | undefined {
 // ─── Active Organization Selection State ──────────────────────────────────────
 const activeSelectionStore: Record<string, ActiveOrgSelection> = {};
 
-export function getActiveOrgSelection(tenantId: string = 'default-tenant'): ActiveOrgSelection {
+export function getActiveOrgSelection(
+  tenantId: string = 'default-tenant',
+  connectedAccount?: { accountNumber?: string; accountName?: string; monthlySpendUsd?: number }
+): ActiveOrgSelection {
   if (activeSelectionStore[tenantId]) {
+    if (activeSelectionStore[tenantId].accountId === '111122223333' && connectedAccount?.accountNumber) {
+      activeSelectionStore[tenantId] = {
+        mode: 'consolidated_payer',
+        accountId: connectedAccount.accountNumber,
+        accountName: connectedAccount.accountName || `AWS Account (${connectedAccount.accountNumber})`,
+        monthlySpendUsd: connectedAccount.monthlySpendUsd || 0,
+        ouName: 'AWS Organization Root',
+        ouId: 'r-root',
+        lastSwitchedAt: new Date().toISOString(),
+      };
+    }
     return activeSelectionStore[tenantId];
   }
-  // Default to Master Consolidated Payer Root
+
+  if (connectedAccount?.accountNumber) {
+    const selection: ActiveOrgSelection = {
+      mode: 'consolidated_payer',
+      accountId: connectedAccount.accountNumber,
+      accountName: connectedAccount.accountName || `AWS Account (${connectedAccount.accountNumber})`,
+      monthlySpendUsd: connectedAccount.monthlySpendUsd || 0,
+      ouName: 'AWS Organization Root',
+      ouId: 'r-root',
+      lastSwitchedAt: new Date().toISOString(),
+    };
+    activeSelectionStore[tenantId] = selection;
+    return selection;
+  }
+
+  // When no AWS account is connected, return clean disconnected state (No dummy accounts)
   const defaultSelection: ActiveOrgSelection = {
-    mode: 'consolidated_payer',
-    accountId: '111122223333',
-    accountName: 'FinPilot Master Consolidated Payer',
-    monthlySpendUsd: 28450.0,
-    ouName: 'FinPilot Organization Root',
-    ouId: 'r-root-001',
+    mode: 'none' as any,
+    accountId: 'not_connected',
+    accountName: 'No AWS Account Connected',
+    monthlySpendUsd: 0,
+    ouName: 'Unassigned',
+    ouId: 'none',
     lastSwitchedAt: new Date().toISOString(),
   };
-  activeSelectionStore[tenantId] = defaultSelection;
   return defaultSelection;
 }
 

@@ -32,6 +32,7 @@ const ROUTE_LABELS: Record<string, string> = {
   '/edge-optimizer': 'Edge & Latency Optimizer',
   '/storage-lens': 'S3 Storage Lens & Lifecycle',
   '/database-tuner': 'RDS & DynamoDB Tuner',
+  '/rds-mysql': 'Aurora & RDS MySQL Studio',
   '/elasticache-tuner': 'ElastiCache Tuner',
   '/opensearch-tuner': 'OpenSearch Tuner',
   '/serverless-tuner': 'Lambda Tuner',
@@ -163,7 +164,7 @@ export default function Header({
         ? 'Cost Intelligence'
         : ['/architecture', '/kubernetes', '/k8s-autoscale', '/k8s-headroom', '/autopilot', '/ec2-autopilot', '/ecs-autopilot', '/compatibility', '/canary', '/gitops', '/devops', '/cicd', '/iac'].includes(topLevel)
         ? 'Infrastructure & Modernization'
-        : ['/database-tuner', '/storage-lens', '/elasticache-tuner', '/opensearch-tuner', '/serverless-tuner', '/edge-optimizer'].includes(topLevel)
+        : ['/database-tuner', '/rds-mysql', '/storage-lens', '/elasticache-tuner', '/opensearch-tuner', '/serverless-tuner', '/edge-optimizer'].includes(topLevel)
         ? 'Databases & Storage'
         : ['/circuit-breaker', '/sleep-wake', '/health-events', '/cloudwatch', '/cleanup', '/cloudtrail', '/resilience', '/alerts', '/organizations', '/trusted-advisor'].includes(topLevel)
         ? 'Operations & Reliability'

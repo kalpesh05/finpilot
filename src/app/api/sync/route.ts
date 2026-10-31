@@ -90,11 +90,11 @@ export async function POST() {
           usageDate: snap.usageDate,
           serviceName: snap.serviceName,
           amountUsd: snap.amountUsd,
-          unblendedCost: snap.amountUsd,
+          unblendedCost: snap.unblendedCost ?? snap.amountUsd,
         },
         update: {
           amountUsd: snap.amountUsd,
-          unblendedCost: snap.amountUsd,
+          unblendedCost: snap.unblendedCost ?? snap.amountUsd,
         },
       });
     }

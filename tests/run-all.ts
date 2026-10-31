@@ -34,6 +34,7 @@ import { runQuotasEngineTests } from './quotas-engine.test';
 import { runEdgeOptimizerTests } from './edge-optimizer.test';
 import { runStorageLensTests } from './storage-lens.test';
 import { runDatabaseTunerTests } from './database-tuner.test';
+import { runRdsMysqlStudioTests } from './rds-mysql.test';
 import { runRdsSafetyTests } from './rds-safety.test';
 import { runWorkspacePackagingTests } from './workspace-packaging.test';
 import { runDataSourceRegistryTests } from './data-source-registry.test';
@@ -108,6 +109,7 @@ async function main() {
     await runEdgeOptimizerTests();
     await runStorageLensTests();
     await runDatabaseTunerTests();
+    await runRdsMysqlStudioTests();
     await runRdsSafetyTests();
     await runWorkspacePackagingTests();
     await runDataSourceRegistryTests();
@@ -179,6 +181,7 @@ async function main() {
     console.log('   • Multi-Region Latency & Egress Optimizer: 100% Validated');
     console.log('   • S3 Storage Class Analysis & Lifecycle Autopilot: 100% Validated');
     console.log('   • Amazon RDS & DynamoDB Performance/Cost Tuner: 100% Validated');
+    console.log('   • Amazon Aurora & RDS MySQL Performance & DBA Studio: 100% Validated');
     console.log('   • Workspace Packaging & Persona Lenses: 100% Validated');
     console.log('=============================================================\n');
     process.exit(0);

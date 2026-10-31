@@ -336,6 +336,21 @@ const ALL_ROUTES: RouteDoc[] = [
     sourceFile: 'src/app/database-tuner/page.tsx',
     apiEndpoints: ['/api/database-tuner'],
   },
+  {
+    path: '/rds-mysql',
+    name: 'Aurora & RDS MySQL DBA Studio',
+    category: 'Cost Intelligence',
+    lenses: ['devops'],
+    icon: Database,
+    badge: 'DBA',
+    badgeColor: 'indigo',
+    summary: 'High-focus MySQL & Aurora DBA performance cockpit: real-time EXPLAIN plan analyzer with composite index generation, Aurora distributed 6-way storage quorum inspector, sub-10ms replica lag analysis, parameter group calculator, and zero-downtime DDL runbooks.',
+    whyNeeded: 'Unindexed queries, improper parameter groups, and runaway Aurora I/O request fees trigger heavy database spend and performance degradation. This studio empowers teams to resolve issues without guess-work.',
+    awsApis: ['rds:DescribeDBClusters', 'rds:DescribeDBInstances', 'rds:DescribeDBParameters', 'cloudwatch:GetMetricData'],
+    keyActions: ['Run instant MySQL EXPLAIN queries with composite index DDL', 'Calculate optimal InnoDB Buffer Pool & Redo Log parameters', 'Compare Aurora Distributed Storage vs RDS EBS mechanics', 'Execute zero-downtime online schema change runbooks'],
+    sourceFile: 'src/app/rds-mysql/page.tsx',
+    apiEndpoints: ['/api/rds-mysql', '/api/rds-mysql/explain'],
+  },
 
   // ─── Infrastructure & K8s ───
   {
@@ -1120,6 +1135,7 @@ export default function DocsPage() {
                 <li><code>GET /api/k8s-headroom</code> (Karpenter)</li>
                 <li><code>GET /api/kubernetes/autoscale</code></li>
                 <li><code>GET /api/database-tuner</code> (RDS)</li>
+                <li><code>GET /api/rds-mysql</code> (Aurora/MySQL)</li>
                 <li><code>GET /api/storage-lens</code> (S3 & MPU)</li>
               </ul>
             </div>

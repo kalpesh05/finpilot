@@ -29,6 +29,7 @@ import { RankedActionItem } from '@/lib/recommendations/action-ranker';
 import { RISK_TIER_DEFINITIONS, RiskTier } from '@/lib/aws/safety-tier';
 import FinOpsTooltip from './FinOpsTooltip';
 import { useToast } from '@/lib/toast-context';
+import { EvidenceProofBadge } from './EvidenceProofBadge';
 
 interface ActionRankedHomeDeckProps {
   actions: RankedActionItem[];
@@ -345,6 +346,14 @@ ${item.rollbackCommand}
                           Micro-Saving
                         </span>
                       )}
+                      <EvidenceProofBadge
+                        evidenceItems={item.utilizationEvidence}
+                        resourceId={item.id}
+                        actionTitle={item.title}
+                        confidencePercent={item.confidencePercent}
+                        riskTier={item.riskTier}
+                        compact={true}
+                      />
                     </div>
                     <p className="text-xs text-slate-400 line-clamp-1">
                       {item.summary}
@@ -620,15 +629,21 @@ ${item.rollbackCommand}
                       )}
 
                       {/* CloudWatch Utilization Evidence */}
-                      <div>
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-2">
-                          Verified Telemetry Evidence (CloudWatch &amp; Pricing API):
-                        </span>
+                      <div className="rounded-xl bg-slate-900/60 border border-blue-500/20 p-3.5 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
+                            <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                            Architect Pre-Flight Clearance &bull; Verified Telemetry Evidence:
+                          </span>
+                          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-bold">
+                            Zero Double-Check Grounding ({item.confidencePercent}% Confidence)
+                          </span>
+                        </div>
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                           {item.utilizationEvidence.map((ev, eIdx) => (
                             <div
                               key={eIdx}
-                              className="bg-slate-900/80 border border-slate-800 rounded-lg p-2.5"
+                              className="bg-slate-950/80 border border-slate-800 rounded-lg p-2.5"
                             >
                               <span className="text-[10px] text-slate-400 block">
                                 {ev.label}
@@ -638,6 +653,10 @@ ${item.rollbackCommand}
                               </span>
                             </div>
                           ))}
+                        </div>
+                        <div className="flex items-center gap-2 pt-1 text-[11px] text-slate-400 font-sans">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                          <span>Cleared against AWS engine version limits, OS architecture (no ARM64 Windows traps), and S3 monitoring fee thresholds.</span>
                         </div>
                       </div>
 

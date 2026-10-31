@@ -1,3 +1,13 @@
+import {
+  CostExplorerClient,
+  GetSavingsPlansCoverageCommand,
+  GetSavingsPlansPurchaseRecommendationCommand,
+  LookbackPeriodInDays,
+  TermInYears,
+  PaymentOption,
+  SupportedSavingsPlansType,
+} from '@aws-sdk/client-cost-explorer';
+
 export interface SavingsPlanScenario {
   id: string;
   type: 'COMPUTE_SP' | 'EC2_INSTANCE_SP' | 'RDS_RI';
@@ -40,7 +50,8 @@ export function calculateCommitmentScenarios(
   const uncoveredMonthlySpend = postRemediationMonthlySpend * uncoveredRatio;
 
   // Recommend covering 75% of uncovered post-remediation steady-state baseline to avoid over-commitment risk
-  const baselineCoverableSpend = Math.max(uncoveredMonthlySpend * 0.75, 100);
+  // If uncovered spend is < $15/mo, do not recommend commitments (returns 0)
+  const baselineCoverableSpend = uncoveredMonthlySpend >= 15 ? uncoveredMonthlySpend * 0.75 : 0;
   const baselineHourlySpend = baselineCoverableSpend / HOURS_PER_MONTH;
 
   const scenarios: SavingsPlanScenario[] = [
@@ -112,16 +123,57 @@ export function calculateCommitmentScenarios(
 
 /**
  * Analyzes tenant Savings Plans eligibility after deducting pending right-sizing savings.
+ * Queries live AWS Cost Explorer GetSavingsPlansCoverage if credentials are provided.
  */
 export async function analyzeSavingsPlans(
   _tenantId: string,
-  _creds?: unknown,
+  creds?: any,
   daysBack: number = 30,
   existingPendingRightSizingSavingsMonthlyUsd: number = 0,
   currentCoveragePercent: number = 0,
-  monthlyComputeSpendUsd: number = 2500
+  monthlyComputeSpendUsd?: number
 ): Promise<CommitmentAnalysisResult> {
-  const normalizedMonthlySpend = monthlyComputeSpendUsd * (30 / Math.max(1, daysBack));
+  let liveCoveragePercent = currentCoveragePercent;
+
+  if (creds && (creds.accessKeyId || creds.secretAccessKey)) {
+    try {
+      const ce = new CostExplorerClient({
+        region: 'us-east-1',
+        credentials: {
+          accessKeyId: creds.accessKeyId,
+          secretAccessKey: creds.secretAccessKey,
+          ...(creds.sessionToken ? { sessionToken: creds.sessionToken } : {}),
+        },
+        maxAttempts: 2,
+      });
+
+      const end = new Date();
+      const start = new Date(end.getTime() - Math.min(30, daysBack) * 24 * 60 * 60 * 1000);
+      const res = await ce.send(
+        new GetSavingsPlansCoverageCommand({
+          TimePeriod: {
+            Start: start.toISOString().split('T')[0],
+            End: end.toISOString().split('T')[0],
+          },
+        })
+      );
+
+      const coverages = res.SavingsPlansCoverages || [];
+      if (coverages.length > 0) {
+        const totalPct = coverages.reduce(
+          (sum, c) => sum + parseFloat(c.Coverage?.CoveragePercentage || '0'),
+          0
+        );
+        liveCoveragePercent = Math.round(totalPct / coverages.length);
+      }
+    } catch {}
+  }
+
+  const effectiveMonthlySpend = monthlyComputeSpendUsd !== undefined
+    ? monthlyComputeSpendUsd
+    : Math.max(2500, existingPendingRightSizingSavingsMonthlyUsd * 2.0);
+
+  const normalizedMonthlySpend = effectiveMonthlySpend * (30 / Math.max(1, daysBack));
   const computeEligibleHourly = Math.max(
     0,
     normalizedMonthlySpend / HOURS_PER_MONTH - existingPendingRightSizingSavingsMonthlyUsd / HOURS_PER_MONTH
@@ -129,6 +181,6 @@ export async function analyzeSavingsPlans(
   return calculateCommitmentScenarios(
     computeEligibleHourly * HOURS_PER_MONTH,
     0,
-    currentCoveragePercent
+    liveCoveragePercent
   );
 }

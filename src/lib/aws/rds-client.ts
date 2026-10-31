@@ -171,6 +171,8 @@ function calculateRdsRecommendations(
   inst: {
     dbInstanceIdentifier: string;
     engine: RdsEngineType;
+    engineVersion?: string;
+    dbClusterIdentifier?: string;
     instanceClass: string;
     storageType: RdsStorageType;
     allocatedStorageGb: number;
@@ -180,6 +182,7 @@ function calculateRdsRecommendations(
     currentMonthlySpendUsd: number;
   }
 ) {
+  const isAurora = Boolean(inst.dbClusterIdentifier) || inst.engine.includes('aurora');
   let recommendedInstanceClass = inst.instanceClass;
   let recommendedStorageType: RdsStorageType = inst.storageType;
   let recommendedMultiAz = inst.multiAz;
@@ -200,61 +203,60 @@ function calculateRdsRecommendations(
   let residualStorageSpend = breakdown.storageMonthly * ratio;
   let savings = 0;
 
-  // 1. Graviton check (compounds on compute spend only)
+  // 1. Graviton check (compounds on compute spend only) with strict Engine Version compatibility
   const isX86 = /db\.(t3|m5|r5|c5|m6i|r6i)\./i.test(inst.instanceClass);
+  const v = inst.engineVersion ? parseFloat(inst.engineVersion) : 8.0;
+  const isMysqlOld = (inst.engine === 'mysql' || inst.engine === 'aurora-mysql') && v < 8.0;
+  const isPostgresOld = (inst.engine === 'postgres' || inst.engine === 'aurora-postgresql') && v < 13.0;
+
   if (isX86) {
-    if (inst.instanceClass.startsWith('db.t3.')) {
-      recommendedInstanceClass = inst.instanceClass.replace('db.t3.', 'db.t4g.');
-      actions.push(`Modernize to Graviton2 (${recommendedInstanceClass})`);
-      reasons.push(`Upgrade x86 db.t3 to AWS Graviton2 db.t4g for ~20% lower cost and better burst performance.`);
-    } else if (inst.instanceClass.startsWith('db.m5.')) {
-      recommendedInstanceClass = inst.instanceClass.replace('db.m5.', 'db.m7g.');
+    let targetClass = inst.instanceClass;
+    if (inst.instanceClass.startsWith('db.t3.')) targetClass = inst.instanceClass.replace('db.t3.', 'db.t4g.');
+    else if (inst.instanceClass.startsWith('db.m5.')) targetClass = inst.instanceClass.replace('db.m5.', 'db.m7g.');
+    else if (inst.instanceClass.startsWith('db.r5.')) targetClass = inst.instanceClass.replace('db.r5.', 'db.r7g.');
+    else if (inst.instanceClass.startsWith('db.c5.')) targetClass = inst.instanceClass.replace('db.c5.', 'db.c7g.');
+    else if (inst.instanceClass.startsWith('db.m6i.')) targetClass = inst.instanceClass.replace('db.m6i.', 'db.m7g.');
+    else if (inst.instanceClass.startsWith('db.r6i.')) targetClass = inst.instanceClass.replace('db.r6i.', 'db.r7g.');
+
+    if (isMysqlOld || isPostgresOld) {
+      // Prerequisite: Engine must be upgraded before instance class can be changed to Graviton
+      const minEngine = isMysqlOld ? 'MySQL 8.0.28+' : 'PostgreSQL 13.4+';
+      actions.push(`Prerequisite: Upgrade ${inst.engine} ${inst.engineVersion || ''} to ${minEngine} for Graviton3 readiness`);
+      reasons.push(`AWS Graviton3 (${targetClass}) requires ${minEngine}. Upgrade engine version during maintenance window first to unlock 18-20% compute savings.`);
+    } else {
+      recommendedInstanceClass = targetClass;
       actions.push(`Modernize to Graviton3 (${recommendedInstanceClass})`);
-      reasons.push(`Upgrade x86 db.m5 to AWS Graviton3 db.m7g for ~20% lower cost and higher performance.`);
-    } else if (inst.instanceClass.startsWith('db.r5.')) {
-      recommendedInstanceClass = inst.instanceClass.replace('db.r5.', 'db.r7g.');
-      const r8gClass = inst.instanceClass.replace('db.r5.', 'db.r8g.');
-      actions.push(`Modernize to Graviton3 (${recommendedInstanceClass}) / Graviton4 (${r8gClass})`);
-      reasons.push(`Upgrade x86 db.r5 to AWS Graviton3 (${recommendedInstanceClass}) or Graviton4 (${r8gClass}) for 18-20% lower cost and up to 30% higher MySQL query throughput with zero code changes.`);
-    } else if (inst.instanceClass.startsWith('db.c5.')) {
-      recommendedInstanceClass = inst.instanceClass.replace('db.c5.', 'db.c7g.');
-      actions.push(`Modernize to Graviton3 (${recommendedInstanceClass})`);
-      reasons.push(`Upgrade x86 to AWS Graviton3 for ~20% lower cost and higher compute performance.`);
-    } else if (inst.instanceClass.startsWith('db.m6i.')) {
-      recommendedInstanceClass = inst.instanceClass.replace('db.m6i.', 'db.m7g.');
-      actions.push(`Modernize to Graviton3 (${recommendedInstanceClass})`);
-      reasons.push(`Upgrade x86 db.m6i to AWS Graviton3 db.m7g for ~18% lower compute cost.`);
-    } else if (inst.instanceClass.startsWith('db.r6i.')) {
-      recommendedInstanceClass = inst.instanceClass.replace('db.r6i.', 'db.r7g.');
-      actions.push(`Modernize to Graviton3 (${recommendedInstanceClass})`);
-      reasons.push(`Upgrade x86 db.r6i to AWS Graviton3 db.r7g for ~18% lower compute cost.`);
+      reasons.push(`Upgrade x86 to AWS Graviton3 (${recommendedInstanceClass}) for ~18-20% lower compute cost and higher query throughput.`);
+      const gravitonSave = residualComputeSpend * 0.18;
+      residualComputeSpend -= gravitonSave;
+      savings += gravitonSave;
     }
-
-    const gravitonSave = residualComputeSpend * 0.18;
-    residualComputeSpend -= gravitonSave;
-    savings += gravitonSave;
   }
 
-  // 2. Storage check (compounds on storage spend)
-  if (inst.storageType === 'io1' || inst.storageType === 'io2') {
-    recommendedStorageType = 'gp3';
-    recommendedIops = Math.min(inst.provisionedIops, 3000);
-    const storageSave = Math.min(residualStorageSpend * 0.65, Math.max(50, inst.provisionedIops * 0.06));
-    residualStorageSpend = Math.max(0, residualStorageSpend - storageSave);
-    savings += storageSave;
-    actions.push('Migrate io1 -> gp3');
-    reasons.push('gp3 includes 3,000 IOPS baseline and eliminates expensive provisioned IOPS rates.');
-  } else if (inst.storageType === 'gp2') {
-    recommendedStorageType = 'gp3';
-    const storageSave = Math.min(residualStorageSpend * 0.35, inst.allocatedStorageGb * 0.035 * (inst.multiAz ? 2 : 1));
-    residualStorageSpend = Math.max(0, residualStorageSpend - storageSave);
-    savings += storageSave;
-    actions.push('Upgrade gp2 -> gp3');
-    reasons.push('gp3 provides lower storage cost ($0.08/GB-mo vs $0.115/GB-mo) with dedicated 3,000 IOPS and 125 MB/s throughput.');
+  // 2. Storage check (Non-Aurora only; Aurora uses cluster-level distributed storage)
+  if (!isAurora) {
+    if (inst.storageType === 'io1' || inst.storageType === 'io2') {
+      recommendedStorageType = 'gp3';
+      // Preserve required IOPS on gp3 instead of choking DB at 3000 IOPS!
+      // gp3 provides baseline 3000 IOPS free + $0.005/IOPS above 3000 (saving ~65% over io1 provisioned IOPS rates)
+      recommendedIops = inst.provisionedIops;
+      const storageSave = Math.min(residualStorageSpend * 0.55, Math.max(50, inst.provisionedIops * 0.04));
+      residualStorageSpend = Math.max(0, residualStorageSpend - storageSave);
+      savings += storageSave;
+      actions.push('Migrate io1 -> gp3');
+      reasons.push(`gp3 preserves ${inst.provisionedIops} IOPS with 3,000 IOPS baseline free, saving ~55% on storage and IOPS overhead without performance degradation.`);
+    } else if (inst.storageType === 'gp2') {
+      recommendedStorageType = 'gp3';
+      const storageSave = Math.min(residualStorageSpend * 0.35, inst.allocatedStorageGb * 0.035 * (inst.multiAz ? 2 : 1));
+      residualStorageSpend = Math.max(0, residualStorageSpend - storageSave);
+      savings += storageSave;
+      actions.push('Upgrade gp2 -> gp3');
+      reasons.push('gp3 provides lower storage cost ($0.08/GB-mo vs $0.115/GB-mo) with dedicated 3,000 IOPS and 125 MB/s throughput.');
+    }
   }
 
-  // 3. Multi-AZ check (compounds sequentially on residual compute + residual storage)
-  if (inst.multiAz && inst.environment !== 'production') {
+  // 3. Multi-AZ check (Non-Aurora only; Aurora high availability is managed via cluster read replicas)
+  if (!isAurora && inst.multiAz && inst.environment !== 'production') {
     recommendedMultiAz = false;
     const multiAzComputeSave = residualComputeSpend * 0.5;
     const multiAzStorageSave = residualStorageSpend * 0.5;
@@ -273,7 +275,16 @@ function calculateRdsRecommendations(
   const optimizedSpend = Number(Math.max(0, inst.currentMonthlySpendUsd - savings).toFixed(2));
   const finalSavings = Number((inst.currentMonthlySpendUsd - optimizedSpend).toFixed(2));
 
-  const tfSnippet = `# Terraform AWS Provider - RDS Modernization
+  // Correct Terraform generation: Aurora cluster instance vs Standard RDS
+  const tfSnippet = isAurora
+    ? `# Terraform AWS Provider - Aurora Cluster Instance Modernization
+resource "aws_rds_cluster_instance" "${inst.dbInstanceIdentifier.replace(/[^a-zA-Z0-9_]/g, '_')}" {
+  identifier         = "${inst.dbInstanceIdentifier}"
+  cluster_identifier  = "${inst.dbClusterIdentifier || 'aurora-cluster'}"
+  instance_class     = "${recommendedInstanceClass}"
+  apply_immediately  = false # Safe execution during maintenance window
+}`
+    : `# Terraform AWS Provider - RDS Modernization
 resource "aws_db_instance" "${inst.dbInstanceIdentifier.replace(/[^a-zA-Z0-9_]/g, '_')}" {
   identifier        = "${inst.dbInstanceIdentifier}"
   instance_class    = "${recommendedInstanceClass}"
@@ -282,7 +293,13 @@ resource "aws_db_instance" "${inst.dbInstanceIdentifier.replace(/[^a-zA-Z0-9_]/g
   apply_immediately = false # Safe execution during maintenance window
 }`;
 
-  const cliSnippet = `aws rds modify-db-instance \\
+  // Correct CLI generation: Aurora does not support --storage-type or --multi-az
+  const cliSnippet = isAurora
+    ? `aws rds modify-db-instance \\
+  --db-instance-identifier ${inst.dbInstanceIdentifier} \\
+  --db-instance-class ${recommendedInstanceClass} \\
+  --no-apply-immediately`
+    : `aws rds modify-db-instance \\
   --db-instance-identifier ${inst.dbInstanceIdentifier} \\
   --db-instance-class ${recommendedInstanceClass} \\
   --storage-type ${recommendedStorageType} \\
@@ -444,6 +461,8 @@ export async function fetchLiveRdsInstances(
             const rec = calculateRdsRecommendations({
               dbInstanceIdentifier: identifier,
               engine,
+              engineVersion: db.EngineVersion || undefined,
+              dbClusterIdentifier: db.DBClusterIdentifier || undefined,
               instanceClass,
               storageType,
               allocatedStorageGb,

@@ -111,6 +111,7 @@ const ADVANCED_NAV_SECTIONS: NavSection[] = [
       { href: '/edge-optimizer', label: 'Edge & Latency Optimizer', icon: Globe, badge: 'Anycast', badgeColor: 'blue' },
       { href: '/storage-lens', label: 'S3 Storage Lens', icon: Database, badge: 'Lifecycle', badgeColor: 'amber' },
       { href: '/database-tuner', label: 'RDS & Dynamo Tuner', icon: Server, badge: 'Tuner', badgeColor: 'emerald' },
+      { href: '/rds-mysql', label: 'Aurora & RDS MySQL', icon: Database, badge: 'DBA', badgeColor: 'indigo' },
       { href: '/elasticache-tuner', label: 'ElastiCache Tuner', icon: HardDrive, badge: 'Redis', badgeColor: 'emerald' },
       { href: '/opensearch-tuner', label: 'OpenSearch Tuner', icon: Search, badge: 'Warm', badgeColor: 'amber' },
       { href: '/serverless-tuner', label: 'Serverless Tuner', icon: Zap, badge: 'Lambda', badgeColor: 'indigo' },

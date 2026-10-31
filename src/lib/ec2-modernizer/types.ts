@@ -41,7 +41,7 @@ export interface IngressConfig {
 }
 
 export interface WorkloadProfile {
-  osFamily: 'ubuntu' | 'amazon_linux' | 'debian' | 'rhel';
+  osFamily: 'ubuntu' | 'amazon_linux' | 'debian' | 'rhel' | 'windows';
   osVersion: string;
   primaryRuntime: 'nodejs' | 'python' | 'java' | 'golang' | 'docker' | 'legacy_x86';
   systemdServices: string[];

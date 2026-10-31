@@ -266,9 +266,16 @@ export async function fetchLiveS3Buckets(
           ? 0
           : Number(Math.max(0.01, rawStorageCost + requestCostEstimate).toFixed(2));
 
-        // Potential savings from Intelligent-Tiering / Lifecycle transitions + purging orphaned MPUs
+        // Realistic Intelligent-Tiering economics:
+        // Must factor in the AWS Intelligent-Tiering monitoring fee ($0.0025 per 1,000 objects)
+        // and 128 KB minimum eligibility threshold to prevent fee explosion on small objects!
         const canSaveFromTiering = !hasLifecycle && totalStorageGb >= 0.05;
-        const tieringSavings = canSaveFromTiering ? currentMonthlySpendUsd * 0.42 : 0;
+        const monthlyMonitoringFee = (totalObjectsCount / 1000) * 0.0025;
+        const avgObjectSizeBytes = totalObjectsCount > 0 ? totalStorageBytes / totalObjectsCount : 0;
+        const isEligibleForAutoTiering = avgObjectSizeBytes >= 128 * 1024 || totalStorageGb >= 10;
+        const grossTieringSavings = canSaveFromTiering && isEligibleForAutoTiering ? currentMonthlySpendUsd * 0.40 : 0;
+        const netTieringSavings = Math.max(0, grossTieringSavings - monthlyMonitoringFee);
+        const tieringSavings = netTieringSavings > 1.0 ? netTieringSavings : 0;
         const monthlySavingsUsd = Number(
           Math.min(currentMonthlySpendUsd, tieringSavings + incompleteMpuCostUsd + noncurrentVersionsCostUsd).toFixed(2)
         );
@@ -538,12 +545,12 @@ export async function fetchLiveEc2Fleet(
             summary: inst.PublicIpAddress ? `Public IPv4 (${inst.PublicIpAddress})` : 'Private VPC Subnet',
           },
           workload: {
-            osFamily: 'amazon_linux',
-            osVersion: '2023',
-            primaryRuntime: 'nodejs',
+            osFamily: (inst.Platform === 'windows' || (inst.PlatformDetails || '').toLowerCase().includes('windows')) ? 'windows' : 'amazon_linux',
+            osVersion: (inst.Platform === 'windows' || (inst.PlatformDetails || '').toLowerCase().includes('windows')) ? 'Windows Server' : '2023',
+            primaryRuntime: (inst.Platform === 'windows' || (inst.PlatformDetails || '').toLowerCase().includes('windows')) ? 'legacy_x86' : 'nodejs',
             systemdServices: [tagMap['Service'] || 'systemd-app'],
             packagesCount: 42,
-            hasProprietaryX86Binary: false,
+            hasProprietaryX86Binary: (inst.Platform === 'windows' || (inst.PlatformDetails || '').toLowerCase().includes('windows')),
             mountedVolumes: (inst.BlockDeviceMappings || [])
               .filter((m: any) => Boolean(m.Ebs?.VolumeId))
               .map((m: any) => {

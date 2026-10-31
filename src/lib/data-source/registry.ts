@@ -245,6 +245,17 @@ export const ROUTE_DATA_REGISTRY: Record<string, RouteRegistryEntry> = {
       model: 'Heuristic What-If Database Cost Reduction Engine',
     },
   },
+  '/api/rds-mysql': {
+    endpoint: '/api/rds-mysql',
+    name: 'Aurora & RDS MySQL DBA Studio & Query Optimizer',
+    dataType: 'GENERATED',
+    environment: 'LOCAL',
+    source: 'src/lib/rds-mysql/mysql-engine.ts',
+    delivery: 'IN_MEMORY',
+    details: {
+      model: 'Aurora Distributed Storage, Parameter Calculator & MySQL EXPLAIN Engine',
+    },
+  },
   '/api/forecast': {
     endpoint: '/api/forecast',
     name: 'Cost Forecast & Monte Carlo Projection',

@@ -63,6 +63,7 @@ export const PACK_DEFINITIONS: Record<FeaturePackId, FeaturePackDefinition> = {
     monthlyPriceUsd: 299,
     routes: [
       '/database-tuner',
+      '/rds-mysql',
       '/storage-lens',
       '/data-transfer',
       '/edge-optimizer',
@@ -149,6 +150,7 @@ export const LENS_ROUTES: Record<WorkspaceLens, string[]> = {
     '/k8s-autoscale',
     '/k8s-headroom',
     '/database-tuner',
+    '/rds-mysql',
     '/storage-lens',
     '/serverless-tuner',
     '/cleanup',
@@ -203,6 +205,7 @@ export const LENS_ROUTES: Record<WorkspaceLens, string[]> = {
     '/edge-optimizer',
     '/storage-lens',
     '/database-tuner',
+    '/rds-mysql',
     '/architecture',
     '/kubernetes',
     '/k8s-autoscale',

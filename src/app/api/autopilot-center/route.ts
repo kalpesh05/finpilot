@@ -115,6 +115,7 @@ export async function POST(req: Request) {
                 itemResult.message = `${itemResult.message} [${liveOutcome.awsMessage}]`;
               }
 
+              const isRealLiveSuccess = liveOutcome.executedLive && !liveOutcome.error;
               await db.remediationAction
                 .create({
                   data: {
@@ -123,8 +124,8 @@ export async function POST(req: Request) {
                     resourceId: target.resourceId,
                     resourceType: target.resourceType,
                     actionType: target.actionType,
-                    status: liveOutcome.error ? 'failed' : 'success',
-                    savingsUsd: liveOutcome.error ? 0 : target.monthlySavingsUsd,
+                    status: liveOutcome.error ? 'failed' : isRealLiveSuccess ? 'success' : 'playbook_generated',
+                    savingsUsd: isRealLiveSuccess ? target.monthlySavingsUsd : 0,
                     executedBy: 'user_autopilot_batch',
                     details: JSON.stringify({
                       title: target.title,
@@ -159,6 +160,7 @@ export async function POST(req: Request) {
           singleResult.message = `${singleResult.message} [${liveOutcome.awsMessage}]`;
         }
 
+        const isRealLiveSuccess = liveOutcome.executedLive && !liveOutcome.error;
         await db.remediationAction
           .create({
             data: {
@@ -167,8 +169,8 @@ export async function POST(req: Request) {
               resourceId: targetAction.resourceId,
               resourceType: targetAction.resourceType,
               actionType: targetAction.actionType,
-              status: liveOutcome.error ? 'failed' : 'success',
-              savingsUsd: liveOutcome.error ? 0 : targetAction.monthlySavingsUsd,
+              status: liveOutcome.error ? 'failed' : isRealLiveSuccess ? 'success' : 'playbook_generated',
+              savingsUsd: isRealLiveSuccess ? targetAction.monthlySavingsUsd : 0,
               executedBy: 'user_autopilot_single',
               details: JSON.stringify({
                 title: targetAction.title,

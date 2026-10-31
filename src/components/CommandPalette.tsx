@@ -311,6 +311,14 @@ export function CommandPalette({ isOpen: externalIsOpen, onClose: externalOnClos
       icon: <Server className="w-4 h-4 text-emerald-400" />,
       action: () => navigateTo('/database-tuner'),
     },
+    {
+      id: 'nav-rds-mysql',
+      category: 'Navigation',
+      label: 'Aurora & RDS MySQL DBA Studio & Query Optimizer',
+      description: 'MySQL EXPLAIN query analyzer, composite index generator, Aurora distributed storage, parameter group tuning, and zero-downtime DDL',
+      icon: <Database className="w-4 h-4 text-cyan-400" />,
+      action: () => navigateTo('/rds-mysql'),
+    },
     // Navigation - Infrastructure & K8s
     {
       id: 'nav-architecture',

@@ -33,18 +33,22 @@ export async function fetchCostAndUsageByService(
 ) {
   const ce = createCostExplorerClient(creds);
 
-  const endDate = new Date();
-  const startDate = new Date();
-  startDate.setDate(endDate.getDate() - daysBack);
+  const now = new Date();
+  // Cost Explorer TimePeriod.End is EXCLUSIVE. To include yesterday and today's finalized data, end must be tomorrow.
+  const tomorrow = new Date(now);
+  tomorrow.setDate(now.getDate() + 1);
+  const startDate = new Date(now);
+  startDate.setDate(now.getDate() - daysBack);
 
   const startStr = startDate.toISOString().split('T')[0];
-  const endStr = endDate.toISOString().split('T')[0];
+  const endStr = tomorrow.toISOString().split('T')[0];
 
   try {
     const snapshots: Array<{
       usageDate: string;
       serviceName: string;
       amountUsd: number;
+      unblendedCost: number;
     }> = [];
 
     let nextPageToken: string | undefined = undefined;
@@ -55,7 +59,7 @@ export async function fetchCostAndUsageByService(
           End: endStr,
         },
         Granularity: Granularity.DAILY,
-        Metrics: ['UnblendedCost'],
+        Metrics: ['AmortizedCost', 'UnblendedCost'],
         GroupBy: [
           {
             Type: 'DIMENSION',
@@ -71,12 +75,16 @@ export async function fetchCostAndUsageByService(
         const usageDate = resultByTime.TimePeriod?.Start || startStr;
         for (const group of resultByTime.Groups || []) {
           const serviceName = group.Keys?.[0] || 'Other';
-          const amountUsd = parseFloat(group.Metrics?.UnblendedCost?.Amount || '0');
-          if (amountUsd > 0.0001) {
+          const amortizedUsd = parseFloat(group.Metrics?.AmortizedCost?.Amount || '0');
+          const unblendedUsd = parseFloat(group.Metrics?.UnblendedCost?.Amount || '0');
+          // Standard FinOps: amountUsd reflects amortized consumption; fallback to unblended if 0
+          const amountUsd = amortizedUsd > 0.0001 ? amortizedUsd : unblendedUsd;
+          if (amountUsd > 0.0001 || unblendedUsd > 0.0001) {
             snapshots.push({
               usageDate,
               serviceName,
               amountUsd,
+              unblendedCost: unblendedUsd,
             });
           }
         }
@@ -127,12 +135,16 @@ export async function fetchCurrentMonthForecast(
   // End of current month / first of next month
   const nextMonthFirst = new Date(now.getFullYear(), now.getMonth() + 1, 1);
 
-  // If tomorrow is already next month, forecast for the following month
-  const startStr = tomorrow.toISOString().split('T')[0];
-  const endStr = nextMonthFirst.toISOString().split('T')[0];
-
+  // If tomorrow is already next month (e.g. on the last day of the month), forecast the upcoming month!
+  let startStr: string;
+  let endStr: string;
   if (tomorrow >= nextMonthFirst) {
-    return { meanValue: 0, lower: 0, upper: 0 };
+    const followingMonthFirst = new Date(now.getFullYear(), now.getMonth() + 2, 1);
+    startStr = nextMonthFirst.toISOString().split('T')[0];
+    endStr = followingMonthFirst.toISOString().split('T')[0];
+  } else {
+    startStr = tomorrow.toISOString().split('T')[0];
+    endStr = nextMonthFirst.toISOString().split('T')[0];
   }
 
   try {
@@ -141,7 +153,7 @@ export async function fetchCurrentMonthForecast(
         Start: startStr,
         End: endStr,
       },
-      Metric: Metric.UNBLENDED_COST,
+      Metric: Metric.AMORTIZED_COST,
       Granularity: Granularity.MONTHLY,
     });
 

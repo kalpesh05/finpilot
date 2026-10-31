@@ -88,6 +88,20 @@ export const TAB_GUIDES: Record<string, TabGuideInfo> = {
     tips: 'Converting RDS storage from io1 to gp3 requires zero reboot or downtime.',
   },
 
+  '/rds-mysql': {
+    title: 'Amazon Aurora & RDS MySQL Performance & DBA Studio',
+    subtitle: 'Deep-dive MySQL & Aurora DBA tuning, query EXPLAIN plan analyzer & parameter group calculator',
+    whatIsIt: 'An expert-level MySQL DBA workspace built for Amazon Aurora MySQL and Amazon RDS MySQL. It features an interactive SQL query analyzer with automated composite index generation, Aurora distributed 6-way storage quorum inspector, sub-10ms replica lag mechanics, engine parameter group calculator (Buffer Pool, Redo Log, Connections), and zero-downtime DDL runbooks.',
+    benefit: 'Enables developers and DBAs to solve slow queries, eliminate lock contention, prevent connection spikes via RDS Proxy, and save 20-40% on Aurora I/O storage fees.',
+    whenToUse: [
+      'When diagnosing slow MySQL queries, high CPU spikes, or missing composite indexes.',
+      'When deciding between Aurora Provisioned vs Aurora Serverless v2, or Standard vs I/O-Optimized storage.',
+      'When tuning MySQL engine variables (innodb_buffer_pool_size, redo log, max_connections).',
+      'When running schema migrations on large tables without taking locks.',
+    ],
+    tips: 'Use the SQL Query Tuner to paste queries and get instant EXPLAIN plan breakdowns with copyable CREATE INDEX ... ALGORITHM=INPLACE DDL.',
+  },
+
   '/storage-lens': {
     title: 'S3 Storage Lens & Lifecycle Autopilot',
     subtitle: 'Object tiering optimizer, incomplete upload cleanup, and archive rules',

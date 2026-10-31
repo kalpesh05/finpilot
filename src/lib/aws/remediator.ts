@@ -379,7 +379,7 @@ export async function undoRemediation(params: {
     rollbackCmd = parsed.rollbackCommand || '';
   } catch {}
 
-  // Reactivate recommendation
+  // Reactivate recommendation in database
   const matchingRec = await db.computeRecommendation.findFirst({
     where: {
       tenantId,
@@ -394,17 +394,44 @@ export async function undoRemediation(params: {
     }).catch(() => null);
   }
 
+  // Attempt live AWS rollback if connection and live credentials exist
+  let awsRollbackNote = '';
+  try {
+    const conn = await getPrimaryAwsConnection(tenantId);
+    if (conn && action.resourceType === 'EBS' && action.resourceId) {
+      const region = conn.primaryRegion || 'us-east-1';
+      let creds: any;
+      if (conn.roleArn.includes(':user/')) {
+        const parsed = JSON.parse(decryptString(conn.externalIdEncrypted));
+        creds = { accessKeyId: parsed.accessKeyId, secretAccessKey: parsed.secretAccessKey };
+      } else {
+        const assumed = await assumeCustomerRole(tenantId, conn.roleArn, conn.externalIdEncrypted);
+        creds = { accessKeyId: assumed.accessKeyId, secretAccessKey: assumed.secretAccessKey, sessionToken: assumed.sessionToken };
+      }
+      const ec2 = new EC2Client({ region, credentials: creds });
+      await ec2.send(new ModifyVolumeCommand({ VolumeId: action.resourceId, VolumeType: 'gp2' }));
+      awsRollbackNote = ' [AWS EC2 ModifyVolume reverted to gp2 live]';
+    }
+  } catch (awsErr: any) {
+    const errMsg = awsErr?.message || String(awsErr);
+    if (errMsg.includes('VolumeModificationRateExceeded') || errMsg.includes('cooldown')) {
+      awsRollbackNote = ` [AWS Elastic Volumes 6-hour cooldown active: Run rollback CLI command after cooldown: ${rollbackCmd}]`;
+    } else {
+      awsRollbackNote = ` [Manual CLI execution required: ${rollbackCmd}]`;
+    }
+  }
+
   // Update remediation log to undone
   await db.remediationAction.update({
     where: { id: remediationActionId },
     data: {
       status: 'undone',
-      details: `${action.details || ''} [ROLLED BACK at ${new Date().toISOString()}]`,
+      details: `${action.details || ''} [ROLLED BACK at ${new Date().toISOString()}]${awsRollbackNote}`,
     },
   }).catch(() => null);
 
   return {
     success: true,
-    message: `Successfully rolled back action for ${action.resourceId}. Rollback command recorded: ${rollbackCmd || 'Default rollback applied'}`,
+    message: `Rollback processed for ${action.resourceId}.${awsRollbackNote || ` Command recorded: ${rollbackCmd || 'Completed'}`}`,
   };
 }

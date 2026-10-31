@@ -159,25 +159,31 @@ export function getModernizationOptions(instance: Ec2InstanceInventory): {
     reasoning: 'Shares x86_64 instruction set. In-place modify-instance-attribute preserves boot EBS volume, private IP, and installed binaries without re-compilation.',
   };
 
+  const isWindows = instance.workload.osFamily === 'windows';
+
   const gravitonOption: ModernizationOption = {
     strategy: 'cross_arch_graviton',
     targetInstanceType: gravitonType,
     targetArch: 'arm64',
     targetFamily: 'graviton',
     targetMonthlyCostUsd: Math.round(gravitonMonthly * 100) / 100,
-    monthlySavingsUsd: Math.round(gravitonSavingsMonthly * 100) / 100,
-    savingsPercentage: gravitonSavingsPct,
-    performanceDelta: 'Up to +40% price-performance gain & higher L1/L2 cache throughput',
-    downtimeEstimate: 'Zero Downtime (Canary / Blue-Green cutover via Route 53 or ALB)',
-    complexity: 'medium',
+    monthlySavingsUsd: isWindows ? 0 : Math.round(gravitonSavingsMonthly * 100) / 100,
+    savingsPercentage: isWindows ? 0 : gravitonSavingsPct,
+    performanceDelta: isWindows
+      ? 'Incompatible (AWS Graviton does not support Windows Server)'
+      : 'Up to +40% price-performance gain & higher L1/L2 cache throughput',
+    downtimeEstimate: isWindows ? 'N/A' : 'Zero Downtime (Canary / Blue-Green cutover via Route 53 or ALB)',
+    complexity: isWindows ? 'high' : 'medium',
     canInPlaceModify: false,
-    reasoning: 'Requires ARM64 instance launch + state replication. AWS blocks modify-instance-attribute across CPU architectures. Delivers 20%+ direct cost savings.',
+    reasoning: isWindows
+      ? 'AWS Graviton (ARM64) does not support Windows Server AMIs or Microsoft OS licensing. Use in-place AMD (t3a/m6a/c6a) instead.'
+      : 'Requires ARM64 instance launch + state replication. AWS blocks modify-instance-attribute across CPU architectures. Delivers 20%+ direct cost savings.',
   };
 
   // Autonomous recommendation heuristic:
-  // If workload has proprietary closed-source x86 binaries -> Recommend AMD in-place
-  // If workload is nodejs, python, java, docker, golang -> Recommend Graviton for maximum savings
-  const recommended: MigrationStrategyType = instance.workload.hasProprietaryX86Binary
+  // If workload is Windows Server or has proprietary closed-source x86 binaries -> Recommend AMD in-place
+  // If workload is Linux (nodejs, python, java, docker, golang) -> Recommend Graviton for maximum savings
+  const recommended: MigrationStrategyType = (isWindows || instance.workload.hasProprietaryX86Binary)
     ? 'in_place_amd'
     : 'cross_arch_graviton';
 
