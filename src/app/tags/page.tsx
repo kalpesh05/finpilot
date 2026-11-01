@@ -24,7 +24,7 @@ const TAG_SUB_TABS = [
   { label: 'PR Tag Enforcer Bot', href: '/tag-enforcer', icon: Tag, badge: 'PR Bot', badgeColor: 'indigo' as const },
 ];
 
-export const revalidate = 0;
+export const revalidate = 30;
 
 export default async function TagAllocationPage() {
   let snapshots: any[] = [];

@@ -26,7 +26,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 
-export const revalidate = 0;
+export const revalidate = 30;
 
 interface ServicePageProps {
   params: {

@@ -503,6 +503,7 @@ export default function Sidebar({
                         <Link
                           key={item.href}
                           href={item.href}
+                          prefetch={false}
                           title={isCollapsed ? item.label : undefined}
                           aria-current={active ? 'page' : undefined}
                           className={`

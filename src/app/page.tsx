@@ -36,7 +36,7 @@ import LandingPage from '@/app/landing/page';
 import { generateCloudArchitectBriefing } from '@/lib/architect/architect-narrative';
 import { ArchitectExecutiveBriefing } from '@/components/ArchitectExecutiveBriefing';
 
-export const revalidate = 0;
+export const revalidate = 30;
 
 export default async function DashboardPage() {
   const session = await getOptionalSession();

@@ -22,7 +22,7 @@ const COMMITMENTS_SUB_TABS = [
   { label: 'SP Autopilot Engine', href: '/sp-autopilot', icon: Zap, badge: 'Auto', badgeColor: 'amber' as const },
 ];
 
-export const revalidate = 0;
+export const revalidate = 30;
 
 export default async function SavingsPlansPage() {
   let snapshots: any[] = [];

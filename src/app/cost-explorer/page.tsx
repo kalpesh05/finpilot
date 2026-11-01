@@ -3,8 +3,6 @@ import { PageHeader } from '@/components/PageHeader';
 import CostExplorerInteractiveView from '@/components/CostExplorerInteractiveView';
 import { LineChart } from 'lucide-react';
 
-export const revalidate = 0;
-
 export default function CostExplorerPage() {
   return (
     <div className="space-y-6 pb-20">
