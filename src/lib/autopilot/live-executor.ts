@@ -62,18 +62,33 @@ export async function executeLiveAwsAutopilotAction(
       case 'delete_orphan_ebs': {
         const ec2 = new EC2Client({ region, credentials });
         const volMatches = action.resourceId.match(/vol-[a-z0-9]+/g) || [];
+        const deletedVols: string[] = [];
         for (const volId of volMatches.slice(0, 3)) {
-          await ec2.send(
+          const snapRes = await ec2.send(
             new CreateSnapshotCommand({
               VolumeId: volId,
-              Description: 'FinPilot pre-deletion safety backup',
+              Description: `FinPilot automated pre-deletion safety backup for ${volId}`,
+              TagSpecifications: [
+                {
+                  ResourceType: 'snapshot',
+                  Tags: [
+                    { Key: 'CreatedBy', Value: 'FinPilot-SafetyGuard' },
+                    { Key: 'OriginalVolumeId', Value: volId },
+                    { Key: 'ExpiresAfter', Value: '30d' },
+                  ],
+                },
+              ],
             })
           );
+          if (!snapRes.SnapshotId) {
+            throw new Error(`Pre-deletion safety snapshot failed for volume ${volId}. Deletion aborted to prevent data loss.`);
+          }
           await ec2.send(new DeleteVolumeCommand({ VolumeId: volId }));
+          deletedVols.push(volId);
         }
         return {
           executedLive: true,
-          awsMessage: `AWS EC2: Created safety snapshot and cleaned ${volMatches.length || 1} unattached orphan volume(s).`,
+          awsMessage: `AWS EC2: Verified safety snapshots and cleaned ${deletedVols.length} unattached orphan volume(s).`,
         };
       }
 

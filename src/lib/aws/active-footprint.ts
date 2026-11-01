@@ -45,7 +45,7 @@ export const SERVICE_KEY_TO_ROUTES: Record<string, string[]> = {
   ec2: ['/ec2-autopilot', '/cleanup', '/savings-plans', '/sp-autopilot', '/devops'],
   ebs: ['/cleanup', '/ec2-autopilot'],
   s3: ['/storage-lens'],
-  rds: ['/database-tuner'],
+  rds: ['/database-tuner', '/rds-mysql'],
   dynamodb: ['/database-tuner'],
   lambda: ['/serverless-tuner'],
   elasticache: ['/elasticache-tuner'],

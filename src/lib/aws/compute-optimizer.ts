@@ -132,7 +132,7 @@ export async function fetchComputeOptimizerRecommendations(
               sizeGb: topOption?.configuration?.volumeSize,
               iops: topOption?.configuration?.volumeBaselineIOPS,
             },
-            estimatedMonthlySavingsUsd: Math.max(estimatedSavings, 8.5),
+            estimatedMonthlySavingsUsd: Math.round(estimatedSavings * 100) / 100,
             findingReason: `EBS volume ${volId} has provisioned IOPS/throughput exceeding actual utilization.`,
             cliPlaybook: `aws ec2 modify-volume --volume-id ${volId} --volume-type ${topOption?.configuration?.volumeType || 'gp3'}`,
             terraformPlaybook: `resource "aws_ebs_volume" "disk" {\n  type = "${topOption?.configuration?.volumeType || 'gp3'}"\n}`,
@@ -172,7 +172,7 @@ export async function fetchComputeOptimizerRecommendations(
             recommendedSpec: {
               memoryMb: topOption?.memorySize,
             },
-            estimatedMonthlySavingsUsd: Math.max(estimatedSavings, 12.0),
+            estimatedMonthlySavingsUsd: Math.round(estimatedSavings * 100) / 100,
             findingReason: `Lambda function ${funcName} is allocated ${item.currentMemorySize}MB but consumes less than ${topOption?.memorySize}MB during peak executions.`,
             cliPlaybook: `aws lambda update-function-configuration --function-name ${funcName} --memory-size ${topOption?.memorySize || 256}`,
             terraformPlaybook: `resource "aws_lambda_function" "fn" {\n  function_name = "${funcName}"\n  memory_size   = ${topOption?.memorySize || 256}\n}`,

@@ -9,9 +9,8 @@ export async function runCopilotTests() {
   delete process.env.GEMINI_API_KEY;
 
   try {
-    // Query tenant ID from DB
-    const tenant = await db.tenant.findFirst().catch(() => null);
-    const tenantId = tenant ? tenant.id : 'demo-tenant';
+    // Tenant ID for test run
+    const tenantId = 'demo-tenant';
 
     // Test 1: Anomaly Intent
     const spikeRes = await processCopilotQuery(tenantId, 'Why did our spend spike recently?');

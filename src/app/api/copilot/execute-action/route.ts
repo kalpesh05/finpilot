@@ -265,10 +265,23 @@ export async function POST(req: Request) {
             new CreateSnapshotCommand({
               VolumeId: parsed.targetResourceId,
               Description: `FinPilot Automated Pre-Deletion Safety Backup for ${parsed.targetResourceId}`,
+              TagSpecifications: [
+                {
+                  ResourceType: 'snapshot',
+                  Tags: [
+                    { Key: 'CreatedBy', Value: 'FinPilot' },
+                    { Key: 'PreDeletionBackup', Value: 'true' },
+                    { Key: 'OriginalVolumeId', Value: parsed.targetResourceId },
+                  ],
+                },
+              ],
             })
           );
-          if (snapRes.SnapshotId) backupReferenceId = snapRes.SnapshotId;
-          executionSteps.push(`Safety snapshot created (${backupReferenceId}). Executing DeleteVolumeCommand...`);
+          if (!snapRes.SnapshotId) {
+            throw new Error(`Pre-deletion safety snapshot failed for volume ${parsed.targetResourceId}. Volume deletion aborted.`);
+          }
+          backupReferenceId = snapRes.SnapshotId;
+          executionSteps.push(`Safety snapshot confirmed (${backupReferenceId}). Executing DeleteVolumeCommand...`);
           await ec2.send(new DeleteVolumeCommand({ VolumeId: parsed.targetResourceId }));
           liveSdkExecuted = true;
         } else if (parsed.actionType === 'release_eip') {
