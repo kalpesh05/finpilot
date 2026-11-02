@@ -134,6 +134,11 @@ export async function analyzeSavingsPlans(
   monthlyComputeSpendUsd?: number
 ): Promise<CommitmentAnalysisResult> {
   let liveCoveragePercent = currentCoveragePercent;
+  let liveSpRecommendation: {
+    hourlyCommit: number;
+    monthlySavings: number;
+    savingsPercent: number;
+  } | null = null;
 
   if (creds && (creds.accessKeyId || creds.secretAccessKey)) {
     try {
@@ -166,6 +171,32 @@ export async function analyzeSavingsPlans(
         );
         liveCoveragePercent = Math.round(totalPct / coverages.length);
       }
+
+      // Query live AWS Savings Plans purchase recommendation
+      try {
+        const lookback: LookbackPeriodInDays = daysBack <= 7 ? 'SEVEN_DAYS' : daysBack <= 30 ? 'THIRTY_DAYS' : 'SIXTY_DAYS';
+        const recRes = await ce.send(
+          new GetSavingsPlansPurchaseRecommendationCommand({
+            SavingsPlansType: 'COMPUTE_SP',
+            TermInYears: 'ONE_YEAR',
+            PaymentOption: 'NO_UPFRONT',
+            LookbackPeriodInDays: lookback,
+          })
+        );
+        const summary = recRes.SavingsPlansPurchaseRecommendation?.SavingsPlansPurchaseRecommendationSummary;
+        if (summary) {
+          const hourlyCommit = parseFloat(summary.HourlyCommitmentToPurchase || '0');
+          const monthlySavings = parseFloat(summary.EstimatedMonthlySavingsAmount || '0');
+          const savingsPercent = parseFloat(summary.EstimatedSavingsPercentage || '0');
+          if (hourlyCommit > 0 && monthlySavings > 0) {
+            liveSpRecommendation = {
+              hourlyCommit: Math.round(hourlyCommit * 100) / 100,
+              monthlySavings: Math.round(monthlySavings * 100) / 100,
+              savingsPercent: Math.round(savingsPercent * 10) / 10,
+            };
+          }
+        }
+      } catch {}
     } catch {}
   }
 
@@ -178,9 +209,20 @@ export async function analyzeSavingsPlans(
     0,
     normalizedMonthlySpend / HOURS_PER_MONTH - existingPendingRightSizingSavingsMonthlyUsd / HOURS_PER_MONTH
   );
-  return calculateCommitmentScenarios(
+  const baseResult = calculateCommitmentScenarios(
     computeEligibleHourly * HOURS_PER_MONTH,
     0,
     liveCoveragePercent
   );
+
+  // Overlay live AWS Cost Explorer recommendation if available
+  if (liveSpRecommendation && baseResult.scenarios.length > 0) {
+    baseResult.scenarios[0].recommendedHourlyCommitUsd = liveSpRecommendation.hourlyCommit;
+    baseResult.scenarios[0].estimatedMonthlySavingsUsd = liveSpRecommendation.monthlySavings;
+    baseResult.scenarios[0].estimatedAnnualSavingsUsd = Math.round(liveSpRecommendation.monthlySavings * 12 * 100) / 100;
+    baseResult.scenarios[0].discountPercent = Math.round(liveSpRecommendation.savingsPercent);
+    baseResult.scenarios[0].flexibilityDescription = `Live AWS Cost Explorer Recommendation (${daysBack}d lookback): Verified $${liveSpRecommendation.hourlyCommit}/hr commitment saves $${liveSpRecommendation.monthlySavings.toLocaleString()}/mo (${liveSpRecommendation.savingsPercent}% off On-Demand).`;
+  }
+
+  return baseResult;
 }
