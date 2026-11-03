@@ -20,9 +20,9 @@ const KNOWN_RESOURCES = [
   { id: 'vol-04f7e8a9b0c1d2e3', aliases: ['vol-04f7e8a9b0c1d2e3', 'vol-04f7e8a9', 'staging-redis-vol'] },
   { id: 'vol-05b6c7d8e9f0a1b2', aliases: ['vol-05b6c7d8e9f0a1b2', 'vol-05b6c7d8', 'temp-worker-scratch'] },
   { id: 'vol-06c7d8e9f0a1b2c3', aliases: ['vol-06c7d8e9f0a1b2c3', 'vol-06c7d8e9', 'qa-env-root-backup'] },
-  { id: 'eipalloc-07b9c812d4a', aliases: ['eipalloc-07b9c812d4a', '13.250.48.90'] },
-  { id: 'eipalloc-014ac293e8b', aliases: ['eipalloc-014ac293e8b', '18.141.22.105'] },
-  { id: 'eipalloc-098de714f3c', aliases: ['eipalloc-098de714f3c', '54.254.101.4'] },
+  { id: 'eipalloc-07b9c812d4a', aliases: ['eipalloc-07b9c812d4a', '198.51.100.20'] },
+  { id: 'eipalloc-014ac293e8b', aliases: ['eipalloc-014ac293e8b', '198.51.100.21'] },
+  { id: 'eipalloc-098de714f3c', aliases: ['eipalloc-098de714f3c', '198.51.100.22'] },
   { id: 'blogprod', aliases: ['blogprod'] },
   { id: 'jenkins', aliases: ['jenkins'] },
   { id: 'redis_server', aliases: ['redis_server', 'redis-server'] },
@@ -30,7 +30,7 @@ const KNOWN_RESOURCES = [
   { id: 'dev9server', aliases: ['dev9server', 'dev9'] },
   { id: 'prod-interface', aliases: ['prod-interface'] },
   { id: 'prodrds-db-restored-cluster', aliases: ['prodrds-db-restored-cluster', 'prodrds-db-replica-2', 'prodrds'] },
-  { id: 'stage9stackby-provisioned-cluster', aliases: ['stage9stackby-provisioned-cluster', 'stage9stackby'] },
+  { id: 'demo-provisioned-cluster', aliases: ['demo-provisioned-cluster', 'demo-cluster'] },
 ];
 
 /**

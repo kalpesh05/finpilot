@@ -210,8 +210,8 @@ export async function POST(req: Request) {
     const { mode = 'analyze', title = 'Server Remediation', code = '' } = body;
 
     const awsAuth = await getTenantAwsAuth(tenantId).catch(() => null);
-    const region = awsAuth?.region || 'ap-southeast-1';
-    const accountId = awsAuth?.accountId || '683398733618';
+    const region = awsAuth?.region || 'us-east-1';
+    const accountId = awsAuth?.accountId || '123456789012';
 
     const parsed = parseActionContext(title, code, region);
 

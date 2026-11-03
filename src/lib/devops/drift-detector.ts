@@ -108,7 +108,7 @@ export async function auditCloudDrift(tenantId: string): Promise<DriftAuditSumma
     severity: 'medium',
     financialImpactUsd: 28.50,
     expectedState: 'No IaC configuration found in any Git repository',
-    actualState: 'Created via AWS Web Console (Kalpesh IAM session) with no retention policy',
+    actualState: 'Created via AWS Web Console (Admin IAM session) with no retention policy',
     terraformImportCmd: 'terraform import aws_s3_bucket.ad_hoc_dump corp-ad-hoc-dump-2026',
     suggestedHcl: generateHclDefinition('aws_s3_bucket', 'corp-ad-hoc-dump-2026', 28.50),
     status: 'detected',

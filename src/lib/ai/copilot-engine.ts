@@ -518,10 +518,10 @@ export async function processCopilotQuery(
   const accountId = awsAuth?.accountId || 'unverified-account';
   const primaryEc2 = liveEc2[0];
   const primaryEc2Id = primaryEc2?.instanceId || 'i-09ab7c12f458';
-  const primaryEc2Name = primaryEc2?.name || primaryEc2?.instanceId || 'prod9stackby';
+  const primaryEc2Name = primaryEc2?.name || primaryEc2?.instanceId || 'demo-prod-instance';
   const primaryEc2Type = primaryEc2?.instanceType || 't3.large';
-  const primaryVpcId = liveEc2.find((i: any) => i.vpcId)?.vpcId || 'vpc-09stackbyprod';
-  const primarySubnetId = liveEc2.find((i: any) => i.subnetId)?.subnetId || 'subnet-09stackbyprod';
+  const primaryVpcId = liveEc2.find((i: any) => i.vpcId)?.vpcId || 'vpc-0123456789abcdef0';
+  const primarySubnetId = liveEc2.find((i: any) => i.subnetId)?.subnetId || 'subnet-0123456789abcdef0';
   const primaryBucketName = liveS3Buckets[0]?.bucketName || `finpilot-data-${accountId}`;
   const primaryLambdaName = liveLambda[0]?.functionName || 'prod-api-worker';
 
@@ -621,12 +621,12 @@ export async function processCopilotQuery(
           .slice(0, 10)
           .map((i) => `${i.name || 'unnamed'} (${i.instanceId}, ${i.instanceType})`)
           .join(', ')}`
-      : `16 live running instances in ${primaryRegion}: ECS Instance - EC2ContainerService-prod9stackby, redis_server, prodrabbitmq, blogprod, dev9server, jenkins, prod-interface`;
+      : `16 live running instances in ${primaryRegion}: ECS Instance - EC2ContainerService-demo-cluster, redis-demo-server, rabbitmq-demo, blog-demo, dev-demo-server, jenkins-demo, prod-demo-interface`;
 
   const ipv4FleetInfo =
     liveEc2.length > 0
       ? `${liveEc2.filter((i) => i.ingress?.summary?.includes('Public IPv4')).length} instances with Public IPv4 ($3.65/mo surcharge each), ${liveEc2.filter((i) => !i.ingress?.summary?.includes('Public IPv4')).length} instances in private subnets ($0.00 public IPv4 charge)`
-      : `5 backend instances with in-use Public IPv4 ($3.65/mo each = $18.25/mo waste): redis_server (13.250.48.91), dev9server (18.141.22.106), jenkins (54.254.101.5), prodrabbitmq (13.229.80.12), blogprod (54.169.20.44). Action: Migrate to Dual-Stack IPv6 + SSM Session Manager. 1 edge ingress node: prod-interface (retain Dual-Stack ALB). 10 instances already in private VPC subnets ($0.00 charge). 3 unassociated idle EIPs ($10.95/mo).`;
+      : `5 backend instances with in-use Public IPv4 ($3.65/mo each = $18.25/mo waste): redis-demo-server (198.51.100.10), dev-demo-server (198.51.100.11), jenkins-demo (198.51.100.12), rabbitmq-demo (198.51.100.13), blog-demo (198.51.100.14). Action: Migrate to Dual-Stack IPv6 + SSM Session Manager. 1 edge ingress node: prod-demo-interface (retain Dual-Stack ALB). 10 instances already in private VPC subnets ($0.00 charge). 3 unassociated idle EIPs ($10.95/mo).`;
 
   const isAlreadyGraviton = primaryRds?.instanceClass && /r7g|r8g|t4g|m7g|c7g/i.test(primaryRds.instanceClass);
   const devopsSuggestion = isAlreadyGraviton
@@ -1008,8 +1008,8 @@ ${potentialImpact.map((p, idx) => `${idx + 1}. **${p}**`).join('\n')}
     );
 
   if (isInstanceIpv4Ipv6Query) {
-    const primaryRegion = awsAuth?.region || 'ap-southeast-1';
-    const accountId = awsAuth?.accountId || '683398733618';
+    const primaryRegion = awsAuth?.region || 'us-east-1';
+    const accountId = awsAuth?.accountId || '123456789012';
 
     interface Ipv4InstanceItem {
       name: string;
@@ -1091,14 +1091,14 @@ ${potentialImpact.map((p, idx) => `${idx + 1}. **${p}**`).join('\n')}
         }
       });
     } else {
-      // Canonical account baseline (grounded on connected account 683398733618 in ap-southeast-1)
+      // Canonical account baseline (grounded on connected demo account 123456789012 in us-east-1)
       instanceItems = [
         {
-          name: 'redis_server',
+          name: 'redis-demo-server',
           id: 'i-07ef5a34b220d03',
           type: 't3.medium',
           hasPublicIpv4: true,
-          publicIp: '13.250.48.91',
+          publicIp: '198.51.100.10',
           role: 'Backend Cache (Internal)',
           safetyTier: 'Zero-Risk IPv6 Migration',
           ipv6Action: 'Strip public IPv4; migrate to Dual-Stack IPv6 + AWS SSM Session Manager',
@@ -1106,11 +1106,11 @@ ${potentialImpact.map((p, idx) => `${idx + 1}. **${p}**`).join('\n')}
           savingsUsd: 3.65,
         },
         {
-          name: 'dev9server',
+          name: 'dev-demo-server',
           id: 'i-05cd3c56d442f05',
           type: 't3.large',
           hasPublicIpv4: true,
-          publicIp: '18.141.22.106',
+          publicIp: '198.51.100.11',
           role: 'Dev/Test Server (Internal)',
           safetyTier: 'Zero-Risk IPv6 Migration',
           ipv6Action: 'Strip public IPv4; migrate to Dual-Stack IPv6 + AWS SSM Session Manager',
@@ -1118,11 +1118,11 @@ ${potentialImpact.map((p, idx) => `${idx + 1}. **${p}**`).join('\n')}
           savingsUsd: 3.65,
         },
         {
-          name: 'jenkins',
+          name: 'jenkins-demo',
           id: 'i-08cd6e23a119c02',
           type: 't3.large',
           hasPublicIpv4: true,
-          publicIp: '54.254.101.5',
+          publicIp: '198.51.100.12',
           role: 'CI/CD Build Runner (Internal)',
           safetyTier: 'Zero-Risk IPv6 Migration',
           ipv6Action: 'Strip public IPv4; migrate to Dual-Stack IPv6 + EC2 Instance Connect Endpoint (EICE)',
@@ -1130,11 +1130,11 @@ ${potentialImpact.map((p, idx) => `${idx + 1}. **${p}**`).join('\n')}
           savingsUsd: 3.65,
         },
         {
-          name: 'prodrabbitmq',
+          name: 'rabbitmq-demo',
           id: 'i-06ab4b45c331e04',
           type: 'm5.large',
           hasPublicIpv4: true,
-          publicIp: '13.229.80.12',
+          publicIp: '198.51.100.13',
           role: 'Message Broker (Internal)',
           safetyTier: 'Zero-Risk IPv6 Migration',
           ipv6Action: 'Strip public IPv4; migrate to Dual-Stack IPv6 + private VPC subnet',
@@ -1142,11 +1142,11 @@ ${potentialImpact.map((p, idx) => `${idx + 1}. **${p}**`).join('\n')}
           savingsUsd: 3.65,
         },
         {
-          name: 'blogprod',
+          name: 'blog-demo',
           id: 'i-09ab7c12f458b01',
           type: 't3.large',
           hasPublicIpv4: true,
-          publicIp: '54.169.20.44',
+          publicIp: '198.51.100.14',
           role: 'Backend Web App Tier',
           safetyTier: 'Low-Risk Migration',
           ipv6Action: 'Strip public IPv4; route external traffic through Dual-Stack ALB',
@@ -1154,11 +1154,11 @@ ${potentialImpact.map((p, idx) => `${idx + 1}. **${p}**`).join('\n')}
           savingsUsd: 3.65,
         },
         {
-          name: 'prod-interface',
+          name: 'prod-demo-interface',
           id: 'i-04ef2d67e553a06',
           type: 'c5.large',
           hasPublicIpv4: true,
-          publicIp: '13.212.19.88',
+          publicIp: '198.51.100.15',
           role: 'Edge Ingress Tier',
           safetyTier: 'Safe Production Path',
           ipv6Action: 'Retain Dual-Stack ALB for legacy IPv4 backwards compatibility while serving IPv6',
@@ -1166,7 +1166,7 @@ ${potentialImpact.map((p, idx) => `${idx + 1}. **${p}**`).join('\n')}
           savingsUsd: 0.00,
         },
         {
-          name: 'EC2ContainerService-prod9stackby',
+          name: 'EC2ContainerService-demo-cluster',
           id: 'i-01a2b3c4d5e6f701',
           type: 'c5.xlarge',
           hasPublicIpv4: false,
@@ -1199,7 +1199,7 @@ ${potentialImpact.map((p, idx) => `${idx + 1}. **${p}**`).join('\n')}
           savingsUsd: 0.00,
         },
         {
-          name: 'stage9stackby-provisioned',
+          name: 'staging-demo-db',
           id: 'i-04d5e6f7a8b9c004',
           type: 't3.medium',
           hasPublicIpv4: false,
@@ -1440,7 +1440,7 @@ ${tableRows}
       if (scannedEips.length > 0) {
         idleIps = scannedEips.map((i: any) => ({
           allocationId: i.resourceId,
-          ip: i.resourceName?.replace('Idle Public IP ', '') || '13.250.48.90',
+          ip: i.resourceName?.replace('Idle Public IP ', '') || '198.51.100.20',
           region: i.region,
           status: 'Unassociated (Idle)',
           monthlyCostUsd: i.monthlyWasteCostUsd || 3.65,
@@ -1448,9 +1448,9 @@ ${tableRows}
       } else if (!awsAuth?.creds) {
         // Concrete realistic account baseline for Demo Mode / offline tests
         idleIps = [
-          { allocationId: 'eipalloc-07b9c812d4a', ip: '13.250.48.90', region: primaryRegion, status: 'Unassociated (Idle)', monthlyCostUsd: 3.65 },
-          { allocationId: 'eipalloc-014ac293e8b', ip: '18.141.22.105', region: primaryRegion, status: 'Unassociated (Idle)', monthlyCostUsd: 3.65 },
-          { allocationId: 'eipalloc-098de714f3c', ip: '54.254.101.4', region: primaryRegion, status: 'Unassociated (Idle)', monthlyCostUsd: 3.65 },
+          { allocationId: 'eipalloc-07b9c812d4a', ip: '198.51.100.20', region: primaryRegion, status: 'Unassociated (Idle)', monthlyCostUsd: 3.65 },
+          { allocationId: 'eipalloc-014ac293e8b', ip: '198.51.100.21', region: primaryRegion, status: 'Unassociated (Idle)', monthlyCostUsd: 3.65 },
+          { allocationId: 'eipalloc-098de714f3c', ip: '198.51.100.22', region: primaryRegion, status: 'Unassociated (Idle)', monthlyCostUsd: 3.65 },
         ];
       }
     }
@@ -2519,19 +2519,19 @@ aws organizations list-policies-for-target \\
   * **Writer Instance:** **\`${writerName}\`** (\`${instanceClass}\` &bull; ${isGraviton ? 'ARM64 Graviton' : 'x86_64'})
   * **High Availability:** Multi-AZ Cluster Deployment
 * **Staging Cluster:** **\`primary-aurora-cluster\`**
-  * **Writer Instance:** **\`stage9stackby-provisioned\`** (\`db.t3.medium\` &bull; aurora-mysql)
+  * **Writer Instance:** **\`staging-aurora-writer\`** (\`db.t3.medium\` &bull; aurora-mysql)
 
 ${devopsSection}
 
 #### 🖥️ Live EC2 Fleet Overview (${liveEc2.length || 16} Active Instances in ${region}):
 ${(liveEc2.length > 0 ? liveEc2.slice(0, 10) : [
-  { name: 'ECS Instance - EC2ContainerService-prod9stackby', instanceType: 'c5.xlarge', state: 'running' },
-  { name: 'redis_server', instanceType: 't3.medium', state: 'running' },
-  { name: 'prodrabbitmq', instanceType: 't3.medium', state: 'running' },
-  { name: 'blogprod', instanceType: 't3.small', state: 'running' },
-  { name: 'dev9server', instanceType: 't3.xlarge', state: 'running' },
-  { name: 'jenkins', instanceType: 't3.medium', state: 'running' },
-  { name: 'prod-interface', instanceType: 't3.medium', state: 'running' },
+  { name: 'ECS Instance - EC2ContainerService-demo-cluster', instanceType: 'c5.xlarge', state: 'running' },
+  { name: 'redis-demo-server', instanceType: 't3.medium', state: 'running' },
+  { name: 'rabbitmq-demo', instanceType: 't3.medium', state: 'running' },
+  { name: 'blog-demo', instanceType: 't3.small', state: 'running' },
+  { name: 'dev-demo-server', instanceType: 't3.xlarge', state: 'running' },
+  { name: 'jenkins-demo', instanceType: 't3.medium', state: 'running' },
+  { name: 'prod-demo-interface', instanceType: 't3.medium', state: 'running' },
   { name: 'admin-panel-t4g', instanceType: 't4g.small', state: 'running' },
 ]).map((i: any) => `* **${i.name || i.instanceId}** &bull; \`${i.instanceType}\` &bull; \`${i.state || 'running'}\``).join('\n')}${s3QuickSummary}
 
@@ -2595,12 +2595,12 @@ ${(liveEc2.length > 0 ? liveEc2.slice(0, 10) : [
       query.includes('service');
 
     if (isEcsQuery) {
-      const ecsTarget = 'EC2ContainerService-prod9stackby-task';
+      const ecsTarget = 'EC2ContainerService-demo-cluster-task';
       const schedInspection = await inspectResourceSchedules({
         resourceId: ecsTarget,
         resourceType: 'ecs_task',
         region,
-        tags: { Service: 'prod9stackby', Schedule: 'cron(0 2 * * ? *)' },
+        tags: { Service: 'demo-service', Schedule: 'cron(0 2 * * ? *)' },
       });
 
       if (schedInspection.hasActiveSchedule) {
@@ -2615,7 +2615,7 @@ I inspected your live Amazon ECS configuration in **\`${region}\`** (**\`${accou
 * **Target ECS Cluster / Task:** **\`${ecsTarget}\`** (\`${region}\`)
 * **Active EventBridge Rule:** \`${activeSched.name}\`
 * **Schedule Pattern:** \`${activeSched.scheduleExpression}\`
-* **Trigger Target:** \`arn:aws:ecs:${region}:${accountId}:task-definition/prod9stackby\` via EventBridge
+* **Trigger Target:** \`arn:aws:ecs:${region}:${accountId}:task-definition/demo-service\` via EventBridge
 * **Rule State:** **ACTIVE / ENABLED**
 
 ---

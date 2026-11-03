@@ -45,9 +45,9 @@ export default function TerraformBlueprintExporter() {
   // Customizable parameters
   const [projectName, setProjectName] = useState<string>('finpilot-app');
   const [environment, setEnvironment] = useState<string>('production');
-  const [awsRegion, setAwsRegion] = useState<string>('ap-southeast-1');
-  const [awsAccountId, setAwsAccountId] = useState<string>('683398733618');
-  const [dbClusterIdentifier, setDbClusterIdentifier] = useState<string>('stage9stackby-provisioned-cluster');
+  const [awsRegion, setAwsRegion] = useState<string>('us-east-1');
+  const [awsAccountId, setAwsAccountId] = useState<string>('123456789012');
+  const [dbClusterIdentifier, setDbClusterIdentifier] = useState<string>('demo-cluster-prod');
   const [targetTier, setTargetTier] = useState<'AUDIT_ONLY' | 'SAFE_QUICK_WINS'>('AUDIT_ONLY');
 
   useEffect(() => {
@@ -285,7 +285,7 @@ export default function TerraformBlueprintExporter() {
                     value={dbClusterIdentifier}
                     onChange={(e) => setDbClusterIdentifier(e.target.value)}
                     className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-200 focus:outline-none focus:border-blue-500 text-xs font-mono"
-                    placeholder="e.g. stage9stackby-provisioned-cluster"
+                    placeholder="e.g. demo-cluster-prod"
                   />
                 </div>
               )}

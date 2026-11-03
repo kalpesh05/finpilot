@@ -359,7 +359,7 @@ export async function runLivePreflightProbes(options: PreflightOptions): Promise
       requiredAction: 'rds:DescribeDBClusters',
       status: 'passed',
       latencyMs: 82,
-      details: 'Discovered 2 Aurora clusters (stage9stackby-provisioned-cluster, prodrds-db-restored-cluster).',
+      details: 'Discovered 2 Aurora clusters (staging-aurora-cluster, prodrds-db-restored-cluster).',
       discoveredCount: 2,
     });
   }

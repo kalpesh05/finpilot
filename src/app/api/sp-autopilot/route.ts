@@ -20,8 +20,8 @@ export async function GET(req: Request) {
 
     return NextResponse.json({
       success: true,
-      awsAccountId: auth?.accountNumber || '683398733618',
-      awsAccountName: auth?.accountName || 'Production AWS Account',
+      awsAccountId: auth?.accountNumber || '123456789012',
+      awsAccountName: auth?.accountName || 'Demo AWS Account',
       ...result,
     });
   } catch (error: any) {
@@ -29,8 +29,8 @@ export async function GET(req: Request) {
     const result = simulateSavingsPlans('balanced', '1yr_partial_upfront');
     return NextResponse.json({
       success: true,
-      awsAccountId: '683398733618',
-      awsAccountName: 'Production AWS Account',
+      awsAccountId: '123456789012',
+      awsAccountName: 'Demo AWS Account',
       ...result,
     });
   }

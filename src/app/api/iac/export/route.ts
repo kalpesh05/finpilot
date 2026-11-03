@@ -18,11 +18,11 @@ export async function GET(req: Request) {
     const awsAuth = await getTenantAwsAuth(tenant.id).catch(() => null);
 
     const defaultParams: BlueprintParams = {
-      awsRegion: awsAuth?.region || 'ap-southeast-1',
-      awsAccountId: awsAuth?.accountId || '683398733618',
+      awsRegion: awsAuth?.region || 'us-east-1',
+      awsAccountId: awsAuth?.accountId || '123456789012',
       projectName: searchParams.get('project') || 'finpilot-app',
       environment: searchParams.get('env') || 'production',
-      dbClusterIdentifier: searchParams.get('dbCluster') || 'stage9stackby-provisioned-cluster',
+      dbClusterIdentifier: searchParams.get('dbCluster') || 'demo-cluster-prod',
       targetTier: (searchParams.get('tier') as any) || 'AUDIT_ONLY',
     };
 
@@ -51,11 +51,11 @@ export async function POST(req: Request) {
     const awsAuth = await getTenantAwsAuth(tenant.id).catch(() => null);
 
     const mergedParams: BlueprintParams = {
-      awsRegion: params?.awsRegion || awsAuth?.region || 'ap-southeast-1',
-      awsAccountId: params?.awsAccountId || awsAuth?.accountId || '683398733618',
+      awsRegion: params?.awsRegion || awsAuth?.region || 'us-east-1',
+      awsAccountId: params?.awsAccountId || awsAuth?.accountId || '123456789012',
       projectName: params?.projectName || 'finpilot-app',
       environment: params?.environment || 'production',
-      dbClusterIdentifier: params?.dbClusterIdentifier || 'stage9stackby-provisioned-cluster',
+      dbClusterIdentifier: params?.dbClusterIdentifier || 'demo-cluster-prod',
       targetTier: params?.targetTier || 'AUDIT_ONLY',
       cronStartHourUtc: params?.cronStartHourUtc,
       cronStopHourUtc: params?.cronStopHourUtc,

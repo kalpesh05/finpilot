@@ -1234,7 +1234,7 @@ export default function SettingsPage() {
                     AWS Infrastructure & Cost Optimization Audit
                   </div>
                   <div className="grid grid-cols-2 gap-2 text-[11px] font-mono text-slate-400 bg-slate-900/60 p-2.5 rounded-lg border border-slate-800/80">
-                    <div>Client Account: <span className="text-white">Prod-AWS (683398733618)</span></div>
+                    <div>Client Account: <span className="text-white">Demo-AWS (123456789012)</span></div>
                     <div>Prepared By: <span className="text-white">{supportEmail || 'Advisory Team'}</span></div>
                   </div>
                 </div>

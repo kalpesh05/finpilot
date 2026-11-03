@@ -138,7 +138,7 @@ export async function runForecastEngineTests() {
       baselineMonthlySpend: 2591.43,
       targetMonthlyBudget: 3000.0,
       isRealTelemetry: true,
-      telemetrySource: 'AWS Cost Explorer Telemetry (Account 683398733618)',
+      telemetrySource: 'AWS Cost Explorer Telemetry (Account 123456789012)',
     }
   );
   assert(realTelemetryForecast.baselineMonthlySpendUsd === 2591.43, 'Must match real detected spend $2,591.43');

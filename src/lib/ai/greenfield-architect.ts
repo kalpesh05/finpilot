@@ -431,7 +431,7 @@ export function isGreenfieldArchitectureQuery(query: string): boolean {
 /**
  * Generates an end-to-end Greenfield Architecture Blueprint response.
  */
-export function generateGreenfieldBlueprint(query: string, region: string = 'ap-southeast-1', accountId: string = '683398733618') {
+export function generateGreenfieldBlueprint(query: string, region: string = 'us-east-1', accountId: string = '123456789012') {
   const q = query.toLowerCase();
 
   let archetype = ARCHITECTURE_ARCHETYPES.saas;
