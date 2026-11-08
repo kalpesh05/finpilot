@@ -34,6 +34,7 @@ const K8S_SUB_TABS = [
 export default function KubernetesPage() {
   const [cluster, setCluster] = useState<KubernetesClusterSummary | null>(null);
   const [loading, setLoading] = useState(true);
+  const [hasContainerInsights, setHasContainerInsights] = useState(false);
   const [selectedWorkload, setSelectedWorkload] = useState<KubernetesWorkloadAllocation | null>(null);
 
   useEffect(() => {
@@ -43,6 +44,7 @@ export default function KubernetesPage() {
         const data = await res.json();
         if (data.cluster) {
           setCluster(data.cluster);
+          setHasContainerInsights(Boolean(data.hasContainerInsights));
           setSelectedWorkload(data.cluster.topWorkloads[0]);
         }
       } catch (err) {
@@ -93,7 +95,18 @@ export default function KubernetesPage() {
         title="EKS Pod-Level FinOps Engine"
         description="Break down monolithic EC2 node bills into granular per-namespace and per-pod unit economics. Identify overprovisioned resource requests and reclaim idle cluster capacity."
         rightWidget={
-          <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3 text-right space-y-0.5 shrink-0 font-mono text-xs">
+          <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3 text-right space-y-1 shrink-0 font-mono text-xs">
+            <div className="flex items-center justify-end gap-2 pb-1">
+              {hasContainerInsights ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                  <CheckCircle2 className="w-3 h-3" /> Live Container Insights
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-800 text-slate-400 border border-slate-700">
+                  Standard Telemetry
+                </span>
+              )}
+            </div>
             <div className="text-slate-400">Cluster: <span className="text-white font-bold">{cluster.clusterName}</span></div>
             <div className="text-slate-400">EKS Version: <span className="text-blue-400">{cluster.kubernetesVersion}</span></div>
             <div className="text-slate-400">Nodes: <span className="text-emerald-400">{cluster.nodeCount} instances</span></div>
@@ -127,7 +140,7 @@ export default function KubernetesPage() {
           value={`$${cluster.idleWasteUsd.toLocaleString()}`}
           icon={<AlertTriangle className="w-4 h-4" />}
           colorVariant="rose"
-          subtext="Unallocated node capacity (28%)"
+          subtext={`Unallocated capacity (${Math.round((cluster.idleWasteUsd / Math.max(1, cluster.totalMonthlySpendUsd)) * 100)}%)`}
         />
 
         <MetricCard

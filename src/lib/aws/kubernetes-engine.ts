@@ -49,12 +49,28 @@ export interface KubernetesClusterSummary {
 export function analyzeKubernetesCluster(
   totalEc2Spend: number,
   customClusterName?: string,
-  customVersion?: string
+  customVersion?: string,
+  liveInsights?: {
+    nodeCount?: number;
+    allocatedSpendUsd?: number;
+    idleWasteUsd?: number;
+    efficiencyScorePercent?: number;
+    namespaces?: KubernetesNamespaceAllocation[];
+    rightsizingWorkloads?: KubernetesWorkloadAllocation[];
+  }
 ): KubernetesClusterSummary {
   // Proportion of EC2 spend attributed to container clusters (typically 60-80% for modern cloud environments)
   const clusterTotalSpend = Math.max(Math.round(totalEc2Spend * 0.70 * 100) / 100, 1850);
-  const idleWaste = Math.round(clusterTotalSpend * 0.28 * 100) / 100;
-  const allocatedSpend = Math.round((clusterTotalSpend - idleWaste) * 100) / 100;
+  const idleWaste = liveInsights?.idleWasteUsd !== undefined
+    ? liveInsights.idleWasteUsd
+    : Math.round(clusterTotalSpend * 0.28 * 100) / 100;
+  const allocatedSpend = liveInsights?.allocatedSpendUsd !== undefined
+    ? liveInsights.allocatedSpendUsd
+    : Math.round((clusterTotalSpend - idleWaste) * 100) / 100;
+  const nodeCount = liveInsights?.nodeCount || 6;
+  const overallEfficiency = liveInsights?.efficiencyScorePercent !== undefined
+    ? liveInsights.efficiencyScorePercent
+    : 58;
 
   const namespaces: KubernetesNamespaceAllocation[] = [
     {
@@ -232,17 +248,27 @@ spec:
     expireAfter: 720h`,
   };
 
+  const finalNamespaces = liveInsights?.namespaces && liveInsights.namespaces.length > 0
+    ? liveInsights.namespaces
+    : namespaces;
+  const finalWorkloads = liveInsights?.rightsizingWorkloads && liveInsights.rightsizingWorkloads.length > 0
+    ? liveInsights.rightsizingWorkloads
+    : topWorkloads;
+
   return {
     clusterName: customClusterName || 'production-eks-cluster',
     kubernetesVersion: customVersion || '1.30.2',
     nodeGroupType: 'Amazon EKS Managed NodeGroup (m6i.xlarge)',
-    nodeCount: 6,
+    nodeCount,
     totalMonthlySpendUsd: clusterTotalSpend,
     allocatedSpendUsd: allocatedSpend,
     idleWasteUsd: idleWaste,
-    overallClusterEfficiencyPercent: 58,
-    namespaces,
-    topWorkloads,
-    karpenterOptimization,
+    overallClusterEfficiencyPercent: overallEfficiency,
+    namespaces: finalNamespaces,
+    topWorkloads: finalWorkloads,
+    karpenterOptimization: {
+      ...karpenterOptimization,
+      eligibleNodes: Math.max(1, Math.round(nodeCount * 0.7)),
+    },
   };
 }
