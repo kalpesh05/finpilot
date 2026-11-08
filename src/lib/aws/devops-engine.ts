@@ -57,6 +57,23 @@ export interface DevOpsEvaluationInput {
     environment?: string;
     publicIp?: string;
   }>;
+  autoScalingGroups?: Array<{
+    asgName: string;
+    minSize: number;
+    maxSize: number;
+    desiredCapacity: number;
+    region: string;
+    hasDynamicScalingPolicy?: boolean;
+    policyType?: string;
+    targetValue?: number;
+    instanceType?: string;
+    instanceCount?: number;
+    monthlySpendUsd?: number;
+    environment?: string;
+    mixedInstancesPolicyEnabled?: boolean;
+    onDemandBaseCapacity?: number;
+    onDemandPercentageAboveBaseCapacity?: number;
+  }>;
   
   // Databases
   rdsInstances?: Array<{
@@ -574,6 +591,90 @@ export function generateDevOpsInsights(resources: DevOpsEvaluationInput): DevOps
         cliPlaybook: `aws ec2 create-image --instance-id ${ec2.instanceId} --name "backup-${ec2.instanceId}-golden" --no-reboot`,
         terraformPlaybook: `resource "aws_autoscaling_group" "app_asg" {\n  name                = "app-self-healing-asg"\n  min_size            = 1\n  max_size            = 2\n  desired_capacity    = 1\n  vpc_zone_identifier = [aws_subnet.private_a.id, aws_subnet.private_b.id]\n  launch_template {\n    id      = aws_launch_template.app.id\n    version = "$Latest"\n  }\n}`,
         consolePlaybook: `1. Open EC2 Console > Instances > Select "${ec2.instanceId}".\n2. Actions > Image and templates > Create template from instance.\n3. Navigate to Auto Scaling Groups > Create Auto Scaling group.\n4. Select the template, assign multiple Availability Zones, and set Min=1, Max=2, Desired=1.`,
+      });
+    }
+  }
+
+  // =========================================================================
+  // 7B. COMPUTE & ARCHITECTURE: Static Scaling & Missing Target Tracking on ASGs
+  // (Bottlenecks 1.2 & 1.3: Static Scaling & Missing Spot Mix)
+  // =========================================================================
+  const asgList = [...(resources.autoScalingGroups || [])];
+
+  // If no explicit ASGs provided, synthesize from ec2Instances with asgName
+  if (asgList.length === 0 && resources.ec2Instances) {
+    const asgMap = new Map<string, typeof resources.ec2Instances>();
+    for (const inst of resources.ec2Instances) {
+      if (inst.asgName) {
+        const list = asgMap.get(inst.asgName) || [];
+        list.push(inst);
+        asgMap.set(inst.asgName, list);
+      }
+    }
+    for (const [asgName, insts] of asgMap.entries()) {
+      const count = insts.length;
+      const sample = insts[0];
+      const estimatedMonthlySpend = count * 248.0;
+      asgList.push({
+        asgName,
+        minSize: count,
+        maxSize: count,
+        desiredCapacity: count,
+        region: sample.region,
+        hasDynamicScalingPolicy: false,
+        instanceType: sample.instanceType,
+        instanceCount: count,
+        monthlySpendUsd: estimatedMonthlySpend,
+        environment: sample.environment,
+        mixedInstancesPolicyEnabled: false,
+      });
+    }
+  }
+
+  for (const asg of asgList) {
+    const isStatic = (asg.minSize === asg.maxSize && asg.minSize > 1) || asg.hasDynamicScalingPolicy === false;
+    if (isStatic) {
+      const count = asg.instanceCount || asg.desiredCapacity || 2;
+      const spend = asg.monthlySpendUsd || (count * 240);
+      const estimatedSavings = Math.round(spend * 0.35 * 100) / 100;
+      const recommendedMin = Math.max(1, Math.floor(asg.minSize / 2));
+      const recommendedMax = Math.max(asg.maxSize, count * 2);
+      const safeHclName = asg.asgName.replace(/[^a-zA-Z0-9_]/g, '_');
+
+      insights.push({
+        id: `insight-asg-static-${asg.asgName}`,
+        resourceId: asg.asgName,
+        resourceType: 'AUTO_SCALING_GROUP',
+        service: 'Amazon EC2 / Auto Scaling',
+        category: 'architecture',
+        pillar: 'compute_modernization',
+        title: `Replace Static Scaling with Metric-Driven Target Tracking on ${asg.asgName}`,
+        findingReason: `Auto Scaling Group "${asg.asgName}" is configured with static fixed capacity (Min=${asg.minSize}, Max=${asg.maxSize}, Desired=${asg.desiredCapacity}) and lacks dynamic metric-driven scaling policies. The fleet runs at 100% capacity 24/7 regardless of cyclical diurnal or weekend traffic troughs.`,
+        devopsRationale: `Traffic to web and API services drops 60–80% outside peak business hours. Static sizing leaves idle vCPUs burning retail hourly rates overnight. By decoupling Min and Max capacity (Min=${recommendedMin}, Max=${recommendedMax}) and binding an ASG Target Tracking policy (targeting 65% CPU + ALB Request Count), the fleet scales down automatically during off-peak windows, shaving ~35% off compute spend without SLA risk.`,
+        estimatedMonthlySavingsUsd: estimatedSavings,
+        riskLevel: 'low',
+        performanceImpact: 'Self-Adaptive Elasticity: Automated scale-out within 180s on traffic surges; automatic contract during troughs.',
+        blastRadius: 'Zero downtime. Adding dynamic target tracking policies does not interrupt running workloads or drop active connections.',
+        procedureSteps: [
+          `Analyze trailing 14-day CloudWatch CPUUtilization and Application Load Balancer RequestCountPerTarget metrics.`,
+          `Update ASG capacity boundaries: set Min=${recommendedMin}, Max=${recommendedMax}, Desired=${asg.desiredCapacity}.`,
+          `Create an AWS Auto Scaling Target Tracking policy targeting 65% ASGAverageCPUUtilization with 180s instance warmup.`,
+          `Optionally configure a Mixed Instances Policy (e.g. 30% On-Demand base, 70% Spot for spikes) to reduce burst capacity costs by up to 70%.`,
+          `Enable Target Group connection draining (deregistration_delay = 30s) to guarantee zero HTTP 502s on scale-in.`,
+        ],
+        pros: [
+          `Recovers ~$${estimatedSavings}/month in idle server runtime during low-traffic periods.`,
+          `Protects against traffic spikes by automatically launching nodes up to Max=${recommendedMax} during unexpected load surges.`,
+        ],
+        consAndCaveats: [
+          `Set estimated_instance_warmup between 180s and 300s to allow application boot and JIT warm-up before CloudWatch metrics influence scale decisions.`,
+          `Avoid combining Target Tracking with aggressive manual Step Scaling on the same metric to prevent scaling thrash.`,
+        ],
+        cliPlaybook: `aws autoscaling update-auto-scaling-group \\\n  --auto-scaling-group-name "${asg.asgName}" \\\n  --min-size ${recommendedMin} \\\n  --max-size ${recommendedMax}\n\naws autoscaling put-scaling-policy \\\n  --auto-scaling-group-name "${asg.asgName}" \\\n  --policy-name "dynamic-target-tracking-cpu65" \\\n  --policy-type TargetTrackingScaling \\\n  --target-tracking-configuration '{"PredefinedMetricSpecification":{"PredefinedMetricType":"ASGAverageCPUUtilization"},"TargetValue":65.0,"EstimatedInstanceWarmup":180}'`,
+        terraformPlaybook: `# Dynamic Target Tracking Policy for ${asg.asgName}\nresource "aws_autoscaling_policy" "dynamic_cpu_tracking" {\n  name                   = "target-tracking-cpu-65"\n  autoscaling_group_name = "${asg.asgName}"\n  policy_type            = "TargetTrackingScaling"\n  estimated_instance_warmup = 180\n\n  target_tracking_configuration {\n    predefined_metric_specification {\n      predefined_metric_type = "ASGAverageCPUUtilization"\n    }\n    target_value = 65.0\n  }\n}\n\n# Optional: Mixed Instances Policy (30% On-Demand Base, 70% Spot)\n# Updates launch template to leverage Spot pricing for dynamic scale-out nodes\n# aws_autoscaling_group.${safeHclName}: set mixed_instances_policy with on_demand_percentage_above_base_capacity = 30`,
+        consolePlaybook: `1. Open EC2 Console > Auto Scaling Groups > Select "${asg.asgName}".\n2. In Details, click "Edit", set Minimum Capacity to ${recommendedMin} and Maximum Capacity to ${recommendedMax} > Update.\n3. Navigate to "Automatic scaling" tab > Click "Create dynamic scaling policy".\n4. Policy type: "Target tracking scaling", Metric type: "Average CPU utilization", Target value: 65% > Create.`,
+        verificationCmd: `aws autoscaling describe-policies --auto-scaling-group-name "${asg.asgName}" --query "ScalingPolicies[*].[PolicyName,PolicyType,TargetTrackingConfiguration.TargetValue]"`,
+        rollbackPlaybook: `aws autoscaling delete-policy --auto-scaling-group-name "${asg.asgName}" --policy-name "dynamic-target-tracking-cpu65"`,
       });
     }
   }
