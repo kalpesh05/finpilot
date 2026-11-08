@@ -439,6 +439,19 @@ export async function getAwsServiceOriginInventory(tenantId: string): Promise<Se
       region: r.region,
     }));
 
+  const asgResources = discoveredResources
+    .filter(r => r.serviceKey === 'asg' || r.serviceKey === 'autoscaling')
+    .map(r => ({
+      asgName: r.name,
+      minSize: r.specs.minSize ?? 4,
+      maxSize: r.specs.maxSize ?? 4,
+      desiredCapacity: r.specs.desiredCapacity ?? 4,
+      region: r.region,
+      hasDynamicScalingPolicy: r.specs.hasDynamicScalingPolicy ?? false,
+      monthlySpendUsd: r.monthlyCostUsd,
+      environment: r.specs.environment || 'production',
+    }));
+
   evalInput = {
     gp2Volumes: gp2Vols,
     unattachedVolumes: unattachedVols,
@@ -451,6 +464,7 @@ export async function getAwsServiceOriginInventory(tenantId: string): Promise<Se
     cloudWatchLogGroupsNeverExpire: cwList,
     s3BucketsWithoutLifecycle: s3List,
     lambdaFunctions: lambdaList,
+    autoScalingGroups: asgResources.length > 0 ? asgResources : undefined,
   };
 
   const devopsInsights = generateDevOpsInsights(evalInput);

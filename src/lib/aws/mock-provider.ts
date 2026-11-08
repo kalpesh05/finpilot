@@ -179,6 +179,21 @@ export async function seedDemoDataset(tenantId: string) {
         region: 'us-east-1',
       },
     ],
+    autoScalingGroups: [
+      {
+        asgName: 'prod-api-asg',
+        minSize: 4,
+        maxSize: 4,
+        desiredCapacity: 4,
+        region: 'us-east-1',
+        hasDynamicScalingPolicy: false,
+        instanceType: 'c5.2xlarge',
+        instanceCount: 4,
+        monthlySpendUsd: 992.0,
+        environment: 'production',
+        mixedInstancesPolicyEnabled: false,
+      },
+    ],
   });
 
   for (const ins of devopsInsights) {

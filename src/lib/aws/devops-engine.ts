@@ -611,7 +611,7 @@ export function generateDevOpsInsights(resources: DevOpsEvaluationInput): DevOps
         asgMap.set(inst.asgName, list);
       }
     }
-    for (const [asgName, insts] of asgMap.entries()) {
+    asgMap.forEach((insts, asgName) => {
       const count = insts.length;
       const sample = insts[0];
       const estimatedMonthlySpend = count * 248.0;
@@ -628,7 +628,7 @@ export function generateDevOpsInsights(resources: DevOpsEvaluationInput): DevOps
         environment: sample.environment,
         mixedInstancesPolicyEnabled: false,
       });
-    }
+    });
   }
 
   for (const asg of asgList) {
