@@ -7,7 +7,9 @@ export async function runPhase3DeterministicCopilotTests() {
   console.log('  🧪 Running Phase 3: Deterministic LLM Copilot & Zero-Hallucination Tests...');
 
   const savedKey = process.env.GEMINI_API_KEY;
+  const savedGroq = process.env.GROQ_API_KEY;
   delete process.env.GEMINI_API_KEY;
+  delete process.env.GROQ_API_KEY;
 
   try {
     // Setup tenant
@@ -97,5 +99,6 @@ export async function runPhase3DeterministicCopilotTests() {
     console.log('  ✅ Phase 3: Deterministic LLM Copilot & Zero-Hallucination Tests Passed!');
   } finally {
     if (savedKey) process.env.GEMINI_API_KEY = savedKey;
+    if (savedGroq) process.env.GROQ_API_KEY = savedGroq;
   }
 }

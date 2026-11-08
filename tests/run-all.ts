@@ -58,12 +58,14 @@ import { runModularAiSystemTests } from './modular-ai-system.test';
 import { runAgentTelemetryTests } from './agent-telemetry.test';
 import { runEvalGoldenSetTests } from './eval-golden-set.test';
 import { runPricingRadarTests } from './pricing-radar.test';
+import { runCopilotManifestoSpecTests } from './copilot-manifesto-spec.test';
 import { runGitOpsPrEngineTests } from './gitops-pr-engine.test';
 import { runCanaryEngineTests } from './canary-engine.test';
 import { runRuntimeCompatibilityTests } from './runtime-compatibility.test';
 import { runSleepWakeSchedulerTests } from './sleep-wake-scheduler.test';
 import { runCircuitBreakerTests } from './circuit-breaker.test';
 import { runArchitectureAndReportsTests } from './architecture-and-reports.test';
+import { runVirtualArchitectPipelineTests } from './virtual-architect-pipeline.test';
 
 async function main() {
   const startTime = Date.now();
@@ -136,10 +138,15 @@ async function main() {
     await runSleepWakeSchedulerTests();
     await runCircuitBreakerTests();
     await runArchitectureAndReportsTests();
+    await runVirtualArchitectPipelineTests();
+    await runCopilotManifestoSpecTests();
 
     const elapsed = Date.now() - startTime;
     console.log('\n=============================================================');
     console.log(`🎉 ALL TEST SUITES PASSED! (${elapsed}ms)`);
+    console.log('   • Virtual Principal Cloud Architect 3-Step Pipeline: 100% Validated');
+    console.log('   • Natural Semantic Parser & Multi-Agent Inference Engine: 100% Validated');
+    console.log('   • System Topology Diagram & Autonomous ERD Pipeline: 100% Validated');
     console.log('   • Architecture Dynamic Topology & Reports Audit Engine: 100% Validated');
     console.log('   • Real-Time Runaway Spend Circuit Breaker Engine: 100% Validated');
     console.log('   • Dev/Staging Off-Hours Sleep/Wake Scheduler Engine: 100% Validated');

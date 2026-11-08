@@ -1,21 +1,38 @@
 # SERVICE SKILL: Amazon DynamoDB (NoSQL Database)
 
 ## Core Economics & Cost Drivers
-1. **Billing Modes:**
-   - **On-Demand (Pay-per-request):** \$1.25 per million write request units (WRU), \$0.25 per million read request units (RRU). Ideal for unpredictable, spiky traffic or early-stage products.
-   - **Provisioned Mode with Auto-Scaling:** Ideal for steady, predictable baselines. 5x–7x cheaper than on-demand when utilization is sustained above 50%.
-2. **Storage Classes:**
-   - Standard: \$0.25/GB-month.
-   - Standard-Infrequent Access (Standard-IA): 60% cheaper storage (\$0.10/GB-month) for tables storing logs or historical records where storage dominates over throughput.
+1. **Database Engine Matching (Rule Framework 02):**
+   - **Key-Value & Session Caching Mandate:** If an architecture requires pure key-value lookups, user session caching, or unstructured metadata storage, flag any recommendation for a heavy relational RDS PostgreSQL/MySQL instance. Enforce high-speed **Amazon DynamoDB with On-Demand capacity scaling**.
+   - *Justification:* DynamoDB On-Demand charges \$0.00 during idle periods with sub-10ms latency, zero connection pool limits, zero maintenance windows, and zero server provisioning overhead.
+2. **Capacity Billing Modes:**
+   - **On-Demand (Pay-Per-Request):** \$1.25/M write request units, \$0.25/M read request units. Best for unpredictable or spiky workloads.
+   - **Provisioned with Auto-Scaling:** 5x–7x cheaper than On-Demand when baseline utilization is steady and sustained above 50%.
+3. **Storage Tiering:**
+   - Standard-Infrequent Access (Standard-IA) cuts storage by 60% (\$0.10/GB-mo vs \$0.25/GB-mo) for historical tables.
 
-## Traps & Operational Pitfalls
-- **Hot Partitions:** Poor partition key design channeling 90% of requests into a single partition key, triggering provisioned throughput throttles while overall table capacity sits idle.
-- **Forgotten Time-To-Live (TTL):** Tables accumulating millions of expired session rows or telemetry data without native TTL enabled. Native DynamoDB TTL deletes expired items at zero write capacity cost.
-- **Global Tables Multi-Region Overhead:** Enabling Global Tables replicates every single write to replica regions at full replicated write rates.
+## Traps & Security Constraints
+- **Public Subnet Exposure Mandate:** DynamoDB is a managed AWS service accessed securely via IAM Roles and AWS SigV4, or privately inside VPCs via **Gateway VPC Endpoints** (`com.amazonaws.<region>.dynamodb`) at zero data transfer cost. Never expose database access keys publicly.
+- **Forgotten Time-To-Live (TTL):** Accumulating expired session records without native TTL enabled. Native TTL purges expired items automatically at \$0 write capacity cost.
 
-## Quick CLI Command (Enable Native TTL)
-```bash
-aws dynamodb update-time-to-live \
-  --table-name UserSessions \
-  --time-to-live-specification "Enabled=true, AttributeName=expiresAt"
+## Production-Ready IaC (On-Demand DynamoDB with TTL)
+```hcl
+resource "aws_dynamodb_table" "sessions_table" {
+  name         = "user-sessions"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "session_id"
+
+  attribute {
+    name = "session_id"
+    type = "S"
+  }
+
+  ttl {
+    attribute_name = "expires_at"
+    enabled        = true
+  }
+
+  point_in_time_recovery {
+    enabled = true
+  }
+}
 ```

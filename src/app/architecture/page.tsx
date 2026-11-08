@@ -31,8 +31,11 @@ import { PageHeader } from '@/components/PageHeader';
 import { ActionButton } from '@/components/ActionButton';
 import { CodeBlock } from '@/components/CodeBlock';
 import TopologyGraphCanvas from '@/components/TopologyGraphCanvas';
+import VirtualArchitectStudio from '@/components/architect/VirtualArchitectStudio';
+import { Sparkles } from 'lucide-react';
 
 export default function ArchitecturePage() {
+  const [architectMode, setArchitectMode] = useState<'blueprint' | 'live_topology'>('blueprint');
   const [topology, setTopology] = useState<ArchitectureTopology | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedNode, setSelectedNode] = useState<TopologyNode | null>(null);
@@ -150,73 +153,122 @@ export default function ArchitecturePage() {
 
   return (
     <div className="space-y-8 tabular-nums">
-      {/* Header Banner */}
-      <PageHeader
-        badge="Interactive Architecture Topology & Cost Map"
-        badgeIcon={<Network className="w-3.5 h-3.5" />}
-        badgeVariant="blue"
-        title="Live Cloud Cost Topology"
-        description="Visual map of connected AWS network, compute, and database components with real-time monthly dollar cost overlays and actionable optimization playbooks."
-        rightWidget={
-          <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-4 text-right space-y-0.5 shrink-0">
-            <span className="text-[11px] font-semibold text-slate-400">Total Monthly Topology Spend</span>
-            <div className="text-2xl font-black text-white font-mono tabular-nums">
-              ${topology.totalMonthlyArchitectureCost.toLocaleString()}
-            </div>
-            <span className="text-[10px] text-emerald-400 font-semibold">{topology.nodes.length} Connected Infrastructure Nodes</span>
-          </div>
-        }
-      >
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-900 border border-slate-800 text-xs">
-            <button
-              type="button"
-              onClick={() => setViewMode('graph')}
-              className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-md font-medium transition-colors ${
-                viewMode === 'graph'
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <Network className="w-3.5 h-3.5" />
-              <span>Interactive Graph</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('swimlanes')}
-              className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-md font-medium transition-colors ${
-                viewMode === 'swimlanes'
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>Layer Swimlanes</span>
-            </button>
-          </div>
-
-          <ActionButton
-            variant="secondary"
-            size="sm"
-            onClick={() => setShowExportModal(true)}
-            icon={<Share2 className="w-3.5 h-3.5" />}
+      {/* Mode Switcher: Virtual Principal Architect vs Live Fleet Topology */}
+      <div className="flex flex-wrap items-center justify-between border-b border-slate-800 pb-4 gap-3">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setArchitectMode('blueprint')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
+              architectMode === 'blueprint'
+                ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/20 ring-1 ring-blue-400'
+                : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+            }`}
           >
-            Export Mermaid
-          </ActionButton>
+            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+            <span>Virtual Principal Architect (Prompt-to-Architecture & ERD)</span>
+          </button>
 
-          {isLiveAws ? (
-            <span className="text-[11px] font-bold bg-blue-500/20 text-blue-300 border border-blue-500/40 px-3 py-1.5 rounded-lg flex items-center gap-1.5">
-              <Check className="w-3.5 h-3.5 text-emerald-400" />
-              Live AWS Account ({region})
+          <button
+            type="button"
+            onClick={() => setArchitectMode('live_topology')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
+              architectMode === 'live_topology'
+                ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/20 ring-1 ring-blue-400'
+                : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+            }`}
+          >
+            <Network className="w-3.5 h-3.5" />
+            <span>Live Account Fleet Topology</span>
+          </button>
+        </div>
+
+        <div className="text-xs text-slate-400 hidden sm:flex items-center gap-2">
+          {architectMode === 'blueprint' ? (
+            <span className="flex items-center gap-1.5 text-blue-400 font-medium bg-blue-500/10 px-2.5 py-1 rounded-md border border-blue-500/20">
+              <Sparkles className="w-3 h-3" />
+              3-Step "Dot-Connecting" Pipeline Active
             </span>
           ) : (
-            <span className="text-[11px] font-bold bg-slate-900 border border-slate-800 text-slate-300 px-3 py-1.5 rounded-lg flex items-center gap-1.5">
-              <Globe className="w-3.5 h-3.5 text-blue-400" />
-              Verified Architecture Reference ({region})
+            <span className="flex items-center gap-1.5 text-emerald-400 font-medium bg-emerald-500/10 px-2.5 py-1 rounded-md border border-emerald-500/20">
+              <Check className="w-3 h-3" />
+              Connected AWS Live Telemetry
             </span>
           )}
         </div>
-      </PageHeader>
+      </div>
+
+      {architectMode === 'blueprint' ? (
+        <VirtualArchitectStudio />
+      ) : (
+        <>
+          {/* Header Banner */}
+          <PageHeader
+            badge="Interactive Architecture Topology & Cost Map"
+            badgeIcon={<Network className="w-3.5 h-3.5" />}
+            badgeVariant="blue"
+            title="Live Cloud Cost Topology"
+            description="Visual map of connected AWS network, compute, and database components with real-time monthly dollar cost overlays and actionable optimization playbooks."
+            rightWidget={
+              <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-4 text-right space-y-0.5 shrink-0">
+                <span className="text-[11px] font-semibold text-slate-400">Total Monthly Topology Spend</span>
+                <div className="text-2xl font-black text-white font-mono tabular-nums">
+                  ${topology.totalMonthlyArchitectureCost.toLocaleString()}
+                </div>
+                <span className="text-[10px] text-emerald-400 font-semibold">{topology.nodes.length} Connected Infrastructure Nodes</span>
+              </div>
+            }
+          >
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-900 border border-slate-800 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('graph')}
+                  className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-md font-medium transition-colors ${
+                    viewMode === 'graph'
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Network className="w-3.5 h-3.5" />
+                  <span>Interactive Graph</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('swimlanes')}
+                  className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-md font-medium transition-colors ${
+                    viewMode === 'swimlanes'
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>Layer Swimlanes</span>
+                </button>
+              </div>
+
+              <ActionButton
+                variant="secondary"
+                size="sm"
+                onClick={() => setShowExportModal(true)}
+                icon={<Share2 className="w-3.5 h-3.5" />}
+              >
+                Export Mermaid
+              </ActionButton>
+
+              {isLiveAws ? (
+                <span className="text-[11px] font-bold bg-blue-500/20 text-blue-300 border border-blue-500/40 px-3 py-1.5 rounded-lg flex items-center gap-1.5">
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  Live AWS Account ({region})
+                </span>
+              ) : (
+                <span className="text-[11px] font-bold bg-slate-900 border border-slate-800 text-slate-300 px-3 py-1.5 rounded-lg flex items-center gap-1.5">
+                  <Globe className="w-3.5 h-3.5 text-blue-400" />
+                  Verified Architecture Reference ({region})
+                </span>
+              )}
+            </div>
+          </PageHeader>
 
       {/* Layer Cost Summary Row */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
@@ -441,6 +493,8 @@ export default function ArchitecturePage() {
           )}
         </div>
       </div>
+      </>
+      )}
 
       {/* Export Mermaid Diagram Modal */}
       {showExportModal && (

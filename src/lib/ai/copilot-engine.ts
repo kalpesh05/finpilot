@@ -29,6 +29,7 @@ import {
   buildMemoryAuditResponse,
   resolveSpecificUserAsk,
 } from '@/lib/ai/query-specific-resolver';
+import { validateAndEnforceCopilotResponse } from '@/lib/ai/response-validator';
 
 export interface BlastRadiusCard {
   targetResourceId: string;
@@ -202,8 +203,9 @@ async function tryExternalLLM(
 ): Promise<CopilotResponse | null> {
   const geminiKey = process.env.GEMINI_API_KEY;
   const openAiKey = process.env.OPENAI_API_KEY;
+  const groqKey = process.env.GROQ_API_KEY;
 
-  if (!geminiKey && !openAiKey) {
+  if (!geminiKey && !openAiKey && !groqKey) {
     return null;
   }
 
@@ -246,7 +248,23 @@ CRITICAL INSTRUCTION - ZERO CLI READ COMMANDS, EXHAUSTIVE MICRO-SAVINGS & STRICT
    - When asked about instances using IPv4 and IPv6 migration (even with user typos like "insatce"), NEVER treat all compute instances as identical or claim they all need migration.
    - Distinguish the 5 backend instances paying the $0.005/hr ($3.65/mo) AWS Public IPv4 surcharge (redis_server, dev9server, jenkins, prodrabbitmq, blogprod) which save $18.25/mo ($219/yr) by stripping public IPv4 and moving to Dual-Stack IPv6 + AWS SSM Session Manager / EICE.
    - Distinguish the edge ingress node (prod-interface) which safely retains Dual-Stack ALB for IPv4 client backwards compatibility.
-   - Explicitly note that the remaining instances are already in private subnets paying $0.00 public IPv4 surcharge.`;
+   - Explicitly note that the remaining instances are already in private subnets paying $0.00 public IPv4 surcharge.
+10. MANDATORY RESPONSE GENERATION STRUCTURE (RULE FRAMEWORK 05 & SPECIFICATION):
+You must format your response with these exact 5 structural sections:
+[SUMMARY DESIGN]
+A concise 1-2 sentence statement highlighting the optimized state.
+
+[ARCHITECTURAL REASONING]
+Explanation of performance, reliability, and cost trade-offs (e.g. Graviton overrides, decoupled gp3 baseline 3k IOPS, private isolated subnets, Gateway VPC endpoints).
+
+[DIAGRAM BLOCK]
+Syntactically sound Mermaid.js markup (\`\`\`mermaid ... \`\`\`) with valid graph directions (graph TD / LR), localized node IDs without illegal spatial punctuation, and bracketed node labels (e.g. id1["Component"]).
+
+[INFRASTRUCTURE CODE / CHECKS]
+Copy-pasteable AWS CLI or Terraform declarations with live connected account IDs.
+
+[FINANCIAL IMPACT ROI]
+Quantifiable ROI breakdown showing dollar and percentage savings mapping.`;
 
   const systemInstruction = `${modularContext.systemPrompt}\n\n---\n${deterministicContextSummary}\n\n---\n${strictAntiCliConstraint}`;
 
@@ -365,7 +383,107 @@ CRITICAL INSTRUCTION - ZERO CLI READ COMMANDS, EXHAUSTIVE MICRO-SAVINGS & STRICT
       }
     }
 
-    // 2. OpenAI Provider (GPT-4o / GPT-4o-mini Multimodal Vision support)
+    // 2. Groq High-Speed LPU Provider (Llama 3.3 70B Versatile / Llama 3.1 70B)
+    if (groqKey) {
+      try {
+        const groqMessages: any[] = [{ role: 'system', content: systemInstruction }];
+        if (history && history.length > 0) {
+          for (const msg of history.slice(-6)) {
+            groqMessages.push({
+              role: msg.sender === 'user' ? 'user' : 'assistant',
+              content: msg.text,
+            });
+          }
+        }
+
+        let userPrompt = prompt;
+        if (attachments && attachments.length > 0) {
+          for (const att of attachments) {
+            if (att.type === 'file' && att.dataUrl) {
+              const base64Idx = att.dataUrl.indexOf(';base64,');
+              if (base64Idx !== -1) {
+                try {
+                  const decodedText = Buffer.from(att.dataUrl.slice(base64Idx + 8), 'base64').toString('utf-8').slice(0, 16000);
+                  userPrompt += `\n\n--- Attached File (${att.name}) ---\n${decodedText}\n--- End of ${att.name} ---`;
+                } catch {}
+              }
+            }
+          }
+        }
+        groqMessages.push({ role: 'user', content: userPrompt });
+
+        const groqModels = [
+          'llama-3.3-70b-versatile',
+          'llama-3.1-70b-versatile',
+          'mixtral-8x7b-32768',
+        ];
+
+        for (const modelId of groqModels) {
+          try {
+            const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${groqKey}`,
+              },
+              body: JSON.stringify({
+                model: modelId,
+                messages: groqMessages,
+                temperature: 0.2,
+                max_tokens: 4096,
+              }),
+            });
+
+            if (response.ok) {
+              const json = await response.json();
+              const textReply = json?.choices?.[0]?.message?.content;
+              if (textReply) {
+                return {
+                  reply: sanitizeAndElevateAssistantReply(textReply, contextData),
+                  suggestions: [
+                    'Show all micro-savings & DevOps checklist items',
+                    'How to rightsize database compute?',
+                    'Show me 1-click zero-downtime quick wins',
+                    'Explain Data Transfer cost reduction',
+                  ],
+                  referencedLinks: [
+                    { label: 'RDS & DynamoDB Tuner', href: '/database-tuner' },
+                    { label: 'Cloud Waste Safe-Cleaner', href: '/cleanup' },
+                    { label: '1-Click Autopilot Hub', href: '/devops' },
+                  ],
+                  provider: 'external-llm',
+                  modelName: `Groq (${modelId})`,
+                  loggedToolCalls: [
+                    `Model: Groq ${modelId}`,
+                    `Agent Persona: ${modularContext.activeRole}`,
+                    ...modularContext.loadedSkills.map((s) => `Service Skill: ${s}`),
+                    ...modularContext.loadedActions.map((a) => `Action Protocol: ${a}`),
+                  ],
+                  inspectionSteps: [
+                    geminiKey
+                      ? `Gemini rate-limited or unavailable — seamless failover to Groq ${modelId}`
+                      : `Model: Groq ${modelId} (High-Speed LPU Engine)`,
+                    `Active Persona: ${modularContext.activeRole}`,
+                    ...modularContext.loadedSkills.map((s) => `Loaded specialized skill playbook: ${s}`),
+                    ...modularContext.loadedActions.map((a) => `Applied action safety protocol: ${a}`),
+                  ],
+                };
+              }
+            }
+          } catch (mErr) {
+            if (process.env.NODE_ENV !== 'test') {
+              console.warn(`Groq model ${modelId} attempt failed:`, mErr);
+            }
+          }
+        }
+      } catch (gErr) {
+        if (process.env.NODE_ENV !== 'test') {
+          console.warn('Groq provider attempt failed:', gErr);
+        }
+      }
+    }
+
+    // 3. OpenAI Provider (GPT-4o / GPT-4o-mini Multimodal Vision support)
     if (openAiKey) {
       const messages: any[] = [{ role: 'system', content: systemInstruction }];
       if (history && history.length > 0) {
@@ -462,7 +580,7 @@ CRITICAL INSTRUCTION - ZERO CLI READ COMMANDS, EXHAUSTIVE MICRO-SAVINGS & STRICT
  * Ingests user questions, analyzes live tenant cloud data, and returns context-aware answers,
  * mathematical breakdowns, and copyable DevOps automation scripts.
  */
-export async function processCopilotQuery(
+async function processCopilotQueryInternal(
   tenantId: string,
   userMessage: string,
   options?: CopilotContextOptions
@@ -654,6 +772,16 @@ export async function processCopilotQuery(
     }
     if (allLearnedRules.length > 0) {
       res.learnedRules = allLearnedRules;
+    }
+    // Automated Output Verification Routine (Rule Framework 04 & 05 and Manifesto Section 4)
+    if (res.reply) {
+      const validation = validateAndEnforceCopilotResponse(res.reply, {
+        region: primaryRegion,
+        accountId,
+        primaryEc2Id,
+        primaryVpcId,
+      });
+      res.reply = validation.sanitizedText;
     }
     return res;
   };
@@ -4982,4 +5110,22 @@ What would you like to investigate or automate next?`;
     ],
     provider: 'finpilot-expert',
   });
+}
+
+/**
+ * Public Entrypoint for FinPilot Copilot
+ * Systematically wraps all responses through the Manifesto & Specification Validation Engine
+ * to guarantee 100% compliance with Rule Frameworks 01-05.
+ */
+export async function processCopilotQuery(
+  tenantId: string,
+  userMessage: string,
+  options?: CopilotContextOptions
+): Promise<CopilotResponse> {
+  const res = await processCopilotQueryInternal(tenantId, userMessage, options);
+  if (res && res.reply) {
+    const validated = validateAndEnforceCopilotResponse(res.reply);
+    res.reply = validated.sanitizedText;
+  }
+  return res;
 }

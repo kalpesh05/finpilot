@@ -6,7 +6,9 @@ export async function runCopilotTests() {
   console.log('  🧪 Running AI FinOps Copilot Engine Tests...');
 
   const savedKey = process.env.GEMINI_API_KEY;
+  const savedGroq = process.env.GROQ_API_KEY;
   delete process.env.GEMINI_API_KEY;
+  delete process.env.GROQ_API_KEY;
 
   try {
     // Tenant ID for test run
@@ -93,5 +95,6 @@ export async function runCopilotTests() {
   console.log('  ✅ AI FinOps Copilot Engine Tests Passed!');
   } finally {
     if (savedKey) process.env.GEMINI_API_KEY = savedKey;
+    if (savedGroq) process.env.GROQ_API_KEY = savedGroq;
   }
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Copy, Check, Terminal, Zap, ChevronDown, ChevronRight } from 'lucide-react';
+import { Copy, Check, Terminal, Zap, ChevronDown, ChevronRight, Sparkles, ShieldCheck, Network, TrendingUp, ExternalLink } from 'lucide-react';
 
 interface MarkdownViewerProps {
   content: string;
@@ -21,11 +21,9 @@ export default function MarkdownViewer({ content, className = '', onActionClick 
 
   // Helper to render inline formatting: **bold**, `code`, and [links](url)
   const renderInlineText = (text: string, rowContext?: string): React.ReactNode => {
-    // Regex for bold, inline code, and links
     const parts = [];
     let keyIdx = 0;
 
-    // Tokenize string with regex
     const tokenRegex = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g;
     let match: RegExpExecArray | null;
     let lastIndex = 0;
@@ -59,23 +57,24 @@ export default function MarkdownViewer({ content, className = '', onActionClick 
         const linkText = token.slice(1, token.indexOf(']('));
         const linkHref = token.slice(token.indexOf('](') + 2, -1);
 
-        if (onActionClick && (linkHref === '/cleanup' || linkHref.startsWith('/cleanup'))) {
+        // Check for 1-Click Action Link pattern: [Action: Label]
+        if (linkText.startsWith('Action: ') || linkText.startsWith('1-Click: ')) {
+          const actionClean = linkText.replace(/^(?:Action:\s*|1-Click:\s*)/, '');
           parts.push(
             <button
-              key={`act-btn-${keyIdx++}`}
+              key={`act-${keyIdx++}`}
               type="button"
-              onClick={() => onActionClick(linkText, rowContext || text)}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-600/20 hover:bg-blue-600/40 text-blue-300 border border-blue-500/40 font-semibold text-[10.5px] transition-all shadow-sm"
-              title="Run real-time server deep impact analysis & side-effect verification before executing"
+              onClick={() => onActionClick && onActionClick(actionClean, rowContext || linkHref)}
+              className="inline-flex items-center gap-1 px-2 py-0.5 mx-1 rounded text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-sm transition-all transform hover:scale-[1.02] active:scale-95 cursor-pointer"
             >
-              <Zap className="w-2.5 h-2.5 text-amber-400" />
-              <span>{linkText}</span>
+              <Zap className="w-3 h-3 text-amber-300" />
+              <span>{actionClean}</span>
             </button>
           );
         } else {
           parts.push(
             <a
-              key={`link-${keyIdx++}`}
+              key={`a-${keyIdx++}`}
               href={linkHref}
               target="_blank"
               rel="noopener noreferrer"
@@ -148,61 +147,112 @@ export default function MarkdownViewer({ content, className = '', onActionClick 
         inCodeBlock = false;
         const codeString = codeBuffer.join('\n');
         const currentCodeIdx = blockIdx;
+        const isMermaid = codeLang.toLowerCase() === 'mermaid';
         const isCliBlock = ['bash', 'sh', 'shell', 'zsh'].includes(codeLang.toLowerCase());
-        const isExpanded = expandedCodeBlocks[currentCodeIdx] ?? !isCliBlock;
+        const isExpanded = expandedCodeBlocks[currentCodeIdx] ?? true;
 
-        elements.push(
-          <div
-            key={`code-block-${blockIdx++}`}
-            className="my-2 rounded-xl overflow-hidden border border-slate-800 bg-[#080d1a] shadow-inner"
-          >
-            <div className="flex items-center justify-between px-3 py-1.5 bg-slate-900/90 border-b border-slate-800/80 text-[10px] text-slate-400 font-mono">
-              <button
-                type="button"
-                onClick={() =>
-                  setExpandedCodeBlocks((prev) => ({
-                    ...prev,
-                    [currentCodeIdx]: !isExpanded,
-                  }))
-                }
-                className="flex items-center gap-1.5 font-bold text-slate-400 hover:text-slate-200 transition-colors"
-              >
-                {isExpanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
-                <Terminal className="w-3 h-3 text-blue-400" />
-                <span className="uppercase">{codeLang}</span>
-                {!isExpanded && (
-                  <span className="text-[9.5px] font-sans font-normal text-slate-500 ml-1">
-                    (Server executes via AWS SDK — click to view technical reference)
-                  </span>
-                )}
-              </button>
-              {isExpanded && (
+        if (isMermaid) {
+          // Render Mermaid Architecture Diagram Card
+          elements.push(
+            <div
+              key={`mermaid-block-${blockIdx++}`}
+              className="my-3 rounded-xl overflow-hidden border border-purple-500/30 bg-[#0d0d1f] shadow-lg shadow-purple-950/20"
+            >
+              <div className="flex items-center justify-between px-3.5 py-2 bg-purple-950/40 border-b border-purple-500/20 text-xs text-purple-300 font-mono">
+                <div className="flex items-center gap-2 font-bold text-purple-200">
+                  <Network className="w-3.5 h-3.5 text-purple-400" />
+                  <span>ARCHITECTURE DIAGRAM (MERMAID)</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={`https://mermaid.live/edit#pako:${typeof window !== 'undefined' ? '' : ''}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center gap-1 text-[11px] text-purple-400 hover:text-purple-200 transition-colors"
+                  >
+                    <span>mermaid.live</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(codeString, currentCodeIdx)}
+                    className="flex items-center gap-1 text-purple-300 hover:text-white px-2 py-0.5 rounded bg-purple-900/40 border border-purple-700/50 transition-colors text-[10px]"
+                  >
+                    {copiedIndex === currentCodeIdx ? (
+                      <>
+                        <Check className="w-3 h-3 text-emerald-400" />
+                        <span className="text-emerald-400">Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3" />
+                        <span>Copy Code</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+              <div className="p-3 bg-slate-950/70 border-b border-slate-900">
+                <pre className="text-[11px] font-mono text-purple-200 overflow-x-auto leading-relaxed bg-[#0a0718] p-3 rounded-lg border border-purple-900/30">
+                  <code>{codeString}</code>
+                </pre>
+              </div>
+            </div>
+          );
+        } else {
+          elements.push(
+            <div
+              key={`code-block-${blockIdx++}`}
+              className="my-2 rounded-xl overflow-hidden border border-slate-800 bg-[#080d1a] shadow-inner"
+            >
+              <div className="flex items-center justify-between px-3 py-1.5 bg-slate-900/90 border-b border-slate-800/80 text-[10px] text-slate-400 font-mono">
                 <button
                   type="button"
-                  onClick={() => handleCopy(codeString, currentCodeIdx)}
-                  className="flex items-center gap-1 text-slate-400 hover:text-white px-2 py-0.5 rounded bg-slate-800/60 transition-colors"
+                  onClick={() =>
+                    setExpandedCodeBlocks((prev) => ({
+                      ...prev,
+                      [currentCodeIdx]: !isExpanded,
+                    }))
+                  }
+                  className="flex items-center gap-1.5 font-bold text-slate-400 hover:text-slate-200 transition-colors"
                 >
-                  {copiedIndex === currentCodeIdx ? (
-                    <>
-                      <Check className="w-3 h-3 text-emerald-400" />
-                      <span className="text-emerald-400">Copied</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3 h-3" />
-                      <span>Copy</span>
-                    </>
+                  {isExpanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+                  <Terminal className="w-3 h-3 text-blue-400" />
+                  <span className="uppercase">{codeLang}</span>
+                  {!isExpanded && (
+                    <span className="text-[9.5px] font-sans font-normal text-slate-500 ml-1">
+                      (Click to expand code)
+                    </span>
                   )}
                 </button>
+                {isExpanded && (
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(codeString, currentCodeIdx)}
+                    className="flex items-center gap-1 text-slate-400 hover:text-white px-2 py-0.5 rounded bg-slate-800/60 transition-colors"
+                  >
+                    {copiedIndex === currentCodeIdx ? (
+                      <>
+                        <Check className="w-3 h-3 text-emerald-400" />
+                        <span className="text-emerald-400">Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3" />
+                        <span>Copy</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+              {isExpanded && (
+                <pre className="p-3 text-[11px] font-mono text-cyan-200 overflow-x-auto leading-relaxed">
+                  <code>{codeString}</code>
+                </pre>
               )}
             </div>
-            {isExpanded && (
-              <pre className="p-3 text-[11px] font-mono text-cyan-200 overflow-x-auto leading-relaxed">
-                <code>{codeString}</code>
-              </pre>
-            )}
-          </div>
-        );
+          );
+        }
       }
       continue;
     }
@@ -218,21 +268,85 @@ export default function MarkdownViewer({ content, className = '', onActionClick 
       continue;
     }
 
+    // ─── Rule Framework 05: Strict Guardrail Section Headers ───
+    if (trimmed.startsWith('[SUMMARY DESIGN]')) {
+      flushList();
+      elements.push(
+        <div key={`section-summary-${blockIdx++}`} className="mt-4 mb-2 flex items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-bold uppercase tracking-wider bg-indigo-500/15 text-indigo-400 border border-indigo-500/30">
+            <Sparkles className="w-3 h-3 text-indigo-400" />
+            SUMMARY DESIGN
+          </span>
+        </div>
+      );
+      continue;
+    }
+
+    if (trimmed.startsWith('[ARCHITECTURAL REASONING]')) {
+      flushList();
+      elements.push(
+        <div key={`section-reasoning-${blockIdx++}`} className="mt-4 mb-2 flex items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-bold uppercase tracking-wider bg-cyan-500/15 text-cyan-400 border border-cyan-500/30">
+            <ShieldCheck className="w-3 h-3 text-cyan-400" />
+            ARCHITECTURAL REASONING
+          </span>
+        </div>
+      );
+      continue;
+    }
+
+    if (trimmed.startsWith('[DIAGRAM BLOCK]')) {
+      flushList();
+      elements.push(
+        <div key={`section-diagram-${blockIdx++}`} className="mt-4 mb-2 flex items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-bold uppercase tracking-wider bg-purple-500/15 text-purple-400 border border-purple-500/30">
+            <Network className="w-3 h-3 text-purple-400" />
+            DIAGRAM BLOCK
+          </span>
+        </div>
+      );
+      continue;
+    }
+
+    if (trimmed.startsWith('[INFRASTRUCTURE CODE / CHECKS]')) {
+      flushList();
+      elements.push(
+        <div key={`section-infra-${blockIdx++}`} className="mt-4 mb-2 flex items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+            <Terminal className="w-3 h-3 text-emerald-400" />
+            INFRASTRUCTURE CODE / CHECKS
+          </span>
+        </div>
+      );
+      continue;
+    }
+
+    if (trimmed.startsWith('[FINANCIAL IMPACT ROI]')) {
+      flushList();
+      elements.push(
+        <div key={`section-roi-${blockIdx++}`} className="mt-4 mb-2 flex items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-bold uppercase tracking-wider bg-amber-500/15 text-amber-400 border border-amber-500/30">
+            <TrendingUp className="w-3 h-3 text-amber-400" />
+            FINANCIAL IMPACT ROI
+          </span>
+        </div>
+      );
+      continue;
+    }
+
     // Markdown Table Row
     if (trimmed.startsWith('|') && trimmed.endsWith('|')) {
       flushList();
-      // Check if this is the start of a table or part of an existing one
       const tableRows: string[] = [];
       let rowIdx = i;
       while (rowIdx < lines.length && lines[rowIdx].trim().startsWith('|') && lines[rowIdx].trim().endsWith('|')) {
         tableRows.push(lines[rowIdx].trim());
         rowIdx++;
       }
-      i = rowIdx - 1; // Advance loop index
+      i = rowIdx - 1;
 
       if (tableRows.length >= 2) {
         const headerCols = tableRows[0].split('|').map((c) => c.trim()).filter(Boolean);
-        // tableRows[1] is typically separator |---|---|
         const bodyRows = tableRows.slice(2).map((r) => r.split('|').map((c) => c.trim()).filter(Boolean));
 
         elements.push(
@@ -340,13 +454,13 @@ export default function MarkdownViewer({ content, className = '', onActionClick 
     // Regular paragraph
     flushList();
     elements.push(
-      <p key={`p-${blockIdx++}`} className="my-1.5 leading-relaxed text-slate-200">
-        {renderInlineText(trimmed)}
+      <p key={`p-${blockIdx++}`} className="my-1.5 leading-relaxed text-slate-300">
+        {renderInlineText(rawLine)}
       </p>
     );
   }
 
   flushList();
 
-  return <div className={`space-y-1 text-xs ${className}`}>{elements}</div>;
+  return <div className={`text-xs space-y-1 ${className}`}>{elements}</div>;
 }

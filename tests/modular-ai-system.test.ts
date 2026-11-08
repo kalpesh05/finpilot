@@ -10,8 +10,10 @@ export async function runModularAiSystemTests() {
 
   const savedGemini = process.env.GEMINI_API_KEY;
   const savedOpenAi = process.env.OPENAI_API_KEY;
+  const savedGroq = process.env.GROQ_API_KEY;
   delete process.env.GEMINI_API_KEY;
   delete process.env.OPENAI_API_KEY;
+  delete process.env.GROQ_API_KEY;
 
   try {
     const tenant = await db.tenant.findFirst().catch(() => null);
@@ -70,5 +72,6 @@ export async function runModularAiSystemTests() {
   } finally {
     if (savedGemini) process.env.GEMINI_API_KEY = savedGemini;
     if (savedOpenAi) process.env.OPENAI_API_KEY = savedOpenAi;
+    if (savedGroq) process.env.GROQ_API_KEY = savedGroq;
   }
 }

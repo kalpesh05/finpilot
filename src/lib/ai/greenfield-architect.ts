@@ -428,81 +428,115 @@ export function isGreenfieldArchitectureQuery(query: string): boolean {
   return hasArchKeyword || (hasWorkloadKeyword && hasActionKeyword);
 }
 
+import { runFullArchitectPipeline } from '@/lib/architect/pipeline-orchestrator';
+
 /**
- * Generates an end-to-end Greenfield Architecture Blueprint response.
+ * Generates an end-to-end Greenfield Architecture Blueprint response
+ * using the 3-Step "Dot-Connecting" Pipeline & Multi-Agent Inference Engine.
  */
 export function generateGreenfieldBlueprint(query: string, region: string = 'us-east-1', accountId: string = '123456789012') {
-  const q = query.toLowerCase();
+  // Execute the 3-Step Pipeline: Semantic Parser -> Multi-Agent Inference -> Dual Compiler
+  const pipelineResult = runFullArchitectPipeline({
+    prompt: query,
+    region,
+    accountId,
+  });
 
-  let archetype = ARCHITECTURE_ARCHETYPES.saas;
-  if (q.includes('ai') || q.includes('rag') || q.includes('llm') || q.includes('vector') || q.includes('chatbot') || q.includes('gpt')) {
-    archetype = ARCHITECTURE_ARCHETYPES.ai_rag;
-  } else if (q.includes('mobile') || q.includes('ios') || q.includes('android') || q.includes('iot')) {
-    archetype = ARCHITECTURE_ARCHETYPES.mobile_backend;
-  }
+  const { step1_metaState: meta, step2_multiAgentInference: agents, step3_compiledBlueprint: compiled } = pipelineResult;
 
-  const serviceTable = archetype.bestServiceCombo
+  const componentRows = agents.topologyComponents
     .map(
-      (s) =>
-        `| **${s.layer}** | **\`${s.recommendedService}\`** | ${s.whyThisService} | *${s.avoidInstead}* | **${s.monthlyCostEst}** |`
+      (c) =>
+        `| **${c.category.toUpperCase()}** | **\`${c.service}\`** | ${c.specs} | \`${c.securityControls.join(', ')}\` | **$${c.monthlyCostUsd.toFixed(2)}/mo** |`
     )
     .join('\n');
 
-  const traps = archetype.devopsTrapsToAvoid.map((t, idx) => `${idx + 1}. **${t}**`).join('\n');
+  const deterministicRules = agents.deterministicRuleAudit.checks
+    .slice(0, 5)
+    .map((c) => `* ✅ **${c.rule}:** ${c.description}`)
+    .join('\n');
 
-  const reply = `### 🏛️ Greenfield Architecture Blueprint: ${archetype.title}
-* **Design Philosophy:** ${archetype.tagline}
-* **Deployment Target:** AWS Global / Primary Region (\`${region}\`) &bull; **Zero-Downtime & Scale-to-Zero Capable**
+  const reply = `### 🏛️ Virtual Principal Cloud Architect: ${compiled.title}
+* **Design Summary:** ${meta.promptSummary}
+* **Deployment Target:** AWS Global / Primary Region (\`${region}\`) &bull; **Target SLA:** \`${meta.targetSlaPercent}%\`
+* **Compliance Standards Enforced:** \`${meta.regulatoryBaselines.join(', ') || 'SOC2 Baseline'}\`
 
 ---
 
-#### 📦 Optimal AWS Service Combination:
-Here is the production-grade, cost-optimized stack recommended for this workload:
+#### 1️⃣ Natural Semantic Parser (Architecture JSON Meta-State):
+* **Workload Type:** \`${meta.workloadType}\` &bull; **Scale Tier:** \`${meta.targetScaleTier.toUpperCase()}\`
+* **Traffic Criteria:** ~${meta.traffic.dailyActiveUsers.toLocaleString()} DAU &bull; ~${meta.traffic.peakQps} Peak QPS &bull; ${meta.traffic.concurrency} concurrent connections
+* **Data Retention:** ${meta.dataRetentionRequirements.hotStorageDays}d hot / ${meta.dataRetentionRequirements.coldArchiveDays}d cold archive
 
-| Architecture Layer | Recommended Service | Why This Beats Alternatives | What to Avoid on Day 1 | Est. Monthly Cost |
+---
+
+#### 2️⃣ Multi-Agent Inference Engine Validation:
+* 🛡️ **${agents.securityAgent.agentName} (${agents.securityAgent.verdict}):** ${agents.securityAgent.rationale}
+* 🗄️ **${agents.databaseAgent.agentName} (${agents.databaseAgent.verdict}):** ${agents.databaseAgent.rationale}
+* ⚡ **${agents.devopsAgent.agentName} (${agents.devopsAgent.verdict}):** ${agents.devopsAgent.rationale}
+
+##### 🔒 Deterministic Rule Engine Audit (${agents.deterministicRuleAudit.passedChecksCount} Passed Checks):
+${deterministicRules}
+
+---
+
+#### 3️⃣ Validated Architecture Topology & Bill of Materials:
+| Layer | Service | Provisioning Specs | Security & High-Availability | Estimated Spend |
 |---|---|---|---|---|
-${serviceTable}
+${componentRows}
 
 ---
 
-#### 💰 Milestone FinOps Budget Projection:
-* **Stage 1 (Prototype / MVP - 0 to 500 users):** **${archetype.costProjections.prototype}**
-* **Stage 2 (Growth / Traction - 1,000 to 10,000 users):** **${archetype.costProjections.growth}**
-* **Stage 3 (Scale / Enterprise - 10,000+ users):** **${archetype.costProjections.scale}**
+#### 📊 System Architecture Diagram:
+\`\`\`mermaid
+${compiled.systemArchitectureMermaid}
+\`\`\`
 
 ---
 
-#### ⚠️ Critical DevOps & Cost Traps to Avoid:
-${traps}
+#### 🗄️ Entity-Relationship Diagram (ERD):
+\`\`\`mermaid
+${compiled.erdMermaid}
+\`\`\`
 
 ---
 
-#### 🚀 Instant Deployment Scaffold (Terraform \`main.tf\`):
-You can copy this complete infrastructure-as-code template to deploy the foundation in minutes:`;
+#### 💰 Milestone FinOps Run-Rate & Cost Checkpoint:
+* **Stage 1 (Prototype / MVP - 0 to 500 users):** **${compiled.costCheckpoint.prototypeMonthlyUsd}**
+* **Stage 2 (Growth / Traction - 1k to 10k users):** **${compiled.costCheckpoint.growthMonthlyUsd}**
+* **Stage 3 (Scale / Enterprise - 10k+ users):** **${compiled.costCheckpoint.scaleMonthlyUsd}**
+* **Active Infrastructure Run-Rate:** **$${compiled.costCheckpoint.totalActiveMonthlyRunRateUsd.toFixed(2)} / month**
+
+---
+
+#### 🚀 Deployable Infrastructure-as-Code (Terraform \`main.tf\`):
+You can copy this verified Terraform HCL or deploy it through the **[1-Click Blueprint Exporter](/iac)**:`;
 
   return {
     reply,
     codeSnippet: {
       language: 'hcl',
-      title: `${archetype.title} - Terraform Foundation (main.tf)`,
-      code: archetype.terraformCode,
+      title: `${compiled.title} - Terraform Foundation (main.tf)`,
+      code: compiled.terraformCode.mainTf,
     },
     suggestions: [
+      'Export Terraform variables.tf & outputs.tf',
+      'Explain the Database ERD relationships in detail',
       'How to connect GitHub Actions CI/CD to this architecture?',
-      'How do we handle multi-environment (dev vs staging vs prod)?',
-      'What IAM roles and security policies are needed?',
-      'Compare Aurora Serverless v2 vs DynamoDB for our use case',
+      'Check SOC2 / HIPAA compliance audit baselines',
     ],
     referencedLinks: [
-      { label: 'Interactive Architecture Cost Map', href: '/architecture' },
+      { label: 'Interactive Architecture Visualizer', href: '/architecture' },
       { label: 'Database & RDS Studio', href: '/database-tuner' },
+      { label: '1-Click Blueprint Exporter', href: '/iac' },
       { label: 'DevOps Autopilot Center', href: '/devops' },
     ],
     provider: 'finpilot-expert' as const,
     verifiedFacts: [
-      { label: 'Architecture Archetype', value: archetype.title, sourceApi: 'FinPilot Solution Architect Engine' },
-      { label: 'Prototype Monthly Run-Rate', value: archetype.costProjections.prototype, sourceApi: 'AWS Pricing Calculator Verified' },
-      { label: 'Recommended Database', value: archetype.bestServiceCombo.find(s => s.layer.includes('Data'))?.recommendedService || 'Aurora Serverless v2', sourceApi: 'AWS Well-Architected Framework' },
+      { label: 'Workload Type', value: meta.workloadType, sourceApi: 'FinPilot Semantic Parser' },
+      { label: 'Multi-Agent Verdict', value: agents.overallStatus, sourceApi: 'FinPilot Multi-Agent Inference' },
+      { label: 'Growth Run-Rate', value: compiled.costCheckpoint.growthMonthlyUsd, sourceApi: 'AWS Pricing Calculator Verified' },
+      { label: 'Well-Architected Score', value: `${compiled.wellArchitectedAudit.overallScore}%`, sourceApi: 'AWS Well-Architected Framework' },
     ],
   };
 }
