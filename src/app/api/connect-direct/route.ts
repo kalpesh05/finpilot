@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request) {
   try {
-    const { accessKeyId, secretAccessKey, region, accountName } = await req.json();
+    const { accessKeyId, secretAccessKey, region, accountName, endpointUrl } = await req.json();
 
     if (!accessKeyId || !secretAccessKey) {
       return NextResponse.json(
@@ -25,6 +25,7 @@ export async function POST(req: Request) {
 
     const tenant = await getOrCreateDefaultTenant();
     const awsRegion = region?.trim() || 'ap-southeast-1';
+    const effectiveEndpointUrl = endpointUrl?.trim() || undefined;
 
     // 1. Validate Credentials via STS GetCallerIdentity
     let identity;
@@ -33,6 +34,7 @@ export async function POST(req: Request) {
         accessKeyId: accessKeyId.trim(),
         secretAccessKey: secretAccessKey.trim(),
         region: awsRegion,
+        endpointUrl: effectiveEndpointUrl,
       });
     } catch (err: any) {
       return NextResponse.json(
@@ -48,6 +50,7 @@ export async function POST(req: Request) {
       accessKeyId,
       secretAccessKey,
       region: awsRegion,
+      endpointUrl: effectiveEndpointUrl,
     });
 
     // 2. Detect Support Tier
@@ -210,13 +213,14 @@ export async function POST(req: Request) {
     }
 
     // 8. Update AWS Connection with encrypted credentials for subsequent syncs
-    const dummyExtId = `direct-${identity.accountId}`;
-    const extHash = hashExternalId(dummyExtId);
+    const uniqueExtId = `direct-${tenant.id}-${identity.accountId}-${Date.now()}`;
+    const extHash = hashExternalId(uniqueExtId);
     const directCredsPayload = JSON.stringify({
       type: 'direct',
       accessKeyId: accessKeyId.trim(),
       secretAccessKey: secretAccessKey.trim(),
       region: awsRegion,
+      endpointUrl: effectiveEndpointUrl,
       accountId: identity.accountId,
     });
     const encryptedCredentials = encryptString(directCredsPayload);
@@ -229,18 +233,27 @@ export async function POST(req: Request) {
 
     const finalAccountName = accountName?.trim() || `AWS Account (${identity.accountId.slice(-4)})`;
 
-    const existingConn = await db.awsConnection.findFirst({
-      where: { tenantId: tenant.id, awsAccountId: identity.accountId },
-    });
+    const existingConn =
+      (await db.awsConnection.findFirst({
+        where: { tenantId: tenant.id, awsAccountId: identity.accountId },
+      })) ||
+      (await db.awsConnection.findFirst({
+        where: { tenantId: tenant.id, isDefault: true },
+      })) ||
+      (await db.awsConnection.findFirst({
+        where: { tenantId: tenant.id },
+      }));
 
     if (existingConn) {
       await db.awsConnection.update({
         where: { id: existingConn.id },
         data: {
           accountName: accountName?.trim() || existingConn.accountName,
+          awsAccountId: identity.accountId,
           roleArn: identity.arn,
           primaryRegion: awsRegion,
           externalIdEncrypted: encryptedCredentials,
+          externalIdHash: existingConn.externalIdHash || extHash,
           connectionStatus: 'active',
           supportTier,
           isDemoMode: false,

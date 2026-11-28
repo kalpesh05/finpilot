@@ -1,0 +1,46 @@
+{
+  "name": "@finpilot/cli",
+  "version": "1.0.0",
+  "description": "Autonomous Cloud Waste Scanner & Instant FinOps Optimizer for AWS",
+  "main": "./bin/finpilot.js",
+  "bin": {
+    "finpilot": "./bin/finpilot.js"
+  },
+  "preferGlobal": true,
+  "files": [
+    "bin",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "start": "node ./bin/finpilot.js",
+    "scan": "node ./bin/finpilot.js scan",
+    "test": "node ./bin/finpilot.js --help"
+  },
+  "keywords": [
+    "finops",
+    "aws",
+    "cloud-cost",
+    "cost-optimization",
+    "cloudwatch",
+    "terraform",
+    "gitops",
+    "cli"
+  ],
+  "author": "FinPilot Team <hello@finpilot.io>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/finpilot/finpilot.git",
+    "directory": "packages/cli"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@aws-sdk/client-ec2": "^3.929.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

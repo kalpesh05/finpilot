@@ -160,7 +160,16 @@ export default function AccountSwitcher() {
   };
 
   if (!activeAccount) {
-    return null;
+    return (
+      <Link
+        href="/connect"
+        className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 text-xs font-medium transition-all shadow-sm group"
+        title="No AWS Account Connected. Click to connect via IAM Role or Direct Credentials."
+      >
+        <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
+        <span className="truncate max-w-[150px]">Connect AWS Account</span>
+      </Link>
+    );
   }
 
   return (

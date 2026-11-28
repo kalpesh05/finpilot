@@ -13,7 +13,14 @@
     "db:postgres": "tsx scripts/migrate-to-postgres.ts",
     "db:sqlite": "cp prisma/schema.sqlite.prisma prisma/schema.prisma && prisma generate",
     "db:push:postgres": "prisma db push --schema=prisma/schema.postgresql.prisma",
-    "deploy:aws": "tsx scripts/deploy-to-apprunner.ts"
+    "deploy:aws": "tsx scripts/deploy-to-apprunner.ts",
+    "test:floci": "tsx scripts/test-with-floci.ts",
+    "test:floci:all": "tsx scripts/verify-all-features-floci.ts",
+    "test:full": "tsx scripts/run-full-product-test.ts",
+    "test:10x": "tsx tests/tenx-implementation.test.ts",
+    "finpilot:scan": "node packages/cli/bin/finpilot.js scan",
+    "cli": "node packages/cli/bin/finpilot.js",
+    "cli:publish": "cd packages/cli && npm publish --access public"
   },
   "dependencies": {
     "@aws-sdk/client-auto-scaling": "^3.967.0",

@@ -51,8 +51,9 @@ export default function OrganizationsPage() {
       const json = await res.json();
       if (json.success) {
         setData(json);
-        if (!selectedAccount && json.root?.childOus?.[1]?.accounts?.[0]) {
-          setSelectedAccount(json.root.childOus[1].accounts[0]);
+        if (!selectedAccount) {
+          const firstAcc = json.root?.accounts?.[0] || json.root?.childOus?.[0]?.accounts?.[0];
+          if (firstAcc) setSelectedAccount(firstAcc);
         }
       }
     } catch (err) {
@@ -168,8 +169,8 @@ export default function OrganizationsPage() {
           <div className="text-3xl font-bold text-blue-400 tracking-tight">
             {data?.totalAccounts ?? 0}
           </div>
-          <div className="text-xs text-slate-400 mt-2">
-            Master: {data?.masterAccountId ?? '111122223333'}
+          <div className="text-xs text-slate-400 mt-2 truncate">
+            Master: {data?.masterAccountId || 'None'}
           </div>
         </div>
 
@@ -182,7 +183,7 @@ export default function OrganizationsPage() {
             {data?.totalOus ?? 0}
           </div>
           <div className="text-xs text-slate-400 mt-2">
-            Core, Prod, Pre-Prod, Sandbox
+            {data?.totalOus ? `${data.totalOus} Active OUs` : 'Direct Linked Accounts'}
           </div>
         </div>
 
@@ -195,8 +196,8 @@ export default function OrganizationsPage() {
             ${(data?.pooledSavingsUsd ?? 0).toLocaleString()}
             <span className="text-xs font-normal text-slate-400">/mo</span>
           </div>
-          <div className="text-xs text-emerald-400 mt-2 font-medium">
-            Cross-account S3 & SP Sharing
+          <div className="text-xs text-slate-400 mt-2 font-medium">
+            {data?.pooledSavingsUsd ? 'Cross-account S3 & SP Sharing' : 'No pooled discounts active'}
           </div>
         </div>
 
@@ -206,10 +207,10 @@ export default function OrganizationsPage() {
             <Shield className="w-4 h-4 text-purple-400" />
           </div>
           <div className="text-3xl font-bold text-white tracking-tight">
-            {data?.scps.length ?? 0}
+            {data?.scps?.length ?? 0}
           </div>
           <div className="text-xs text-slate-400 mt-2">
-            100% Policy Compliance
+            {data?.scps?.length ? `${data.scps.length} Policies Enforced` : 'No SCPs Attached'}
           </div>
         </div>
       </div>
@@ -371,6 +372,54 @@ export default function OrganizationsPage() {
                   </div>
                 );
               })}
+
+              {/* Direct Connected Accounts (when no OUs exist) */}
+              {(!data?.root.childOus || data.root.childOus.length === 0) && (
+                <div className="space-y-2">
+                  <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">
+                    Connected Accounts ({data?.root.accounts?.length || 0})
+                  </div>
+                  {(data?.root.accounts || []).map((acc) => {
+                    const isSelected = selectedAccount?.id === acc.id;
+                    return (
+                      <div
+                        key={acc.id}
+                        onClick={() => setSelectedAccount(acc)}
+                        className={`p-3.5 rounded-xl border cursor-pointer flex items-center justify-between transition ${
+                          isSelected
+                            ? 'bg-slate-900 border-indigo-500/80 shadow-md shadow-indigo-950/30 ring-1 ring-indigo-500/40'
+                            : 'bg-slate-950/60 border-slate-800/60 hover:bg-slate-900/60 hover:border-slate-700'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <div className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
+                          <div>
+                            <div className="text-xs font-bold text-white flex items-center flex-wrap gap-2">
+                              {acc.name}
+                              <span className="text-[10px] px-2 py-0.5 rounded font-mono font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                                ACTIVE
+                              </span>
+                            </div>
+                            <div className="text-[11px] font-mono text-slate-400 mt-0.5">
+                              ID: <span className="text-slate-300">{acc.id}</span>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <span className="text-xs font-semibold text-white">
+                            ${acc.monthlySpendUsd.toLocaleString()}/mo
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {(!data?.root.accounts || data.root.accounts.length === 0) && (
+                    <div className="p-4 rounded-xl bg-slate-900/40 border border-slate-800 text-slate-400 text-xs">
+                      No connected accounts. Connect an AWS account in Cloud Connections.
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 

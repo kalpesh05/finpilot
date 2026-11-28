@@ -3,11 +3,23 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { Coins, Zap, Tags, Tag, Boxes, Layers, Maximize2 } from 'lucide-react';
+
+const ICON_MAP: Record<string, React.ElementType> = {
+  Coins,
+  Zap,
+  Tags,
+  Tag,
+  Boxes,
+  Layers,
+  Maximize2,
+};
 
 export interface SubNavTabItem {
   label: string;
   href: string;
   icon?: React.ElementType;
+  iconName?: string;
   badge?: string;
   badgeColor?: 'blue' | 'amber' | 'emerald' | 'rose' | 'indigo';
 }
@@ -39,7 +51,7 @@ export default function SubNavTabs({ tabs, className = '' }: SubNavTabsProps) {
       className={`flex items-center gap-1.5 p-1 rounded-xl bg-slate-900/70 border border-slate-800/80 mb-6 overflow-x-auto ${className}`}
     >
       {tabs.map((tab) => {
-        const Icon = tab.icon;
+        const Icon = tab.icon || (tab.iconName ? ICON_MAP[tab.iconName] : undefined);
         const active = isActive(tab.href);
 
         return (

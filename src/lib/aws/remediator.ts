@@ -3,6 +3,7 @@ import { db } from '../db';
 import { decryptString } from '../crypto';
 import { getPrimaryAwsConnection } from '../tenant';
 import { assumeCustomerRole } from './sts-client';
+import { resolveEndpointConfig } from './endpoint-config';
 import {
   RiskTier,
   classifyActionRisk,
@@ -260,16 +261,17 @@ export async function executeRemediation(params: {
   // 5. Live AWS execution
   let credentials: { accessKeyId: string; secretAccessKey: string; sessionToken?: string };
   let parsedDirectRegion: string | undefined;
+  let parsed: any = null;
 
-  if (conn.roleArn.includes(':user/')) {
-    let parsed: any = null;
-    try {
-      parsed = JSON.parse(decryptString(conn.externalIdEncrypted));
-    } catch {}
+  try {
+    parsed = JSON.parse(decryptString(conn.externalIdEncrypted));
+  } catch {}
+
+  if (parsed && parsed.accessKeyId && parsed.secretAccessKey) {
     parsedDirectRegion = parsed?.region;
     credentials = {
-      accessKeyId: parsed?.accessKeyId || process.env.AWS_ACCESS_KEY_ID || '',
-      secretAccessKey: parsed?.secretAccessKey || process.env.AWS_SECRET_ACCESS_KEY || '',
+      accessKeyId: parsed.accessKeyId,
+      secretAccessKey: parsed.secretAccessKey,
     };
   } else {
     const assumed = await assumeCustomerRole(tenantId, conn.roleArn, conn.externalIdEncrypted);
@@ -288,6 +290,7 @@ export async function executeRemediation(params: {
       secretAccessKey: credentials.secretAccessKey,
       ...(credentials.sessionToken ? { sessionToken: credentials.sessionToken } : {}),
     },
+    ...resolveEndpointConfig({ endpointUrl: parsed?.endpointUrl }),
   });
 
   if (rec.resourceType === 'EBS') {
@@ -374,25 +377,28 @@ export async function undoRemediation(params: {
 
   // Parse rollback details
   let rollbackCmd = '';
+  let recIdToReactivate = '';
   try {
     const parsed = JSON.parse(action.details || '{}');
     rollbackCmd = parsed.rollbackCommand || '';
+    recIdToReactivate = parsed.recommendationId || '';
   } catch {}
 
   // Reactivate recommendation in database
-  const matchingRec = await db.computeRecommendation.findFirst({
+  if (recIdToReactivate) {
+    await db.computeRecommendation.update({
+      where: { id: recIdToReactivate },
+      data: { isActive: true },
+    }).catch(() => null);
+  }
+
+  await db.computeRecommendation.updateMany({
     where: {
       tenantId,
       resourceId: action.resourceId,
     },
+    data: { isActive: true },
   }).catch(() => null);
-
-  if (matchingRec) {
-    await db.computeRecommendation.update({
-      where: { id: matchingRec.id },
-      data: { isActive: true },
-    }).catch(() => null);
-  }
 
   // Attempt live AWS rollback if connection and live credentials exist
   let awsRollbackNote = '';
@@ -401,14 +407,24 @@ export async function undoRemediation(params: {
     if (conn && action.resourceType === 'EBS' && action.resourceId) {
       const region = conn.primaryRegion || 'us-east-1';
       let creds: any;
-      if (conn.roleArn.includes(':user/')) {
-        const parsed = JSON.parse(decryptString(conn.externalIdEncrypted));
-        creds = { accessKeyId: parsed.accessKeyId, secretAccessKey: parsed.secretAccessKey };
+      let rollbackEndpointUrl: string | undefined;
+      let parsedRollback: any = null;
+      try {
+        parsedRollback = JSON.parse(decryptString(conn.externalIdEncrypted));
+      } catch {}
+
+      if (parsedRollback && parsedRollback.accessKeyId && parsedRollback.secretAccessKey) {
+        creds = { accessKeyId: parsedRollback.accessKeyId, secretAccessKey: parsedRollback.secretAccessKey };
+        rollbackEndpointUrl = parsedRollback.endpointUrl;
       } else {
         const assumed = await assumeCustomerRole(tenantId, conn.roleArn, conn.externalIdEncrypted);
         creds = { accessKeyId: assumed.accessKeyId, secretAccessKey: assumed.secretAccessKey, sessionToken: assumed.sessionToken };
       }
-      const ec2 = new EC2Client({ region, credentials: creds });
+      const ec2 = new EC2Client({
+        region,
+        credentials: creds,
+        ...resolveEndpointConfig({ endpointUrl: rollbackEndpointUrl }),
+      });
       await ec2.send(new ModifyVolumeCommand({ VolumeId: action.resourceId, VolumeType: 'gp2' }));
       awsRollbackNote = ' [AWS EC2 ModifyVolume reverted to gp2 live]';
     }

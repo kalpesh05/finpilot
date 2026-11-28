@@ -6,6 +6,7 @@ import { wrapDirectCredentials } from './direct-client';
 export interface TenantAwsAuth {
   creds: AssumedCredentials;
   region: string;
+  endpointUrl?: string;
   accountId?: string;
   accountNumber?: string;
   accountName?: string;
@@ -64,8 +65,10 @@ export async function getTenantAwsAuth(tenantId: string, connectionId?: string):
         accessKeyId: parsedCreds.accessKeyId,
         secretAccessKey: parsedCreds.secretAccessKey,
         region: effectiveRegion,
+        endpointUrl: parsedCreds.endpointUrl,
       }),
       region: effectiveRegion,
+      endpointUrl: parsedCreds.endpointUrl,
       accountId: connection.awsAccountId || parsedCreds.accountId || undefined,
       accountNumber: connection.awsAccountId || parsedCreds.accountId || undefined,
       accountName: connection.accountName,

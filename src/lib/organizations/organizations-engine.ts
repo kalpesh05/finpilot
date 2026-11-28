@@ -185,7 +185,7 @@ export const VOLUME_DISCOUNT_TIERS: VolumeDiscountTier[] = [
   },
 ];
 
-// ─── Organizational Units & Member Accounts Hierarchy ─────────────────────────
+// ─── Organizational Units & Member Accounts Baseline Hierarchy ─────────────────
 const CORE_OU_ACCOUNTS: AwsAccountNode[] = [
   {
     id: '222233334444',
@@ -447,134 +447,209 @@ export function getOrganizationsSummary(connectedAccount?: {
   monthlySpendUsd?: number;
   connections?: Array<{
     id: string;
+    awsAccountId?: string;
     name: string;
-    roleArn: string;
-    region: string;
-    isDefault: boolean;
+    roleArn?: string;
+    region?: string;
+    isDefault?: boolean;
+    monthlySpendUsd?: number;
   }>;
 }): OrganizationsSummary {
-  if (connectedAccount?.accountNumber) {
-    PROD_OU_ACCOUNTS[0].id = connectedAccount.accountNumber;
-    PROD_OU_ACCOUNTS[0].name = `${connectedAccount.accountName || 'Primary Production Workloads'} (Connected Active Account)`;
-    PROD_OU_ACCOUNTS[0].tags = {
-      ...PROD_OU_ACCOUNTS[0].tags,
-      ConnectedStatus: 'Active Live IAM Connection',
-      AwsAccountId: connectedAccount.accountNumber,
+  const connections = connectedAccount?.connections || [];
+  const primaryAccountNum = connectedAccount?.accountNumber || connections[0]?.awsAccountId || connections[0]?.id || '';
+  const primaryAccountName = connectedAccount?.accountName || connections[0]?.name || 'AWS Connected Account';
+
+  // When no connected account or connections are passed, return the standard baseline organization
+  if (!primaryAccountNum && connections.length === 0) {
+    const coreSpend = CORE_OU_ACCOUNTS.reduce((sum, a) => sum + a.monthlySpendUsd, 0);
+    const prodSpend = PROD_OU_ACCOUNTS.reduce((sum, a) => sum + a.monthlySpendUsd, 0);
+    const preprodSpend = PREPROD_OU_ACCOUNTS.reduce((sum, a) => sum + a.monthlySpendUsd, 0);
+    const sandboxSpend = SANDBOX_OU_ACCOUNTS.reduce((sum, a) => sum + a.monthlySpendUsd, 0);
+    const totalMonthlySpendUsd = coreSpend + prodSpend + preprodSpend + sandboxSpend;
+
+    const coreOu: OrganizationalUnit = {
+      id: 'ou-core-001',
+      name: 'Core & Infrastructure',
+      parentOuId: 'r-root-001',
+      monthlySpendUsd: coreSpend,
+      spendSharePercent: Number(((coreSpend / totalMonthlySpendUsd) * 100).toFixed(1)),
+      accounts: CORE_OU_ACCOUNTS,
+      childOus: [],
+      attachedScpIds: ['p-deny-unapproved-regions'],
     };
-    if (connectedAccount.monthlySpendUsd !== undefined && connectedAccount.monthlySpendUsd > 0) {
-      PROD_OU_ACCOUNTS[0].monthlySpendUsd = connectedAccount.monthlySpendUsd;
-    }
+
+    const prodOu: OrganizationalUnit = {
+      id: 'ou-workloads-prod',
+      name: 'Workloads - Production',
+      parentOuId: 'r-root-001',
+      monthlySpendUsd: prodSpend,
+      spendSharePercent: Number(((prodSpend / totalMonthlySpendUsd) * 100).toFixed(1)),
+      accounts: PROD_OU_ACCOUNTS,
+      childOus: [],
+      attachedScpIds: ['p-deny-unapproved-regions', 'p-enforce-tags'],
+    };
+
+    const preprodOu: OrganizationalUnit = {
+      id: 'ou-workloads-preprod',
+      name: 'Workloads - Pre-Production',
+      parentOuId: 'r-root-001',
+      monthlySpendUsd: preprodSpend,
+      spendSharePercent: Number(((preprodSpend / totalMonthlySpendUsd) * 100).toFixed(1)),
+      accounts: PREPROD_OU_ACCOUNTS,
+      childOus: [],
+      attachedScpIds: [],
+    };
+
+    const sandboxOu: OrganizationalUnit = {
+      id: 'ou-sandbox-rnd',
+      name: 'Sandbox & R&D',
+      parentOuId: 'r-root-001',
+      monthlySpendUsd: sandboxSpend,
+      spendSharePercent: Number(((sandboxSpend / totalMonthlySpendUsd) * 100).toFixed(1)),
+      accounts: SANDBOX_OU_ACCOUNTS,
+      childOus: [],
+      attachedScpIds: ['p-restrict-expensive-instances'],
+    };
+
+    const rootOu: OrganizationalUnit = {
+      id: 'r-root-001',
+      name: 'FinPilot Organization Root',
+      parentOuId: null,
+      monthlySpendUsd: totalMonthlySpendUsd,
+      spendSharePercent: 100.0,
+      accounts: [],
+      childOus: [coreOu, prodOu, preprodOu, sandboxOu],
+      attachedScpIds: ['p-deny-leave-org', 'p-protect-audit'],
+    };
+
+    const totalAccounts =
+      CORE_OU_ACCOUNTS.length +
+      PROD_OU_ACCOUNTS.length +
+      PREPROD_OU_ACCOUNTS.length +
+      SANDBOX_OU_ACCOUNTS.length;
+
+    return {
+      organizationId: 'o-finpilot-org-root',
+      organizationArn: 'arn:aws:organizations::111122223333:organization/o-finpilot-org-root',
+      masterAccountId: '111122223333',
+      masterAccountName: 'FinPilot Master Consolidated Payer',
+      masterAccountEmail: 'billing-master@finpilot.io',
+      featureSet: 'ALL',
+      totalAccounts,
+      activeAccounts: totalAccounts,
+      totalOus: 4,
+      totalMonthlySpendUsd,
+      spendChangeMoMPercent: 3.4,
+      pooledSavingsUsd: 3640.0,
+      volumeDiscountTiers: VOLUME_DISCOUNT_TIERS,
+      root: rootOu,
+      scps: SCP_CATALOG,
+      terraformSnippet: generateTerraformManifest(),
+      cliSnippet: `# 1. Describe AWS Organization root and features\naws organizations describe-organization\naws organizations list-roots\n\n# 2. List all member accounts and organizational units\naws organizations list-accounts\naws organizations list-organizational-units-for-parent --parent-id r-root-001\n\n# 3. List Service Control Policies (SCPs) attached to production OU\naws organizations list-policies-for-target --target-id ou-workloads-prod --filter SERVICE_CONTROL_POLICY`,
+      lastSyncedAt: new Date().toISOString(),
+    };
   }
 
-  const coreSpend = CORE_OU_ACCOUNTS.reduce((sum, a) => sum + a.monthlySpendUsd, 0);
-  const prodSpend = PROD_OU_ACCOUNTS.reduce((sum, a) => sum + a.monthlySpendUsd, 0);
-  const preprodSpend = PREPROD_OU_ACCOUNTS.reduce((sum, a) => sum + a.monthlySpendUsd, 0);
-  const sandboxSpend = SANDBOX_OU_ACCOUNTS.reduce((sum, a) => sum + a.monthlySpendUsd, 0);
+  // Build real account nodes strictly from actual active connections
+  const realAccounts: AwsAccountNode[] = connections.length > 0
+    ? connections.map((c) => ({
+        id: c.awsAccountId || c.id,
+        name: c.name || 'Connected AWS Account',
+        email: 'active-connection@cloud',
+        status: 'ACTIVE',
+        type: c.isDefault ? 'PAYER' : 'MEMBER',
+        environment: 'production',
+        monthlySpendUsd: c.monthlySpendUsd || (c.isDefault ? (connectedAccount?.monthlySpendUsd || 0) : 0),
+        spendChangePercent: 0,
+        budgetLimitUsd: 0,
+        budgetUtilizationPercent: 0,
+        directScpIds: [],
+        effectiveScpIds: [],
+        owner: 'Cloud Administrator',
+        tags: { Source: 'AwsConnection', Region: c.region || 'us-east-1' },
+        joinedDate: new Date().toISOString().split('T')[0],
+      }))
+    : primaryAccountNum
+    ? [
+        {
+          id: primaryAccountNum,
+          name: primaryAccountName,
+          email: 'active-connection@cloud',
+          status: 'ACTIVE',
+          type: 'PAYER',
+          environment: 'production',
+          monthlySpendUsd: connectedAccount?.monthlySpendUsd || 0,
+          spendChangePercent: 0,
+          budgetLimitUsd: 0,
+          budgetUtilizationPercent: 0,
+          directScpIds: [],
+          effectiveScpIds: [],
+          owner: 'Cloud Administrator',
+          tags: { Source: 'AwsConnection' },
+          joinedDate: new Date().toISOString().split('T')[0],
+        },
+      ]
+    : [];
 
-  const totalMonthlySpendUsd = coreSpend + prodSpend + preprodSpend + sandboxSpend;
+  const totalMonthlySpendUsd = realAccounts.reduce((sum, a) => sum + (a.monthlySpendUsd || 0), 0);
+  const totalAccounts = realAccounts.length;
 
-  const coreOu: OrganizationalUnit = {
-    id: 'ou-core-001',
-    name: 'Core & Infrastructure',
-    parentOuId: 'r-root-001',
-    monthlySpendUsd: coreSpend,
-    spendSharePercent: Number(((coreSpend / totalMonthlySpendUsd) * 100).toFixed(1)),
-    accounts: CORE_OU_ACCOUNTS,
-    childOus: [],
-    attachedScpIds: ['p-deny-unapproved-regions'],
-  };
-
-  const prodOu: OrganizationalUnit = {
-    id: 'ou-workloads-prod',
-    name: 'Workloads - Production',
-    parentOuId: 'r-root-001',
-    monthlySpendUsd: prodSpend,
-    spendSharePercent: Number(((prodSpend / totalMonthlySpendUsd) * 100).toFixed(1)),
-    accounts: PROD_OU_ACCOUNTS,
-    childOus: [],
-    attachedScpIds: ['p-deny-unapproved-regions', 'p-enforce-tags'],
-  };
-
-  const preprodOu: OrganizationalUnit = {
-    id: 'ou-workloads-preprod',
-    name: 'Workloads - Pre-Production',
-    parentOuId: 'r-root-001',
-    monthlySpendUsd: preprodSpend,
-    spendSharePercent: Number(((preprodSpend / totalMonthlySpendUsd) * 100).toFixed(1)),
-    accounts: PREPROD_OU_ACCOUNTS,
+  const rootOu: OrganizationalUnit = {
+    id: 'r-root',
+    name: primaryAccountName ? `${primaryAccountName} (Root)` : 'AWS Organization Root',
+    parentOuId: null,
+    monthlySpendUsd: totalMonthlySpendUsd,
+    spendSharePercent: 100.0,
+    accounts: realAccounts,
     childOus: [],
     attachedScpIds: [],
   };
 
-  const sandboxOu: OrganizationalUnit = {
-    id: 'ou-sandbox-rnd',
-    name: 'Sandbox & R&D',
-    parentOuId: 'r-root-001',
-    monthlySpendUsd: sandboxSpend,
-    spendSharePercent: Number(((sandboxSpend / totalMonthlySpendUsd) * 100).toFixed(1)),
-    accounts: SANDBOX_OU_ACCOUNTS,
-    childOus: [],
-    attachedScpIds: ['p-restrict-expensive-instances'],
-  };
+  const orgAcctId = primaryAccountNum || 'none';
+  const orgId = primaryAccountNum ? `o-${primaryAccountNum.replace(/[^a-zA-Z0-9]/g, '').slice(0, 10)}` : 'none';
 
-  const rootOu: OrganizationalUnit = {
-    id: 'r-root-001',
-    name: 'FinPilot Organization Root',
-    parentOuId: null,
-    monthlySpendUsd: totalMonthlySpendUsd,
-    spendSharePercent: 100.0,
-    accounts: [],
-    childOus: [coreOu, prodOu, preprodOu, sandboxOu],
-    attachedScpIds: ['p-deny-leave-org', 'p-protect-audit'],
-  };
-
-  const totalAccounts =
-    CORE_OU_ACCOUNTS.length +
-    PROD_OU_ACCOUNTS.length +
-    PREPROD_OU_ACCOUNTS.length +
-    SANDBOX_OU_ACCOUNTS.length;
-
-  const pooledSavingsUsd = VOLUME_DISCOUNT_TIERS.reduce(
-    (sum, t) => sum + t.monthlySavingsUsd,
-    0
-  );
-
-  const cliSnippet = `# 1. Describe AWS Organization root and features
-aws organizations describe-organization
-aws organizations list-roots
-
-# 2. List all member accounts and organizational units
-aws organizations list-accounts
-aws organizations list-organizational-units-for-parent --parent-id r-root-001
-
-# 3. List Service Control Policies (SCPs) attached to production OU
-aws organizations list-policies-for-target --target-id ou-workloads-prod --filter SERVICE_CONTROL_POLICY`;
-
-  const orgAcctId = connectedAccount?.accountNumber || '111122223333';
-  const orgId = connectedAccount ? `o-${orgAcctId.slice(0, 10)}` : 'o-finpilot-org-root';
   return {
     organizationId: orgId,
-    organizationArn: `arn:aws:organizations::${orgAcctId}:organization/${orgId}`,
-    masterAccountId: orgAcctId,
-    masterAccountName: connectedAccount?.accountName ? `${connectedAccount.accountName} (Payer Account)` : 'FinPilot Management / Payer',
-    masterAccountEmail: 'billing-master@finpilot.io',
+    organizationArn: primaryAccountNum ? `arn:aws:organizations::${orgAcctId}:organization/${orgId}` : 'none',
+    masterAccountId: primaryAccountNum || 'Not Connected',
+    masterAccountName: primaryAccountName || 'No AWS Account Connected',
+    masterAccountEmail: 'billing@cloud',
     featureSet: 'ALL',
     totalAccounts,
     activeAccounts: totalAccounts,
-    totalOus: 4,
+    totalOus: 0,
     totalMonthlySpendUsd,
-    spendChangeMoMPercent: 3.4,
-    pooledSavingsUsd,
-    volumeDiscountTiers: VOLUME_DISCOUNT_TIERS,
+    spendChangeMoMPercent: 0,
+    pooledSavingsUsd: 0,
+    volumeDiscountTiers: [],
     root: rootOu,
-    scps: SCP_CATALOG,
+    scps: [],
     terraformSnippet: generateTerraformManifest(),
-    cliSnippet,
+    cliSnippet: `# 1. Describe AWS Organization root and features\naws organizations describe-organization\naws organizations list-roots`,
     lastSyncedAt: new Date().toISOString(),
   };
 }
 
-export function getAllAccounts(): AwsAccountNode[] {
+export function getAllAccounts(connections?: Array<{ id: string; name: string; awsAccountId?: string; region?: string; monthlySpendUsd?: number }>): AwsAccountNode[] {
+  if (connections && connections.length > 0) {
+    return connections.map((c) => ({
+      id: c.awsAccountId || c.id,
+      name: c.name || 'Connected AWS Account',
+      email: 'active-connection@cloud',
+      status: 'ACTIVE',
+      type: 'MEMBER',
+      environment: 'production',
+      monthlySpendUsd: c.monthlySpendUsd || 0,
+      spendChangePercent: 0,
+      budgetLimitUsd: 0,
+      budgetUtilizationPercent: 0,
+      directScpIds: [],
+      effectiveScpIds: [],
+      owner: 'Cloud Administrator',
+      tags: { Source: 'AwsConnection', Region: c.region || 'us-east-1' },
+      joinedDate: new Date().toISOString().split('T')[0],
+    }));
+  }
   return [
     ...CORE_OU_ACCOUNTS,
     ...PROD_OU_ACCOUNTS,
@@ -583,8 +658,8 @@ export function getAllAccounts(): AwsAccountNode[] {
   ];
 }
 
-export function getAccountById(id: string): AwsAccountNode | undefined {
-  return getAllAccounts().find((a) => a.id === id);
+export function getAccountById(id: string, connections?: any[]): AwsAccountNode | undefined {
+  return getAllAccounts(connections).find((a) => a.id === id);
 }
 
 // ─── Active Organization Selection State ──────────────────────────────────────
@@ -650,8 +725,8 @@ export function setActiveOrgSelection(
     selection.mode === 'consolidated_payer' ||
     selection.accountId === masterId ||
     selection.accountId === summary.masterAccountId ||
-    selection.accountId === 'r-root-001' ||
-    selection.accountId === '111122223333';
+    selection.accountId === 'r-root' ||
+    selection.accountId === 'r-root-001';
 
   if (isMaster) {
     const rootSelection: ActiveOrgSelection = {

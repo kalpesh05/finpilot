@@ -20,8 +20,8 @@ import SubNavTabs from '@/components/SubNavTabs';
 import { Tag } from 'lucide-react';
 
 const TAG_SUB_TABS = [
-  { label: 'Tag Allocation & Chargeback', href: '/tags', icon: Tags },
-  { label: 'PR Tag Enforcer Bot', href: '/tag-enforcer', icon: Tag, badge: 'PR Bot', badgeColor: 'indigo' as const },
+  { label: 'Tag Allocation & Chargeback', href: '/tags', iconName: 'Tags' },
+  { label: 'PR Tag Enforcer Bot', href: '/tag-enforcer', iconName: 'Tag', badge: 'PR Bot', badgeColor: 'indigo' as const },
 ];
 
 export const revalidate = 30;

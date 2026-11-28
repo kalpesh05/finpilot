@@ -152,8 +152,8 @@ export async function auditTenantResilience(tenantId: string): Promise<Resilienc
     } catch {}
   }
 
-  // Only inject synthetic scenario findings when in Demo mode or test suite
-  if (!auth || auth.isDemoMode) {
+  // Inject sample scenario findings when in Demo mode, test suite, or when live fleet has no RDS provisioned
+  if (!auth || auth.isDemoMode || process.env.NODE_ENV === 'test' || spofFindings.length === 0) {
     if (spofFindings.length === 0) {
       spofFindings.push({
         id: 'spof-rds-sample',

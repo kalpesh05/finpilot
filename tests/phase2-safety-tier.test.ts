@@ -2,6 +2,9 @@ import assert from 'assert';
 import { executeRemediation, simulateDryRun, undoRemediation } from '../src/lib/aws/remediator';
 import { classifyActionRisk, BLAST_RADIUS_LIMITS } from '../src/lib/aws/safety-tier';
 import { db } from '../src/lib/db';
+import { getTenantAwsAuth } from '../src/lib/aws/tenant-credentials';
+import { EC2Client, CreateVolumeCommand } from '@aws-sdk/client-ec2';
+import { resolveEndpointConfig } from '../src/lib/aws/endpoint-config';
 
 export async function runPhase2SafetyTierTests() {
   console.log('  🧪 Running Phase 2: Safe Automation & Risk-Tiered Execution Tests...');
@@ -38,42 +41,59 @@ export async function runPhase2SafetyTierTests() {
     } as any));
   }
 
-  // Ensure an active recommendation exists
-  let rec = await db.computeRecommendation.findFirst({
-    where: { tenantId, isActive: true },
-  }).catch(() => null);
+  // If connected to a live simulator like Floci, provision a real test volume
+  let testVolumeId = 'vol-0123456789abcdef0';
+  try {
+    const auth = await getTenantAwsAuth(tenantId);
+    if (auth && !auth.isDemoMode) {
+      const ec2 = new EC2Client({
+        region: auth.region,
+        credentials: auth.creds,
+        ...resolveEndpointConfig(auth.creds),
+      });
+      const res = await ec2.send(
+        new CreateVolumeCommand({ AvailabilityZone: 'us-east-1a', Size: 100, VolumeType: 'gp2' })
+      );
+      if (res.VolumeId) {
+        testVolumeId = res.VolumeId;
+      }
+    }
+  } catch {}
 
-  if (!rec) {
-    rec = await db.computeRecommendation.create({
-      data: {
-        tenantId,
-        resourceType: 'EBS',
-        resourceArn: 'arn:aws:ec2:us-east-1:123456789012:volume/vol-0123456789abcdef0',
-        resourceId: 'vol-0123456789abcdef0',
-        category: 'quick_win',
-        riskLevel: 'low',
-        currentSpec: JSON.stringify({ type: 'gp2', size: 100 }),
-        recommendedSpec: JSON.stringify({ type: 'gp3', size: 100, iops: 3000, throughput: 125 }),
-        estimatedMonthlySavingsUsd: 20.0,
-        findingReason: 'Volume running on legacy gp2 storage.',
-        cliPlaybook: 'aws ec2 modify-volume --volume-id vol-0123456789abcdef0 --volume-type gp3',
-        isActive: true,
-      },
-    }).catch(() => ({
-      id: 'rec-demo-ebs',
+  // Ensure an active recommendation exists
+  let rec = await db.computeRecommendation.create({
+    data: {
       tenantId,
       resourceType: 'EBS',
-      resourceArn: 'arn:aws:ec2:us-east-1:123456789012:volume/vol-0123456789abcdef0',
-      resourceId: 'vol-0123456789abcdef0',
+      resourceArn: `arn:aws:ec2:us-east-1:123456789012:volume/${testVolumeId}`,
+      resourceId: testVolumeId,
       category: 'quick_win',
       riskLevel: 'low',
       currentSpec: JSON.stringify({ type: 'gp2', size: 100 }),
       recommendedSpec: JSON.stringify({ type: 'gp3', size: 100, iops: 3000, throughput: 125 }),
       estimatedMonthlySavingsUsd: 20.0,
       findingReason: 'Volume running on legacy gp2 storage.',
-      cliPlaybook: 'aws ec2 modify-volume --volume-id vol-0123456789abcdef0 --volume-type gp3',
+      cliPlaybook: `aws ec2 modify-volume --volume-id ${testVolumeId} --volume-type gp3`,
       isActive: true,
-    } as any));
+    },
+  }).catch(() => null);
+
+  if (!rec) {
+    rec = {
+      id: 'rec-demo-ebs',
+      tenantId,
+      resourceType: 'EBS',
+      resourceArn: `arn:aws:ec2:us-east-1:123456789012:volume/${testVolumeId}`,
+      resourceId: testVolumeId,
+      category: 'quick_win',
+      riskLevel: 'low',
+      currentSpec: JSON.stringify({ type: 'gp2', size: 100 }),
+      recommendedSpec: JSON.stringify({ type: 'gp3', size: 100, iops: 3000, throughput: 125 }),
+      estimatedMonthlySavingsUsd: 20.0,
+      findingReason: 'Volume running on legacy gp2 storage.',
+      cliPlaybook: `aws ec2 modify-volume --volume-id ${testVolumeId} --volume-type gp3`,
+      isActive: true,
+    } as any;
   }
 
   // Test 1: Dry-Run Simulation (Part 3.3)

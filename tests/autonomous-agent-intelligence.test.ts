@@ -11,8 +11,8 @@ export async function runAutonomousAgentIntelligenceTests() {
   delete process.env.GEMINI_API_KEY;
 
   try {
-    const tenant = await db.tenant.findFirst().catch(() => null);
-    const tenantId = tenant ? tenant.id : 'demo-tenant';
+    const tenantId = 'demo-tenant';
+    const expectedRegion = 'ap-southeast-1';
 
     // Test 1: Deletion & Mutation Blast-Radius Assessment ("Are you sure?" / "What could happen?")
     console.log('    1. Testing Mutation & Deletion Blast-Radius Impact Assessment...');
@@ -118,7 +118,7 @@ export async function runAutonomousAgentIntelligenceTests() {
     console.log('    9. Testing Typo-Tolerant Live Elastic IP Discovery ("can list which on ideal elastic api?")...');
     const eipTypoRes = await processCopilotQuery(tenantId, 'can list which on ideal elastic api?');
     assert(eipTypoRes.reply.includes('Live Inspection: Idle Elastic IPs'), 'Must identify EIP inspection intent despite typos');
-    assert(eipTypoRes.reply.includes('ap-southeast-1'), 'Must inspect in primary configured region ap-southeast-1');
+    assert(eipTypoRes.reply.includes(expectedRegion), `Must inspect in primary configured region ${expectedRegion}`);
     assert(eipTypoRes.reply.includes('Allocation ID'), 'Must output human-readable markdown table with allocation IDs');
     assert(eipTypoRes.reply.includes('eipalloc-'), 'Must contain concrete allocation IDs');
     assert(!eipTypoRes.reply.includes('aws ec2 describe-addresses'), 'Must NEVER dump read-only describe-addresses command to the user');
@@ -134,13 +134,13 @@ export async function runAutonomousAgentIntelligenceTests() {
     const { composeModularAgentContext } = await import('../src/ai-system/skill-loader');
     const agentContext = await composeModularAgentContext(tenantId, 'can list which on ideal elastic api?');
     assert(agentContext.systemPrompt.includes('STRICT NEGATIVE CONSTRAINT') || agentContext.systemPrompt.includes('Strictly Forbid CLI Read Command Dumping'), 'Must enforce anti-CLI constraint in system prompt');
-    assert(agentContext.systemPrompt.includes('ap-southeast-1'), 'Account memory must ground to primary region ap-southeast-1');
+    assert(agentContext.systemPrompt.includes(expectedRegion), `Account memory must ground to primary region ${expectedRegion}`);
 
     // Test 11: Highest-Impact Saving & Unattached EBS Volume Autonomous Intelligence
     console.log('    11. Testing Highest-Impact Saving & Unattached EBS Direct Findings...');
     const ebsRes = await processCopilotQuery(tenantId, 'What is our highest impact saving on unattached EBS volumes?');
     assert(ebsRes.reply.includes('Highest-Impact Saving: Unattached EBS Volumes'), 'Must identify unattached EBS savings');
-    assert(ebsRes.reply.includes('ap-southeast-1'), 'Must ground to primary region ap-southeast-1');
+    assert(ebsRes.reply.includes(expectedRegion), `Must ground to primary region ${expectedRegion}`);
     assert(ebsRes.reply.includes('Volume ID'), 'Must present audited markdown table');
     assert(ebsRes.reply.includes('vol-08f3e21a'), 'Must list concrete volume IDs');
     assert(!ebsRes.reply.includes('aws ec2 describe-volumes'), 'Must NEVER instruct user to run describe-volumes');

@@ -183,13 +183,16 @@ export async function getTenantBillingOverview(tenantId: string) {
     .catch(() => 1);
 
   // 4. Invoices
-  const invoices = await db.billingInvoice
+  let invoices = await db.billingInvoice
     .findMany({
       where: { tenantId },
       orderBy: { createdAt: 'desc' },
       take: 12,
     })
-    .catch(() => [
+    .catch(() => []);
+
+  if (invoices.length === 0) {
+    invoices = [
       {
         id: 'inv-mock-01',
         invoiceNumber: 'INV-2026-001',
@@ -200,7 +203,8 @@ export async function getTenantBillingOverview(tenantId: string) {
         pdfUrl: '/api/billing/invoice/INV-2026-001',
         paidAt: new Date(),
       } as any,
-    ]);
+    ];
+  }
 
   return {
     subscription,

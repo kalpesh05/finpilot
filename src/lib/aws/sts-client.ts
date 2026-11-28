@@ -1,12 +1,14 @@
 import { STSClient, AssumeRoleCommand, GetCallerIdentityCommand } from '@aws-sdk/client-sts';
 import { db } from '../db';
 import { decryptString } from '../crypto';
+import { getAwsEndpointConfig } from './endpoint-config';
 
 export interface AssumedCredentials {
   accessKeyId: string;
   secretAccessKey: string;
   sessionToken: string;
   expiration: Date;
+  endpointUrl?: string;
 }
 
 /**
@@ -17,6 +19,7 @@ export async function getCallerIdentity(): Promise<{ accountId: string; arn: str
   try {
     const sts = new STSClient({
       region: process.env.AWS_REGION || 'us-east-1',
+      ...getAwsEndpointConfig(),
     });
     const res = await sts.send(new GetCallerIdentityCommand({}));
     if (res.Account) {
@@ -49,6 +52,7 @@ export async function assumeCustomerRole(
   // Use platform credentials or default environment credentials
   const sts = new STSClient({
     region: process.env.AWS_REGION || 'us-east-1',
+    ...getAwsEndpointConfig(),
   });
 
   const sessionName = `AwsCostAnalyzer-${tenantId.slice(0, 8)}-${Date.now()}`;

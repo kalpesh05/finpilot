@@ -18,8 +18,8 @@ import { PageHeader } from '@/components/PageHeader';
 import SubNavTabs from '@/components/SubNavTabs';
 
 const COMMITMENTS_SUB_TABS = [
-  { label: 'Savings Plans & RIs', href: '/savings-plans', icon: Coins },
-  { label: 'SP Autopilot Engine', href: '/sp-autopilot', icon: Zap, badge: 'Auto', badgeColor: 'amber' as const },
+  { label: 'Savings Plans & RIs', href: '/savings-plans', iconName: 'Coins' },
+  { label: 'SP Autopilot Engine', href: '/sp-autopilot', iconName: 'Zap', badge: 'Auto', badgeColor: 'amber' as const },
 ];
 
 export const revalidate = 30;

@@ -210,12 +210,12 @@ export default function OrgAccountSwitcher() {
                     AWS Organization Payer &amp; Accounts
                   </h4>
                   <p className="text-[10px] text-slate-400">
-                    {summary?.totalAccounts || 1} Member Accounts &bull; {summary?.totalOus || 1} OUs &bull; ${masterMonthlySpend.toLocaleString()}/mo Consolidated
+                    {summary?.totalAccounts || 1} Connected Account{(summary?.totalAccounts || 1) > 1 ? 's' : ''} &bull; ${masterMonthlySpend.toLocaleString()}/mo
                   </p>
                 </div>
               </div>
               <span className="text-[10px] font-bold font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
-                {summary?.pooledSavingsUsd ? `+$${Math.round(summary.pooledSavingsUsd).toLocaleString()}/mo Saved` : 'Org Connected'}
+                {summary?.pooledSavingsUsd ? `+$${Math.round(summary.pooledSavingsUsd).toLocaleString()}/mo Saved` : 'Live Account'}
               </span>
             </div>
 
@@ -265,10 +265,12 @@ export default function OrgAccountSwitcher() {
                         <p className="text-[10px] text-slate-400 mt-0.5">
                           Account <span className="font-mono text-slate-300">{masterAccountId}</span> &bull; 100% Rollup
                         </p>
-                        <p className="text-[10px] text-indigo-300/80 mt-1 flex items-center gap-1">
-                          <Sparkles className="w-3 h-3 text-indigo-400 shrink-0" />
-                          <span>Pooled Compute SPs + Consolidated S3 Volume Discounts</span>
-                        </p>
+                        {summary?.pooledSavingsUsd ? (
+                          <p className="text-[10px] text-indigo-300/80 mt-1 flex items-center gap-1">
+                            <Sparkles className="w-3 h-3 text-indigo-400 shrink-0" />
+                            <span>Pooled Compute SPs + Consolidated Volume Discounts</span>
+                          </p>
+                        ) : null}
                       </div>
                     </div>
                     <div className="text-right shrink-0">
@@ -282,7 +284,7 @@ export default function OrgAccountSwitcher() {
               )}
 
               {/* Option 2: Member Accounts grouped by OU */}
-              {summary?.root.childOus.map((ou) => {
+              {(summary?.root.childOus || []).map((ou) => {
                 const filteredAccounts = ou.accounts.filter(
                   (a) =>
                     !searchQuery ||
@@ -373,6 +375,57 @@ export default function OrgAccountSwitcher() {
                   </div>
                 );
               })}
+
+              {/* Direct linked accounts when no OUs exist */}
+              {(!summary?.root.childOus || summary.root.childOus.length === 0) &&
+                (summary?.root.accounts || [])
+                  .filter((a) => a.id !== masterAccountId)
+                  .map((acc) => {
+                    const isAccSelected =
+                      activeSelection.mode === 'member_account' &&
+                      activeSelection.accountId === acc.id;
+
+                    return (
+                      <div
+                        key={acc.id}
+                        onClick={() => handleSelect(acc.id, 'member_account')}
+                        className={`p-2 rounded-lg border cursor-pointer transition-all flex items-center justify-between ${
+                          isAccSelected
+                            ? 'bg-blue-950/40 border-blue-500/50 text-blue-200'
+                            : 'bg-slate-900/40 border-slate-800/60 hover:bg-slate-900 hover:border-slate-700 text-slate-300'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0 flex-1 mr-2">
+                          <div
+                            className={`w-3.5 h-3.5 rounded-full flex items-center justify-center shrink-0 border ${
+                              isAccSelected
+                                ? 'bg-blue-600 border-blue-500 text-white'
+                                : 'border-slate-700 bg-slate-950'
+                            }`}
+                          >
+                            {isAccSelected && <Check className="w-2 h-2" />}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-semibold text-xs text-white truncate">
+                                {acc.name}
+                              </span>
+                              {getEnvBadge(acc.environment)}
+                            </div>
+                            <div className="text-[10px] font-mono text-slate-500 truncate flex items-center gap-2 mt-0.5">
+                              <span>ID: {acc.id}</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="text-right shrink-0">
+                          <span className="text-xs font-mono font-bold text-slate-200 block">
+                            ${acc.monthlySpendUsd.toLocaleString()}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
             </div>
 
             {/* Footer Links */}

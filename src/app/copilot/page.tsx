@@ -480,7 +480,7 @@ export default function CopilotPage() {
                   </div>
                   <div className="flex items-center gap-2 mt-1 text-[10px] text-slate-500">
                     <Clock className="w-3 h-3 text-slate-500 shrink-0" />
-                    <span>{updatedDate}</span>
+                    <span suppressHydrationWarning>{updatedDate}</span>
                     <span>&bull;</span>
                     <span>{userMsgCount} msg{userMsgCount === 1 ? '' : 's'}</span>
                   </div>

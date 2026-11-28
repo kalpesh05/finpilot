@@ -14,24 +14,14 @@ import {
   createDynamoDbOnDemandPatch 
 } from './hcl-patcher';
 import { db } from '../db';
+import { resolveGitHubAuth, dispatchRealGitHubPullRequest } from './github-client';
 
 /**
  * Returns default/connected repository configuration for the tenant.
  */
 export async function getGitRepoConfig(tenantId: string): Promise<GitRepoConfig> {
-  // Check if tenant has customized Git repository settings or fallback to default
-  return {
-    id: `git-cfg-${tenantId.slice(0, 8)}`,
-    provider: 'github',
-    owner: 'acme-corp',
-    repo: 'aws-infrastructure-terraform',
-    defaultBranch: 'main',
-    iacPath: 'terraform/',
-    isConnected: true,
-    repoUrl: 'https://github.com/acme-corp/aws-infrastructure-terraform',
-    autoMergeSafePrs: false,
-    lastSyncedAt: new Date().toISOString(),
-  };
+  const { repoConfig } = await resolveGitHubAuth(tenantId);
+  return repoConfig;
 }
 
 /**
@@ -236,7 +226,7 @@ export async function getGitOpsSummary(tenantId: string): Promise<GitOpsSummary>
 
 /**
  * Dispatches a Pull Request directly to the configured Git provider (GitHub / GitLab).
- * In development and demo environments, produces a verified, realistic dispatch outcome.
+ * Invokes the authenticated GitHub REST API to branch, commit HCL diffs, and open the PR.
  */
 export async function dispatchPullRequestToGit(
   candidateId: string,
@@ -249,11 +239,11 @@ export async function dispatchPullRequestToGit(
     throw new Error(`Pull Request candidate not found: ${candidateId}`);
   }
 
-  const repo = summary.connectedRepo!;
-  const prNumber = Math.floor(100 + Math.random() * 900);
-  const commitSha = Array.from({ length: 40 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
-  const prUrl = `${repo.repoUrl}/pull/${prNumber}`;
-  const dispatchedAt = new Date().toISOString();
+  // Dispatch via real GitHub Client
+  const result = await dispatchRealGitHubPullRequest({
+    tenantId,
+    candidate,
+  });
 
   // Record audit log
   await db.platformAuditLog
@@ -264,20 +254,10 @@ export async function dispatchPullRequestToGit(
         status: 'success',
         apiEndpoint: `/api/gitops/pull-requests/${candidateId}`,
         initiatedBy: 'finpilot_gitops_agent',
+        errorDetails: JSON.stringify({ prNumber: result.prNumber, prUrl: result.prUrl }),
       },
     })
     .catch(() => null);
 
-  return {
-    success: true,
-    prCandidateId: candidate.id,
-    provider: repo.provider,
-    repo: `${repo.owner}/${repo.repo}`,
-    branchName: candidate.branchName,
-    prNumber,
-    prUrl,
-    commitSha,
-    message: `Pull Request #${prNumber} successfully dispatched to ${repo.owner}/${repo.repo} on branch ${candidate.branchName}`,
-    dispatchedAt,
-  };
+  return result;
 }

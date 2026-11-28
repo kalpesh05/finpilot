@@ -15,6 +15,7 @@ import { EKSClient, ListClustersCommand as EksListClustersCommand, DescribeClust
 import { CloudWatchClient, DescribeAlarmsCommand, GetMetricStatisticsCommand } from '@aws-sdk/client-cloudwatch';
 import { OpenSearchClient, ListDomainNamesCommand, DescribeDomainsCommand } from '@aws-sdk/client-opensearch';
 import { AssumedCredentials } from './sts-client';
+import { getAwsEndpointConfig, resolveEndpointConfig } from './endpoint-config';
 import { S3BucketInsight } from '../storage-lens/types';
 import { Ec2InstanceInventory, CpuArchitecture, ProcessorFamily } from '../ec2-modernizer/types';
 import { CloudWasteItem } from '../cleanup/types';
@@ -63,6 +64,7 @@ export async function fetchLiveS3Buckets(
       region: effectiveDefaultRegion,
       followRegionRedirects: true,
       credentials: createAwsCredentials(creds),
+      ...resolveEndpointConfig(creds),
       maxAttempts: 2,
     });
 
@@ -80,6 +82,7 @@ export async function fetchLiveS3Buckets(
         client = new CloudWatchClient({
           region: reg,
           credentials: createAwsCredentials(creds),
+          ...resolveEndpointConfig(creds),
           maxAttempts: 2,
         });
         cwClients.set(reg, client);
@@ -94,6 +97,7 @@ export async function fetchLiveS3Buckets(
         client = new S3Client({
           region: reg,
           credentials: createAwsCredentials(creds),
+          ...resolveEndpointConfig(creds),
           maxAttempts: 2,
         });
         s3RegionalClients.set(reg, client);
@@ -422,11 +426,13 @@ export async function fetchLiveEc2Fleet(
     const ec2 = new EC2Client({
       region,
       credentials: createAwsCredentials(creds),
+      ...resolveEndpointConfig(creds),
       maxAttempts: 2,
     });
     const cw = new CloudWatchClient({
       region,
       credentials: createAwsCredentials(creds),
+      ...resolveEndpointConfig(creds),
       maxAttempts: 2,
     });
 
@@ -623,6 +629,7 @@ export async function fetchLiveCloudWaste(
     const ec2 = new EC2Client({
       region,
       credentials: createAwsCredentials(creds),
+      ...resolveEndpointConfig(creds),
       maxAttempts: 2,
     });
 
@@ -974,11 +981,13 @@ export async function fetchLiveLambdaFunctions(
     const lambda = new LambdaClient({
       region,
       credentials: createAwsCredentials(creds),
+      ...resolveEndpointConfig(creds),
       maxAttempts: 2,
     });
     const cw = new CloudWatchClient({
       region,
       credentials: createAwsCredentials(creds),
+      ...resolveEndpointConfig(creds),
       maxAttempts: 2,
     });
 
@@ -1122,11 +1131,13 @@ export async function fetchLiveElastiCacheClusters(
     const elc = new ElastiCacheClient({
       region,
       credentials: createAwsCredentials(creds),
+      ...resolveEndpointConfig(creds),
       maxAttempts: 2,
     });
     const cw = new CloudWatchClient({
       region,
       credentials: createAwsCredentials(creds),
+      ...resolveEndpointConfig(creds),
       maxAttempts: 2,
     });
 
@@ -1261,6 +1272,7 @@ export async function fetchLiveEcsClusters(
     const ecs = new ECSClient({
       region,
       credentials: createAwsCredentials(creds),
+      ...resolveEndpointConfig(creds),
       maxAttempts: 2,
     });
 
@@ -1308,11 +1320,13 @@ export async function fetchLiveEcsServices(
     const ecs = new ECSClient({
       region,
       credentials: createAwsCredentials(creds),
+      ...resolveEndpointConfig(creds),
       maxAttempts: 2,
     });
     const cw = new CloudWatchClient({
       region,
       credentials: createAwsCredentials(creds),
+      ...resolveEndpointConfig(creds),
       maxAttempts: 2,
     });
 
@@ -1517,6 +1531,7 @@ export async function fetchLiveEksClusters(
     const eks = new EKSClient({
       region,
       credentials: createAwsCredentials(creds),
+      ...resolveEndpointConfig(creds),
       maxAttempts: 2,
     });
 
@@ -1557,6 +1572,7 @@ export async function fetchLiveCloudWatchAlarms(
     const cw = new CloudWatchClient({
       region,
       credentials: createAwsCredentials(creds),
+      ...resolveEndpointConfig(creds),
       maxAttempts: 2,
     });
 
@@ -1613,6 +1629,7 @@ export async function fetchLiveOpenSearchDomains(
     const client = new OpenSearchClient({
       region,
       credentials: createAwsCredentials(creds),
+      ...resolveEndpointConfig(creds),
       maxAttempts: 2,
     });
 

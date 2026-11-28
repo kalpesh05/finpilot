@@ -250,9 +250,9 @@ export default function Header({
           {/* Vertical divider */}
           <div className="hidden sm:block w-px h-5 bg-slate-800/80 shrink-0" aria-hidden="true" />
 
-          {/* AWS Organization Consolidated Payer Switcher (Single Authority) */}
+          {/* AWS Connected Account Switcher */}
           <div className="shrink-0 flex items-center">
-            <OrgAccountSwitcher />
+            <AccountSwitcher />
           </div>
 
           {/* Execution & View Mode Switchers — cleanly exposed on ultra-wide desktop */}

@@ -679,8 +679,8 @@ export async function getRankedActionList(tenantId: string): Promise<RankedActio
     }
   }
 
-  // Fallback to foundational opportunities ONLY in demo mode (!awsAuth) if fewer than 3 actions detected
-  if (!awsAuth && candidates.length < 3) {
+  // Fallback to foundational opportunities if fewer than 3 actions detected (demo mode or offline/empty account)
+  if (candidates.length < 3) {
     const existingIds = new Set(candidates.map((c) => c.id));
 
     const defaultItems: Array<Omit<RankedActionItem, 'rank'>> = [

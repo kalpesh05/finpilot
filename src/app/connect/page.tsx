@@ -52,10 +52,11 @@ export default function ConnectPage() {
   const [roleError, setRoleError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState(false);
 
-  // Direct IAM Keys State (For Self-Hosted / Private Testing)
+  // Direct IAM Keys State (For Self-Hosted / Private Testing / Floci Simulator)
   const [accessKeyId, setAccessKeyId] = useState<string>('');
   const [secretAccessKey, setSecretAccessKey] = useState<string>('');
-  const [directRegion, setDirectRegion] = useState<string>('ap-southeast-1');
+  const [directRegion, setDirectRegion] = useState<string>('us-east-1');
+  const [endpointUrl, setEndpointUrl] = useState<string>('');
   const [directLoading, setDirectLoading] = useState<boolean>(false);
   const [directError, setDirectError] = useState<string | null>(null);
 
@@ -166,6 +167,7 @@ export default function ConnectPage() {
           secretAccessKey: secretAccessKey.trim(),
           region: directRegion,
           accountName,
+          endpointUrl: endpointUrl.trim() || undefined,
         }),
       });
 
@@ -659,9 +661,25 @@ export default function ConnectPage() {
             <Server className="w-3 h-3" />
             <span>Direct Connection &bull; Self-Hosted / Private &bull; Immediate Scan</span>
           </div>
-          <h2 className="text-base font-bold text-white">Direct IAM User Credentials</h2>
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <h2 className="text-base font-bold text-white">Direct IAM User Credentials</h2>
+            <button
+              type="button"
+              onClick={() => {
+                setAccessKeyId('test');
+                setSecretAccessKey('test');
+                setDirectRegion('us-east-1');
+                setEndpointUrl('http://127.0.0.1:4566');
+                setAccountName('Floci Local Simulator');
+              }}
+              className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-lg text-[11px] font-semibold bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 transition-all cursor-pointer shadow-sm w-fit"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+              <span>⚡ Plug & Play: Fill Floci Simulator</span>
+            </button>
+          </div>
           <p className="text-xs text-slate-400">
-            Connect directly to an AWS account without needing a central SaaS platform. Ideal for personal testing, developer sandboxes, or self-hosted instances.
+            Connect directly to real AWS or local simulators like Floci/LocalStack without modifying server configuration. Ideal for zero-cost testing, developer sandboxes, or private self-hosted deployments.
           </p>
         </div>
 
@@ -734,6 +752,25 @@ export default function ConnectPage() {
             </select>
             <p className="text-[11px] text-slate-500">
               Requires standard read-only IAM permissions (Cost Explorer, Compute Optimizer, CloudWatch).
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label className="block text-xs font-semibold text-slate-300">
+                Custom Endpoint / Local Simulator URL (Optional)
+              </label>
+              <span className="text-[10px] text-slate-500">Leave blank for Real AWS</span>
+            </div>
+            <input
+              type="text"
+              value={endpointUrl}
+              onChange={(e) => setEndpointUrl(e.target.value.trim())}
+              placeholder="e.g. http://127.0.0.1:4566 (for Floci or LocalStack)"
+              className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 rounded-lg text-xs font-mono text-white placeholder-slate-600 transition-colors"
+            />
+            <p className="text-[11px] text-slate-500">
+              Plug and play: allows running simulated AWS environments on any machine without touching server environment variables.
             </p>
           </div>
 

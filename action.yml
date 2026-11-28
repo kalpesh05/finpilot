@@ -1,0 +1,80 @@
+name: 'FinPilot CI/CD Cost Guard'
+description: 'Autonomous FinOps gate that analyzes Terraform plans, calculates monthly AWS spend deltas, and blocks runaway infrastructure PRs.'
+author: 'FinPilot'
+branding:
+  icon: 'dollar-sign'
+  color: 'blue'
+
+inputs:
+  api_endpoint:
+    description: 'FinPilot API server URL (e.g., https://app.finpilot.io or your self-hosted endpoint)'
+    required: false
+    default: 'https://app.finpilot.io'
+  tenant_id:
+    description: 'Your FinPilot Tenant ID'
+    required: false
+    default: 'default-tenant'
+  plan_json_path:
+    description: 'Path to Terraform plan JSON file (generated via terraform show -json plan.binary)'
+    required: true
+  budget_limit_usd:
+    description: 'Maximum allowable monthly spend increase in USD before failing CI'
+    required: false
+    default: '200'
+  github_token:
+    description: 'GitHub token for posting sticky comments to the PR (secrets.GITHUB_TOKEN)'
+    required: false
+
+outputs:
+  monthly_cost_delta:
+    description: 'Total estimated change in monthly cloud spend in USD'
+  projected_monthly_spend:
+    description: 'Total projected monthly AWS spend in USD'
+  status:
+    description: 'Outcome status: passed, warning, or blocked'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Evaluate Terraform Plan with FinPilot
+      shell: bash
+      env:
+        PLAN_PATH: ${{ inputs.plan_json_path }}
+        API_URL: ${{ inputs.api_endpoint }}
+        TENANT_ID: ${{ inputs.tenant_id }}
+        BUDGET_LIMIT: ${{ inputs.budget_limit_usd }}
+        GH_TOKEN: ${{ inputs.github_token }}
+      run: |
+        echo "✈️ FinPilot: Inspecting infrastructure plan in $PLAN_PATH..."
+        if [ ! -f "$PLAN_PATH" ]; then
+          echo "::error::Plan file not found: $PLAN_PATH"
+          exit 1
+        fi
+
+        RESPONSE=$(curl -s -X POST "$API_URL/api/cicd/cost-guard" \
+          -H "Content-Type: application/json" \
+          -d @- <<EOF
+        {
+          "tenantId": "$TENANT_ID",
+          "budgetIncreaseLimitUsd": $BUDGET_LIMIT,
+          "projectName": "$GITHUB_REPOSITORY",
+          "gitBranch": "$GITHUB_HEAD_REF",
+          "gitCommitSha": "$GITHUB_SHA",
+          "planJson": $(cat "$PLAN_PATH")
+        }
+        EOF
+        )
+
+        PASSED=$(echo "$RESPONSE" | grep -o '"passed":[^,]*' | cut -d':' -f2 | tr -d ' ')
+        DELTA=$(echo "$RESPONSE" | grep -o '"monthlyCostDelta":[^,]*' | cut -d':' -f2 | tr -d ' ')
+        STATUS=$(echo "$RESPONSE" | grep -o '"status":"[^"]*' | cut -d'"' -f4)
+
+        echo "monthly_cost_delta=$DELTA" >> $GITHUB_OUTPUT
+        echo "status=$STATUS" >> $GITHUB_OUTPUT
+
+        echo "✈️ FinPilot Status: $STATUS | Cost Delta: \$$DELTA/mo"
+
+        if [ "$PASSED" != "true" ]; then
+          echo "::error::FinOps Policy Violation: PR exceeds allowable monthly budget limit (\$$BUDGET_LIMIT/mo). Build blocked."
+          exit 1
+        fi

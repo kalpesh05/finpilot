@@ -51,7 +51,7 @@ export async function GET() {
 
     const activeSelection = getActiveOrgSelection(tenant.id, connectedAccount);
     const summary = getOrganizationsSummary(connectedAccount);
-    const allAccounts = getAllAccounts();
+    const allAccounts = getAllAccounts(connectedAccount?.connections);
 
     return NextResponse.json({
       success: true,

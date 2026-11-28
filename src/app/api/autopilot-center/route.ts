@@ -108,7 +108,7 @@ export async function POST(req: Request) {
           if (itemResult.status === 'completed') {
             const target = allActions.find((a) => a.id === itemResult.actionId);
             if (target) {
-              const liveOutcome = await executeLiveAwsAutopilotAction(target, auth);
+              const liveOutcome = await executeLiveAwsAutopilotAction(target, auth, tenant.id);
               if (liveOutcome.error) {
                 itemResult.message = `${itemResult.message} [AWS Error: ${liveOutcome.error}]`;
               } else if (liveOutcome.awsMessage) {
@@ -153,7 +153,7 @@ export async function POST(req: Request) {
       const singleResult = executeSingleAction(targetAction, activeTier, !!isManualOverride);
 
       if (singleResult.success && tenant?.id) {
-        const liveOutcome = await executeLiveAwsAutopilotAction(targetAction, auth);
+        const liveOutcome = await executeLiveAwsAutopilotAction(targetAction, auth, tenant.id);
         if (liveOutcome.error) {
           singleResult.message = `${singleResult.message} [AWS Error: ${liveOutcome.error}]`;
         } else if (liveOutcome.awsMessage) {

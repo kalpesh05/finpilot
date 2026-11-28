@@ -34,6 +34,10 @@ model Tenant {
   policyEvaluations     PolicyEvaluation[]
   subscription          Subscription?
   invoices              BillingInvoice[]
+  copilotSessions       CopilotChatSession[]
+  gitIntegrations       GitIntegration[]
+  autopilotExecutions   AutopilotExecutionRecord[]
+  focusBillingRecords   FocusBillingRecord[]
 }
 
 model BrandingConfig {
@@ -70,6 +74,7 @@ model AwsConnection {
   accountName         String    @default("Primary Account")
   awsAccountId        String?
   roleArn             String
+  primaryRegion       String    @default("us-east-1")
   externalIdEncrypted String
   externalIdHash      String    @unique
   connectionStatus    String    @default("pending") // pending, active, degraded, disconnected, failed
@@ -418,4 +423,141 @@ model BillingInvoice {
 
   @@index([tenantId])
 }
+
+model CopilotChatSession {
+  id        String               @id @default(uuid())
+  tenantId  String
+  userId    String?
+  title     String               @default("New Conversation")
+  route     String?
+  createdAt DateTime             @default(now())
+  updatedAt DateTime             @updatedAt
+  messages  CopilotChatMessage[]
+  tenant    Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([userId])
+}
+
+model CopilotChatMessage {
+  id                String             @id @default(uuid())
+  sessionId         String
+  sender            String             // "user" | "assistant"
+  text              String
+  codeSnippetJson   String?
+  suggestionsJson   String?
+  linksJson         String?
+  verifiedFactsJson String?
+  provider          String?
+  timestamp         String
+  createdAt         DateTime           @default(now())
+  session           CopilotChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+}
+
+// ==========================================
+// GITOPS & REPOSITORY INTEGRATIONS
+// ==========================================
+
+model GitIntegration {
+  id               String            @id @default(uuid())
+  tenantId         String
+  provider         String            @default("github") // github, gitlab, bitbucket
+  installationId   String?           // GitHub App installation ID
+  repoOwner        String            // e.g. "acme-corp"
+  repoName         String            // e.g. "aws-infrastructure"
+  defaultBranch    String            @default("main")
+  iacPath          String            @default("terraform/") // Path to scan for .tf files
+  accessToken      String?           // Encrypted OAuth or installation token
+  isActive         Boolean           @default(true)
+  autoMergeSafePrs Boolean           @default(false)
+  lastSyncedAt     DateTime?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  tenant           Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  pullRequests     DispatchedGitPr[]
+
+  @@unique([tenantId, repoOwner, repoName])
+  @@index([tenantId])
+}
+
+model DispatchedGitPr {
+  id                String         @id @default(uuid())
+  tenantId          String
+  gitIntegrationId  String
+  prCandidateId     String
+  prNumber          Int
+  prUrl             String
+  targetBranch      String
+  featureBranch     String
+  commitSha         String
+  serviceCategory   String         // EBS, NAT, RDS, Graviton
+  monthlySavingsUsd Float
+  status            String         @default("open") // open, merged, closed, failed
+  hclPatchJson      String         // Serialized diff of changes
+  dispatchedAt      DateTime       @default(now())
+  mergedAt          DateTime?
+  verifiedAt        DateTime?
+  gitIntegration    GitIntegration @relation(fields: [gitIntegrationId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([gitIntegrationId])
+}
+
+// ==========================================
+// AUTOPILOT ROLLBACK & CANARY HEALTH ENGINE
+// ==========================================
+
+model AutopilotExecutionRecord {
+  id                    String    @id @default(uuid())
+  tenantId              String
+  actionType            String    // modify_ebs_gp3, delete_orphan_ebs, release_idle_eip, stop_idle_dev_ec2, abort_multipart_upload
+  targetResourceId      String    // e.g. vol-0123456789abcdef0
+  targetResourceArn     String?
+  region                String    @default("us-east-1")
+  previousStateJson     String    // Full pre-mutation state for exact restoration
+  newStateJson          String    // Desired/applied state
+  safetySnapshotId      String?   // e.g. snap-0123456789
+  status                String    @default("executed") // executed, rolled_back, rollback_failed
+  healthProbeStatus     String    @default("pending") // pending, healthy, degraded_reverted
+  monthlySavingsUsd     Float     @default(0.0)
+  executedAt            DateTime  @default(now())
+  rollbackExpiresAt     DateTime  // Now + 30 days
+  rolledBackAt          DateTime?
+  rollbackTriggerReason String?
+  tenant                Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, targetResourceId])
+  @@index([status])
+}
+
+// ==========================================
+// FOCUS 1.0 MULTI-CLOUD BILLING SPECIFICATION
+// ==========================================
+
+model FocusBillingRecord {
+  id                String   @id @default(uuid())
+  tenantId          String
+  providerName      String   // AWS, Azure, GCP
+  billingAccountId  String
+  subAccountId      String?  // AWS Linked Account ID, GCP Project ID, Azure Subscription
+  chargePeriodStart DateTime
+  chargePeriodEnd   DateTime
+  serviceCategory   String   // Compute, Storage, Networking, Database, AI
+  serviceName       String   // Amazon EC2, Google Cloud Storage, Azure Cosmos DB
+  resourceId        String?
+  regionName        String?
+  pricingUnit       String?  // Hours, GB-Month, Requests
+  billedCost        Float
+  effectiveCost     Float    // Adjusted for Savings Plans, RIs, and negotiated discounts
+  currency          String   @default("USD")
+  rawRecordJson     String?
+  createdAt         DateTime @default(now())
+  tenant            Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, providerName, chargePeriodStart])
+  @@index([tenantId, serviceCategory])
+}
+
 

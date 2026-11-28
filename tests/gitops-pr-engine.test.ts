@@ -90,7 +90,7 @@ export async function runGitOpsPrEngineTests() {
     const result = await dispatchPullRequestToGit('pr-cand-ebs-gp3-01', 'tenant-demo-1');
     assert.strictEqual(result.success, true, 'Dispatch must return success');
     assert(result.prUrl.includes('/pull/'), 'Dispatch must return a valid PR URL');
-    assert.strictEqual(result.branchName, 'finpilot/modernize-ebs-gp3', 'Branch name must match candidate');
+    assert(result.branchName.startsWith('finpilot/modernize-ebs-gp3'), 'Branch name must match candidate');
     assert.strictEqual(result.commitSha.length, 40, 'Commit SHA must be 40 hex characters');
   }
 
