@@ -215,7 +215,7 @@ export default function LandingPage() {
             </div>
           </Link>
 
-          <div className="hidden md:flex items-center space-x-6 text-xs font-medium text-slate-300">
+          <div className="hidden lg:flex items-center space-x-6 text-xs font-medium text-slate-300 whitespace-nowrap">
             <a href="#features" className="hover:text-white transition-colors">Features</a>
             <a href="#vs-aws" className="text-cyan-400 hover:text-cyan-300 font-semibold transition-colors">Why FinPilot vs AWS?</a>
             <a href="#calculator" className="hover:text-white transition-colors">ROI Calculator</a>
@@ -224,16 +224,16 @@ export default function LandingPage() {
             <a href="#faq" className="hover:text-white transition-colors">FAQ</a>
           </div>
 
-          <div className="flex items-center space-x-3">
+          <div className="flex items-center space-x-2 sm:space-x-3 shrink-0">
             <Link
               href="/login"
-              className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition-all"
+              className="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition-all whitespace-nowrap"
             >
               Sign In
             </Link>
             <Link
               href="/register"
-              className="px-4 py-2 rounded-lg text-xs font-semibold bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white shadow-md shadow-blue-600/20 transition-all flex items-center space-x-1.5"
+              className="px-3.5 sm:px-4 py-2 rounded-lg text-xs font-semibold bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white shadow-md shadow-blue-600/20 transition-all flex items-center space-x-1.5 whitespace-nowrap"
             >
               <span>Start Free Audit</span>
               <ArrowRight className="w-3.5 h-3.5" />

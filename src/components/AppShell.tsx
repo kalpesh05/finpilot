@@ -83,8 +83,12 @@ export default function AppShell({
   }, []);
 
   const pathname = usePathname();
+  const isPublicPreviewRoute =
+    !isAuthenticated &&
+    (pathname === '/reports' || pathname === '/founding' || pathname === '/architecture');
   const isPublicAuthPage =
     (!isAuthenticated && pathname === '/') ||
+    isPublicPreviewRoute ||
     pathname === '/login' ||
     pathname === '/register' ||
     pathname === '/landing' ||
@@ -95,10 +99,35 @@ export default function AppShell({
   if (isPublicAuthPage) {
     return (
       <ToastProvider>
-        <main className="min-h-screen bg-[#070b14] text-slate-100">
-          {children}
+        <div className="min-h-screen bg-[#070b14] text-slate-100">
+          {isPublicPreviewRoute && (
+            <header className="print:hidden border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-md sticky top-0 z-40">
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+                <a href="/" className="font-bold text-sm text-white hover:text-cyan-300 transition-colors">
+                  FinPilot <span className="text-xs font-normal text-slate-400">• Read-Only Cloud Audit</span>
+                </a>
+                <div className="flex items-center gap-2.5 text-xs">
+                  <a
+                    href="/login"
+                    className="px-3 py-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
+                  >
+                    Sign In
+                  </a>
+                  <a
+                    href="/register"
+                    className="px-3.5 py-1.5 rounded-lg font-semibold bg-blue-600 hover:bg-blue-500 text-white transition-colors"
+                  >
+                    Connect AWS Free
+                  </a>
+                </div>
+              </div>
+            </header>
+          )}
+          <main className={isPublicPreviewRoute ? 'max-w-[1440px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-7' : ''}>
+            {children}
+          </main>
           <ToastContainer />
-        </main>
+        </div>
       </ToastProvider>
     );
   }

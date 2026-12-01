@@ -237,9 +237,11 @@ export default function CloudWasteCleanupPage() {
             <span className="text-xs font-medium uppercase tracking-wider text-slate-400">Monthly Burn Rate</span>
             <DollarSign className="w-4 h-4 text-rose-400" />
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-3xl font-bold text-rose-400">${data?.totalMonthlyWasteUsd.toFixed(2) ?? '208.40'}</span>
-            <span className="text-xs text-slate-400">/month</span>
+          <div className="mt-2 flex items-baseline gap-2 min-w-0">
+            <span className="text-2xl xl:text-3xl font-bold text-rose-400 tabular-nums truncate">
+              {loading && !data ? '—' : `$${(data?.totalMonthlyWasteUsd ?? 0).toFixed(2)}`}
+            </span>
+            <span className="text-xs text-slate-400 shrink-0">/month</span>
           </div>
           <p className="mt-2 text-xs text-rose-300/80 flex items-center gap-1.5">
             <TrendingDown className="w-3.5 h-3.5 text-rose-400" />
@@ -253,9 +255,11 @@ export default function CloudWasteCleanupPage() {
             <span className="text-xs font-medium uppercase tracking-wider text-slate-400">Annual Waste Projection</span>
             <DollarSign className="w-4 h-4 text-amber-400" />
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-3xl font-bold text-amber-400">${data?.totalAnnualWasteUsd.toFixed(2) ?? '2,500.80'}</span>
-            <span className="text-xs text-slate-400">/year</span>
+          <div className="mt-2 flex items-baseline gap-2 min-w-0">
+            <span className="text-2xl xl:text-3xl font-bold text-amber-400 tabular-nums truncate">
+              {loading && !data ? '—' : `$${(data?.totalAnnualWasteUsd ?? 0).toFixed(2)}`}
+            </span>
+            <span className="text-xs text-slate-400 shrink-0">/year</span>
           </div>
           <p className="mt-2 text-xs text-slate-400 flex items-center gap-1.5">
             <Clock className="w-3.5 h-3.5 text-amber-400" />
@@ -270,12 +274,16 @@ export default function CloudWasteCleanupPage() {
             <Trash2 className="w-4 h-4 text-rose-400" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-3xl font-bold text-white">{data?.totalWasteItems ?? 12}</span>
+            <span className="text-2xl xl:text-3xl font-bold text-white tabular-nums">
+              {loading && !data ? '—' : (data?.totalWasteItems ?? 0)}
+            </span>
             <span className="text-xs text-slate-400">across 6 categories</span>
           </div>
           <p className="mt-2 text-xs text-slate-400 flex items-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-            9 rated &ldquo;Safe&rdquo; for immediate purge
+            {loading && !data
+              ? 'Scanning AWS resources...'
+              : `${data?.items.filter((i) => i.riskLevel === 'safe').length ?? 0} rated "Safe" for immediate purge`}
           </p>
         </div>
 

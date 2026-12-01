@@ -45,8 +45,8 @@ export function PageHeader({
 }: PageHeaderProps) {
   return (
     <div className={cn("mb-8 space-y-4", className)}>
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="space-y-1.5 max-w-3xl">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="space-y-1.5 max-w-3xl min-w-0">
           {(badge || dataOrigin) && (
             <div className="flex flex-wrap items-center gap-2">
               {badge && (

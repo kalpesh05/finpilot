@@ -216,9 +216,9 @@ export default function Header({
   return (
     <>
       <ActiveDeploymentsBanner connectionStatus={connectionStatus} isDemoMode={isDemoMode} />
-      <header className="h-14 shrink-0 sticky top-0 z-40 flex items-center justify-between border-b border-slate-800/80 bg-[#090d16]/95 backdrop-blur-md px-3 sm:px-4 gap-2 sm:gap-3">
+      <header className="h-14 shrink-0 sticky top-0 z-40 flex items-center justify-between border-b border-slate-800/80 bg-[#090d16]/95 backdrop-blur-md px-3 sm:px-4 gap-2 sm:gap-3 min-w-0 overflow-hidden">
         {/* ── Left Zone: Mobile toggle + Breadcrumb + Org Account ──────────────── */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           {/* Mobile menu toggle */}
           <button
             onClick={handleMenuClick}
@@ -264,7 +264,7 @@ export default function Header({
         </div>
 
         {/* ── Center Zone: Global Search & Command Palette ─────────────────── */}
-        <div className="flex-1 max-w-md hidden md:block min-w-[160px] mx-2">
+        <div className="flex-1 max-w-sm hidden xl:block min-w-0 mx-2">
           <button
             type="button"
             onClick={() => {

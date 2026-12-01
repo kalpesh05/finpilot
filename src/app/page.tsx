@@ -360,8 +360,8 @@ export default async function DashboardPage() {
           value={`$${totalSpend30Days.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
           icon={<DollarSign className="w-4 h-4" />}
           colorVariant="blue"
-          dataOrigin={connection?.isDemoMode ? "simulated_mock" : "real_aws"}
-          dataOriginLabel={connection?.isDemoMode ? "Demo Data" : "Live AWS"}
+          dataOrigin={connection?.status === 'active' && !connection?.isDemoMode ? "real_aws" : "simulated_mock"}
+          dataOriginLabel={connection?.status === 'active' && !connection?.isDemoMode ? "Live AWS" : "Demo / Preview"}
           trend={{
             value: `${spendDeltaPercent >= 0 ? '+' : ''}${spendDeltaPercent.toFixed(1)}% vs prior`,
             direction: spendDeltaPercent >= 0 ? 'up' : 'down',

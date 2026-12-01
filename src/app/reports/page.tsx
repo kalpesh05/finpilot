@@ -143,6 +143,7 @@ export default function ReportsPage() {
 
   // Business Model Mode: Full Unlocked Report (default for detailed audit) vs Free Lead-Magnet (masks exact Resource IDs/CLI)
   const [reportViewMode, setReportViewMode] = useState<'unlocked' | 'lead_magnet_masked'>('unlocked');
+  const [previewModalHtml, setPreviewModalHtml] = useState<string | null>(null);
 
   // Execution states for "Fix By Us (Agent)" vs "Fix By Your Team"
   const [copiedHandOff, setCopiedHandOff] = useState(false);
@@ -462,10 +463,13 @@ ${agencyName}`,
         toast.success('Executive audit report opened in new tab. Click "Save as PDF" to download!', 'Report Opened');
         return;
       }
+      // Fallback when popup blockers prevent window.open: open in-page preview modal
+      setPreviewModalHtml(htmlContent);
+      return;
     } catch (e) {
       console.error(e);
     }
-    toast.error('Browser blocked opening new tab. Please allow popups for this site.', 'Popup Blocked');
+    toast.error('Unable to render report preview.', 'Preview Error');
   };
 
   const handlePrint = () => {
@@ -662,8 +666,8 @@ ${data.recommendations
           badgeVariant="emerald"
           title="Free Cloud Waste & Savings Analysis Report"
           description='"We give you the complete analysis report for free — either fix it with your own team, or let FinPilot fix it for you."'
-          rightWidget={
-            <div className="flex flex-wrap items-center gap-2">
+        >
+          <div className="flex flex-wrap items-center gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setShowPitchStudio((prev) => !prev)}
@@ -725,8 +729,7 @@ ${data.recommendations
                 Print / Save Free PDF
               </ActionButton>
             </div>
-          }
-        />
+        </PageHeader>
 
         {/* DIRECT CLIENT EMAIL & PITCH STUDIO PANEL */}
         {showPitchStudio && (
@@ -1745,6 +1748,43 @@ ${data.recommendations
           <span className="italic">&ldquo;{branding.reportDisclaimer}&rdquo;</span>
         </div>
       </div>
+
+      {previewModalHtml && (
+        <div className="print:hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex flex-col p-3 sm:p-6">
+          <div className="flex items-center justify-between bg-slate-900 border border-slate-700 rounded-t-xl px-4 py-2.5">
+            <span className="text-xs font-bold text-white">Full Printable Audit Report Preview</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const blob = new Blob([previewModalHtml], { type: 'text/html;charset=utf-8' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `finpilot-audit-report-${new Date().toISOString().slice(0, 10)}.html`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}
+                className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
+              >
+                Download HTML
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewModalHtml(null)}
+                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+          <iframe
+            title="Full Audit Report Preview"
+            srcDoc={previewModalHtml}
+            className="flex-1 w-full bg-white rounded-b-xl border border-t-0 border-slate-700"
+          />
+        </div>
+      )}
     </div>
   );
 }
