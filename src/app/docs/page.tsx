@@ -50,6 +50,14 @@ import {
   Server,
   PlaneTakeoff,
   RefreshCw,
+  GitPullRequest,
+  Radio,
+  Moon,
+  HardDrive,
+  SlidersHorizontal,
+  MousePointerClick,
+  Eye,
+  X,
 } from 'lucide-react';
 
 // ─── Data Definitions ──────────────────────────────────────────────────────────
@@ -66,6 +74,7 @@ export interface RouteDoc {
   keyActions: string[];
   sourceFile: string;
   apiEndpoints: string[];
+  previewImage?: string;
   badge?: string;
   badgeColor?: 'blue' | 'emerald' | 'indigo' | 'amber' | 'rose';
 }
@@ -86,6 +95,23 @@ const ALL_ROUTES: RouteDoc[] = [
     keyActions: ['View 30-day spend trajectory', 'Review top 3 daily high-priority fixes', 'Inspect service distribution', '1-Click Executive PDF generation'],
     sourceFile: 'src/app/page.tsx',
     apiEndpoints: ['/api/cron/sync-and-alert', '/api/accounts', '/api/anomalies', '/api/copilot'],
+    previewImage: '/docs/overview.png',
+  },
+  {
+    path: '/autopilot',
+    name: 'Autopilot Action Center',
+    category: 'Core Platform',
+    lenses: ['devops', 'finops', 'executive'],
+    icon: Zap,
+    badge: '1-Click',
+    badgeColor: 'emerald',
+    summary: 'Centralized 1-click remediation hub grouping verified savings actions into Safe Wins, Modernization, and Data Tiering buckets with IAM permission tier checks and production safety confirmations.',
+    whyNeeded: 'Eliminates manual console clicking and ticket backlogs by letting teams execute zero-downtime AWS optimizations (or batch-run safe quick wins) with built-in blast-radius guardrails.',
+    awsApis: ['EC2 ModifyVolume', 'EC2 ReleaseAddress', 'S3 PutBucketLifecycleConfiguration', 'IAM SimulatePrincipalPolicy'],
+    keyActions: ['Filter actions by Safe Wins, Modernization, or Data Tiering', 'Run 1-click or batch safe remediations', 'Verify IAM Permission Tier readiness', 'Confirm production safety checks before critical changes'],
+    sourceFile: 'src/app/autopilot/page.tsx',
+    apiEndpoints: ['/api/autopilot-center', '/api/remediate'],
+    previewImage: '/docs/autopilot.png',
   },
   {
     path: '/copilot',
@@ -101,6 +127,7 @@ const ALL_ROUTES: RouteDoc[] = [
     keyActions: ['Ask natural-language cost questions', 'Generate copyable Terraform patches', 'Request instant root-cause analysis for anomalies', 'Explain complex metrics in plain English'],
     sourceFile: 'src/app/copilot/page.tsx',
     apiEndpoints: ['/api/copilot'],
+    previewImage: '/docs/copilot.png',
   },
   {
     path: '/docs',
@@ -147,6 +174,82 @@ const ALL_ROUTES: RouteDoc[] = [
   },
 
   // ─── Cost Intelligence ───
+  {
+    path: '/cost-explorer',
+    name: 'AWS Service Cost Explorer',
+    category: 'Cost Intelligence',
+    lenses: ['finops', 'executive', 'devops'],
+    icon: LineChart,
+    badge: 'Timeline',
+    badgeColor: 'blue',
+    summary: 'Interactive service-by-service cost timeline supporting 7D, 14D, 30D, 60D, 90D, MTD, and custom date ranges with daily, weekly, and monthly granularity.',
+    whyNeeded: 'Gives teams fast, drill-down visibility into how each AWS service trends over time without waiting on slow AWS Cost Explorer UI queries.',
+    awsApis: ['ce:GetCostAndUsage (Daily/Weekly/Monthly)'],
+    keyActions: ['Switch between 7D–90D and custom date windows', 'Toggle daily, weekly, and monthly granularity', 'Compare service spend deltas over time'],
+    sourceFile: 'src/app/cost-explorer/page.tsx',
+    apiEndpoints: ['/api/accounts', '/api/sync'],
+    previewImage: '/docs/cost-explorer.png',
+  },
+  {
+    path: '/pricing-radar',
+    name: 'AWS Pricing Radar & Doc Traps',
+    category: 'Cost Intelligence',
+    lenses: ['finops', 'devops'],
+    icon: BookOpen,
+    badge: 'Fine-Print',
+    badgeColor: 'amber',
+    summary: 'Scans your AWS footprint against hidden pricing fine-print traps (IPv4 public address fees, NAT Gateway processing, S3 transition fees, CloudWatch log ingestion) and includes an interactive cost simulator.',
+    whyNeeded: 'AWS documentation hides costly per-GB, per-IP, and per-transition charges in fine print. Pricing Radar surfaces active exposure and lets you model pricing changes before they hit your bill.',
+    awsApis: ['AWS Price List API', 'EC2/VPC/S3/CloudWatch usage telemetry'],
+    keyActions: ['Audit active account pricing trap exposures', 'Browse AWS service pricing fine-print catalog', 'Extract traps from any AWS pricing doc URL', 'Simulate IPv4, NAT, S3, and CloudWatch cost impact'],
+    sourceFile: 'src/app/pricing-radar/page.tsx',
+    apiEndpoints: ['/api/pricing-radar'],
+  },
+  {
+    path: '/elasticache-tuner',
+    name: 'Amazon ElastiCache Performance & Cost Tuner',
+    category: 'Cost Intelligence',
+    lenses: ['devops', 'finops'],
+    icon: HardDrive,
+    badge: 'Redis',
+    badgeColor: 'emerald',
+    summary: 'Analyzes Redis and Memcached clusters for over-provisioned nodes, Graviton cache instance upgrades, idle clusters, and eviction/hit-rate efficiency.',
+    whyNeeded: 'In-memory cache nodes run 24/7 and are frequently over-sized. Right-sizing and moving to Graviton nodes cuts ElastiCache spend without hurting latency.',
+    awsApis: ['elasticache:DescribeCacheClusters', 'cloudwatch:GetMetricStatistics'],
+    keyActions: ['Inspect Redis/Memcached cluster utilization', 'Identify Graviton node upgrade savings', 'Apply right-sizing and TTL/eviction recommendations'],
+    sourceFile: 'src/app/elasticache-tuner/page.tsx',
+    apiEndpoints: ['/api/elasticache-tuner'],
+  },
+  {
+    path: '/opensearch-tuner',
+    name: 'Amazon OpenSearch Performance & Cost Tuner',
+    category: 'Cost Intelligence',
+    lenses: ['devops', 'finops'],
+    icon: Search,
+    badge: 'Warm',
+    badgeColor: 'amber',
+    summary: 'Evaluates OpenSearch domains for UltraWarm/Cold storage tiering, over-provisioned data nodes, master node sizing, and shard/index lifecycle optimization.',
+    whyNeeded: 'Hot EBS storage for aging logs in OpenSearch is expensive. Moving older indices to UltraWarm and tuning node types reduces domain spend dramatically.',
+    awsApis: ['opensearch:DescribeDomains', 'cloudwatch:GetMetricStatistics'],
+    keyActions: ['Audit OpenSearch domain node & storage costs', 'Simulate UltraWarm/Cold index tiering', 'Optimize shard allocation and Graviton instances'],
+    sourceFile: 'src/app/opensearch-tuner/page.tsx',
+    apiEndpoints: ['/api/opensearch-tuner'],
+  },
+  {
+    path: '/serverless-tuner',
+    name: 'AWS Lambda & Serverless Cost Tuner',
+    category: 'Cost Intelligence',
+    lenses: ['devops', 'finops'],
+    icon: Zap,
+    badge: 'Lambda',
+    badgeColor: 'indigo',
+    summary: 'Inspects AWS Lambda functions for memory over-allocation, ARM64 (Graviton2) migration readiness, cold-start duration, and provisioned concurrency waste.',
+    whyNeeded: 'Lambda bills scale with GB-seconds. Tuning memory allocation and switching to ARM64 lowers per-invocation cost by up to 34% while often speeding up execution.',
+    awsApis: ['lambda:ListFunctions', 'cloudwatch:GetMetricStatistics'],
+    keyActions: ['Detect over-allocated Lambda memory', 'Identify ARM64 runtime upgrade candidates', 'Audit provisioned concurrency and invocation spikes'],
+    sourceFile: 'src/app/serverless-tuner/page.tsx',
+    apiEndpoints: ['/api/serverless-tuner'],
+  },
   {
     path: '/services',
     name: 'Services Spend & Top Cost Drivers',
@@ -217,6 +320,7 @@ const ALL_ROUTES: RouteDoc[] = [
     keyActions: ['Inspect statistical confidence intervals', 'View incident root-cause explanations', 'Correlate spikes with deploy events or actors'],
     sourceFile: 'src/app/anomalies/page.tsx',
     apiEndpoints: ['/api/anomalies'],
+    previewImage: '/docs/anomalies.png',
   },
   {
     path: '/savings-plans',
@@ -354,6 +458,66 @@ const ALL_ROUTES: RouteDoc[] = [
 
   // ─── Infrastructure & K8s ───
   {
+    path: '/ec2-autopilot',
+    name: 'EC2 Modernization & Graviton Autopilot',
+    category: 'Infrastructure & K8s',
+    lenses: ['devops', 'finops'],
+    icon: Cpu,
+    badge: 'Graviton',
+    badgeColor: 'emerald',
+    summary: 'Audits EC2 fleets for legacy x86 instance generations, idle compute, and Graviton (ARM64) modernization opportunities with ready-to-run CLI and Terraform commands.',
+    whyNeeded: 'Teams often leave EC2 fleets on older m5/c5/r5 families for years. Upgrading to current-gen or Graviton instances improves price-performance by 20–40%.',
+    awsApis: ['ec2:DescribeInstances', 'compute-optimizer:GetEC2InstanceRecommendations'],
+    keyActions: ['View fleet architecture breakdown (x86 vs Graviton)', 'Inspect right-sizing and generation upgrade savings', 'Copy CLI or Terraform migration commands'],
+    sourceFile: 'src/app/ec2-autopilot/page.tsx',
+    apiEndpoints: ['/api/ec2-modernizer'],
+  },
+  {
+    path: '/ecs-autopilot',
+    name: 'Amazon ECS & AWS Fargate Autopilot',
+    category: 'Infrastructure & K8s',
+    lenses: ['devops', 'finops'],
+    icon: Boxes,
+    badge: 'Fargate',
+    badgeColor: 'indigo',
+    summary: 'Analyzes ECS clusters, task definitions, and Fargate services for CPU/memory over-provisioning, Fargate Spot adoption, and ARM64 container savings.',
+    whyNeeded: 'Fargate tasks are billed on reserved vCPU and memory per second, so oversized task definitions silently burn budget 24/7.',
+    awsApis: ['ecs:ListClusters', 'ecs:DescribeServices', 'ecs:DescribeTaskDefinition'],
+    keyActions: ['Audit ECS & Fargate task CPU/memory slack', 'Identify Fargate Spot & ARM64 candidates', 'Apply recommended task definition sizing'],
+    sourceFile: 'src/app/ecs-autopilot/page.tsx',
+    apiEndpoints: ['/api/ecs-autopilot'],
+  },
+  {
+    path: '/gitops',
+    name: 'GitOps Pull Request Center',
+    category: 'Infrastructure & K8s',
+    lenses: ['devops'],
+    icon: GitPullRequest,
+    badge: 'PR Bot',
+    badgeColor: 'emerald',
+    summary: 'Converts verified FinPilot cloud optimizations into atomic, ready-to-merge GitHub Pull Requests against your Terraform/IaC repository with built-in rollback guarantees.',
+    whyNeeded: 'Clicking fixes in the AWS console causes Terraform state drift. GitOps PRs keep your Infrastructure-as-Code as the single source of truth.',
+    awsApis: ['GitHub Pull Request API', 'Terraform HCL generator'],
+    keyActions: ['Review pending optimization PR candidates', 'Inspect Terraform diffs before opening PRs', 'Track merged and rolled-back GitOps changes'],
+    sourceFile: 'src/app/gitops/page.tsx',
+    apiEndpoints: ['/api/gitops'],
+  },
+  {
+    path: '/compatibility',
+    name: 'ARM64 & Graviton Runtime Compatibility',
+    category: 'Infrastructure & K8s',
+    lenses: ['devops'],
+    icon: Cpu,
+    badge: 'Graviton',
+    badgeColor: 'emerald',
+    summary: 'Scans workload runtime binaries, native C/C++ dependencies, and Docker OCI manifests before migrating workloads to AWS Graviton (ARM64).',
+    whyNeeded: 'Blindly switching instances to ARM64 can crash containers with native x86-only binaries. This pre-flight scanner guarantees zero architecture crashes.',
+    awsApis: ['ECR Image Manifests', 'Runtime dependency analyzer'],
+    keyActions: ['Check multi-arch Docker OCI manifest support', 'Flag incompatible native C/C++ libraries', 'Hand off verified workloads to EC2 Modernizer or GitOps'],
+    sourceFile: 'src/app/compatibility/page.tsx',
+    apiEndpoints: [],
+  },
+  {
     path: '/architecture',
     name: 'Architecture Topology Cost Map',
     category: 'Infrastructure & K8s',
@@ -367,6 +531,7 @@ const ALL_ROUTES: RouteDoc[] = [
     keyActions: ['Navigate interactive node-link canvas', 'Inspect per-node monthly dollar spend', 'Export architecture diagram to Mermaid.js for RFCs', 'Toggle traffic & latency weights'],
     sourceFile: 'src/app/architecture/page.tsx',
     apiEndpoints: ['/api/topology'],
+    previewImage: '/docs/architecture.png',
   },
   {
     path: '/kubernetes',
@@ -458,6 +623,51 @@ const ALL_ROUTES: RouteDoc[] = [
   },
 
   // ─── Operations & Reliability ───
+  {
+    path: '/canary',
+    name: '60-Minute Autonomous Canary Watcher',
+    category: 'Operations & Reliability',
+    lenses: ['devops'],
+    icon: Radio,
+    badge: 'Self-Healing',
+    badgeColor: 'indigo',
+    summary: 'Continuously monitors CloudWatch p99 latency, 5xx error rates, and target group health for 60 minutes after a deployment or optimization, automatically rolling back in under 45 seconds if thresholds breach.',
+    whyNeeded: 'Removes the fear of automated cost optimizations breaking production by providing an autonomous post-change safety net.',
+    awsApis: ['cloudwatch:GetMetricData', 'elbv2:DescribeTargetHealth'],
+    keyActions: ['Monitor active 60-minute canary windows', 'Inspect p99 latency & 5xx error thresholds', 'Review autonomous self-healing rollback events'],
+    sourceFile: 'src/app/canary/page.tsx',
+    apiEndpoints: [],
+  },
+  {
+    path: '/sleep-wake',
+    name: 'Dev/Staging Off-Hours Sleep/Wake Scheduler',
+    category: 'Operations & Reliability',
+    lenses: ['devops', 'finops'],
+    icon: Moon,
+    badge: '64% Cut',
+    badgeColor: 'emerald',
+    summary: 'Automated AWS EventBridge schedule engine that halts non-production EC2, RDS, and ECS services during nights and weekends, recovering ~108 idle hours per week.',
+    whyNeeded: 'Dev and staging environments sit idle ~64% of the week. Automating sleep/wake schedules slashes non-prod bills without affecting developer working hours.',
+    awsApis: ['scheduler:CreateSchedule', 'ec2:StopInstances', 'rds:StopDBInstance'],
+    keyActions: ['Configure off-hours sleep/wake windows', 'Select non-production EC2, RDS, and ECS targets', 'Export generated EventBridge Terraform configuration'],
+    sourceFile: 'src/app/sleep-wake/page.tsx',
+    apiEndpoints: [],
+  },
+  {
+    path: '/circuit-breaker',
+    name: 'Real-Time Runaway Spend Circuit Breaker',
+    category: 'Operations & Reliability',
+    lenses: ['devops', 'finops', 'executive'],
+    icon: ShieldAlert,
+    badge: 'Circuit Breaker',
+    badgeColor: 'rose',
+    summary: '5-minute CloudWatch metric watchdog that detects recursive Lambda loops, rogue GPU cryptominers, or compromised IAM tokens and triggers emergency quarantine in under 30 seconds.',
+    whyNeeded: 'A single infinite loop or leaked key can burn tens of thousands of dollars overnight before daily billing alerts ever fire.',
+    awsApis: ['cloudwatch:GetMetricData', 'lambda:PutFunctionConcurrency', 'iam:PutUserPolicy'],
+    keyActions: ['Configure runaway spend tripwire thresholds', 'Inspect active circuit breaker guards', 'Review or reset quarantined workloads'],
+    sourceFile: 'src/app/circuit-breaker/page.tsx',
+    apiEndpoints: [],
+  },
   {
     path: '/health-events',
     name: 'AWS Health & Deprecation Sentinel',
@@ -670,6 +880,7 @@ const ALL_ROUTES: RouteDoc[] = [
     keyActions: ['Generate unique tenant External ID', '1-Click launch CloudFormation stack in AWS', 'Verify STS AssumeRole connection status', 'Disconnect and purge account data'],
     sourceFile: 'src/app/connect/page.tsx',
     apiEndpoints: ['/api/connect', '/api/connect-direct', '/api/cloudformation', '/api/verify', '/api/disconnect'],
+    previewImage: '/docs/connect.png',
   },
   {
     path: '/settings',
@@ -700,7 +911,7 @@ const ALL_ROUTES: RouteDoc[] = [
     apiEndpoints: ['/api/admin', '/api/admin/operations'],
   },
 
-  // ─── Public ───
+  // ─── Public & Auth ───
   {
     path: '/landing',
     name: 'Public Showcase & Marketing Landing',
@@ -714,6 +925,84 @@ const ALL_ROUTES: RouteDoc[] = [
     sourceFile: 'src/app/landing/page.tsx',
     apiEndpoints: [],
   },
+  {
+    path: '/security',
+    name: 'Zero-Trust Security Architecture',
+    category: 'Public',
+    lenses: ['executive', 'devops'],
+    icon: Lock,
+    summary: 'Explains FinPilot’s zero-credential AWS STS AssumeRole model, External ID isolation, read-only CloudFormation template, and tenant data boundaries.',
+    whyNeeded: 'Security and InfoSec teams require clear architectural proof before approving third-party AWS IAM role connections.',
+    awsApis: ['sts:AssumeRole (ExternalId)', 'CloudFormation IAM Policy'],
+    keyActions: ['Review zero-trust IAM architecture', 'Inspect CloudFormation least-privilege template', 'Verify tenant encryption and isolation guarantees'],
+    sourceFile: 'src/app/security/page.tsx',
+    apiEndpoints: ['/api/cloudformation'],
+  },
+  {
+    path: '/founding',
+    name: 'Founding Member Early Access',
+    category: 'Public',
+    lenses: ['executive'],
+    icon: Award,
+    summary: 'Dedicated early-access and founding customer program page highlighting lifetime benefits, onboarding support, and ROI guarantees.',
+    whyNeeded: 'Gives early adopters a clear path to join the founding cohort and lock in launch pricing.',
+    awsApis: ['Static program details'],
+    keyActions: ['Review founding member perks', 'Start onboarding or register workspace'],
+    sourceFile: 'src/app/founding/page.tsx',
+    apiEndpoints: [],
+  },
+  {
+    path: '/login',
+    name: 'Workspace Sign In',
+    category: 'Public',
+    lenses: ['executive', 'devops', 'finops'],
+    icon: KeyRound,
+    summary: 'Authentication screen for signing into your FinPilot workspace with email/password session cookies and tenant isolation.',
+    whyNeeded: 'Protects multi-tenant AWS cost data, IAM role configurations, and remediation controls behind authenticated sessions.',
+    awsApis: ['Session Auth'],
+    keyActions: ['Sign in to workspace', 'Navigate to registration if new user'],
+    sourceFile: 'src/app/login/page.tsx',
+    apiEndpoints: ['/api/auth'],
+  },
+  {
+    path: '/register',
+    name: 'Create Workspace Account',
+    category: 'Public',
+    lenses: ['executive', 'devops', 'finops'],
+    icon: KeyRound,
+    summary: 'Self-serve account registration screen that provisions a new isolated FinPilot tenant workspace.',
+    whyNeeded: 'Allows new teams to spin up their own FinPilot workspace and begin connecting AWS accounts immediately.',
+    awsApis: ['Tenant Provisioning'],
+    keyActions: ['Register new user & tenant workspace', 'Proceed to AWS connection onboarding'],
+    sourceFile: 'src/app/register/page.tsx',
+    apiEndpoints: ['/api/auth/register'],
+  },
+  {
+    path: '/privacy',
+    name: 'Privacy Policy',
+    category: 'Public',
+    lenses: ['executive'],
+    icon: FileText,
+    summary: 'Legal privacy policy detailing how FinPilot handles account metadata, telemetry, and zero-credential AWS access.',
+    whyNeeded: 'Provides transparency and compliance documentation for enterprise procurement and GDPR/privacy reviews.',
+    awsApis: [],
+    keyActions: ['Review data collection and retention terms'],
+    sourceFile: 'src/app/privacy/page.tsx',
+    apiEndpoints: [],
+  },
+  {
+    path: '/terms',
+    name: 'Terms of Service',
+    category: 'Public',
+    lenses: ['executive'],
+    icon: FileText,
+    summary: 'Legal terms of service governing usage of the FinPilot platform, automated remediations, and subscription billing.',
+    whyNeeded: 'Establishes clear terms of use for self-serve and enterprise customers.',
+    awsApis: [],
+    keyActions: ['Review platform terms of service'],
+    sourceFile: 'src/app/terms/page.tsx',
+    apiEndpoints: [],
+  },
 ];
 
 const CATEGORIES = [
@@ -723,6 +1012,7 @@ const CATEGORIES = [
   'Infrastructure & K8s',
   'Operations & Reliability',
   'Governance & Billing',
+  'Public',
 ] as const;
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -731,6 +1021,7 @@ export default function DocsPage() {
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All Categories');
   const [selectedLens, setSelectedLens] = useState<'all' | 'executive' | 'devops' | 'finops'>('all');
+  const [previewRoute, setPreviewRoute] = useState<RouteDoc | null>(null);
 
   const filteredRoutes = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -768,7 +1059,7 @@ export default function DocsPage() {
               Developer & Product Knowledge Base
             </span>
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-              42 Routes Documented
+              {ALL_ROUTES.length} Routes Documented
             </span>
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono bg-purple-500/15 text-purple-400 border border-purple-500/30">
               60 API Endpoints
@@ -888,6 +1179,92 @@ export default function DocsPage() {
             <p className="text-xs text-slate-300 leading-relaxed">
               AWS Cost Explorer is a retrospective reporting dashboard with a 24-to-48 hour delay. It cannot stop costly code from merging, cannot automate zero-downtime fixes, does not scan 17+ regions simultaneously, does not attribute Kubernetes per-pod economics, and provides zero pre-flight blast-radius protection when deleting resources. FinPilot adds the missing <strong>action and governance layer</strong>: 1-click SDK remediations, shift-left Terraform pull request cost blocking, automated pre-deletion snapshots, and conversational live agent intelligence.
             </p>
+          </div>
+        </div>
+
+        {/* ── Start-to-End Platform Walkthrough & Menus ────────────────────── */}
+        <div className="p-6 rounded-2xl bg-slate-900/60 border border-slate-800 shadow-lg space-y-6">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <h2 className="text-lg font-bold text-white flex items-center gap-2">
+              <PlaneTakeoff className="w-5 h-5 text-emerald-400" />
+              <span>Start-to-End Walkthrough: How Every Screen Fits Together</span>
+            </h2>
+            <span className="text-xs px-2.5 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 font-mono">
+              6-Stage FinOps &amp; DevOps Lifecycle
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+            <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800/80 space-y-2">
+              <div className="font-bold text-blue-400">1. Onboard &amp; Connect AWS</div>
+              <p className="text-slate-400 leading-relaxed">
+                Start at <code>/register</code> or <code>/login</code>, review zero-trust security at <code>/security</code>, and connect your AWS account at <code>/connect</code> using a read-only STS IAM Role (or toggle <strong>Demo Mode</strong>). Map multi-account OUs in <code>/organizations</code>.
+              </p>
+            </div>
+            <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800/80 space-y-2">
+              <div className="font-bold text-cyan-400">2. Daily Spend &amp; Forecast Check-In</div>
+              <p className="text-slate-400 leading-relaxed">
+                Check <code>/</code> (Overview) for burn rate and top actions, drill into timelines in <code>/cost-explorer</code> and <code>/services</code>, track SaaS margins in <code>/unit-economics</code>, and model month-end spend in <code>/forecast</code>.
+              </p>
+            </div>
+            <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800/80 space-y-2">
+              <div className="font-bold text-emerald-400">3. Deep Service &amp; Commitment Tuning</div>
+              <p className="text-slate-400 leading-relaxed">
+                Optimize compute (<code>/ec2-autopilot</code>, <code>/ecs-autopilot</code>, <code>/kubernetes</code>, <code>/k8s-headroom</code>, <code>/k8s-autoscale</code>), databases &amp; caches (<code>/database-tuner</code>, <code>/rds-mysql</code>, <code>/elasticache-tuner</code>, <code>/opensearch-tuner</code>, <code>/serverless-tuner</code>), storage/network (<code>/storage-lens</code>, <code>/data-transfer</code>, <code>/edge-optimizer</code>), pricing traps (<code>/pricing-radar</code>), and commitments (<code>/savings-plans</code>, <code>/sp-autopilot</code>).
+              </p>
+            </div>
+            <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800/80 space-y-2">
+              <div className="font-bold text-indigo-400">4. Execute Fixes &amp; Shift-Left IaC</div>
+              <p className="text-slate-400 leading-relaxed">
+                Run 1-click fixes in <code>/autopilot</code>, ask <code>/copilot</code> for Terraform/CLI, open automated PRs via <code>/gitops</code>, check ARM64 readiness in <code>/compatibility</code>, block costly PRs in <code>/iac</code> and <code>/cicd</code>, and schedule off-hours shutdowns in <code>/sleep-wake</code> or orphan cleanup in <code>/cleanup</code>.
+              </p>
+            </div>
+            <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800/80 space-y-2">
+              <div className="font-bold text-rose-400">5. Guard Production &amp; Detect Spikes</div>
+              <p className="text-slate-400 leading-relaxed">
+                Catch Z-score spikes in <code>/anomalies</code>, auto-quarantine runaway loops in <code>/circuit-breaker</code>, watch deployments in <code>/canary</code>, audit logs/events in <code>/cloudwatch</code>, <code>/cloudtrail</code>, <code>/health-events</code>, test DR in <code>/resilience</code>, and route notifications in <code>/alerts</code>.
+              </p>
+            </div>
+            <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800/80 space-y-2">
+              <div className="font-bold text-amber-400">6. Govern, Allocate &amp; Report</div>
+              <p className="text-slate-400 leading-relaxed">
+                Enforce tagging in <code>/tags</code> and <code>/tag-enforcer</code>, split shared costs in <code>/cost-categories</code> and <code>/quotas</code>, enforce OPA policies in <code>/governance</code> and <code>/trusted-advisor</code>, export <code>/reports</code> or <code>/digest</code>, and manage <code>/billing</code>, <code>/settings</code>, and <code>/admin</code>.
+              </p>
+            </div>
+          </div>
+
+          {/* Navigation, Menus & Global Controls */}
+          <div className="pt-4 border-t border-slate-800/80 space-y-3">
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <SlidersHorizontal className="w-4 h-4 text-cyan-400" />
+              <span>Menus, Sidebar &amp; Global Controls Explained</span>
+            </h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 rounded-lg bg-slate-950/50 border border-slate-800/80 space-y-1">
+                <div className="font-semibold text-white">Primary Sidebar</div>
+                <p className="text-slate-400">
+                  Always-visible 6 core workflows: <strong>Overview</strong> (<code>/</code>), <strong>Cost Explorer</strong> (<code>/cost-explorer</code>), <strong>Action Center</strong> (<code>/autopilot</code>), <strong>Spend &amp; Services</strong> (<code>/services</code>), <strong>AI Copilot</strong> (<code>/copilot</code>), and <strong>Cloud Connections</strong> (<code>/connect</code>).
+                </p>
+              </div>
+              <div className="p-3 rounded-lg bg-slate-950/50 border border-slate-800/80 space-y-1">
+                <div className="font-semibold text-white">Advanced Cloud Modules</div>
+                <p className="text-slate-400">
+                  Collapsible sidebar groups (<em>Core &amp; Migration</em>, <em>Cost Intelligence</em>, <em>Infrastructure &amp; K8s</em>, <em>Operations &amp; Reliability</em>, <em>Governance &amp; Billing</em>) containing all specialist tuners and auditors.
+                </p>
+              </div>
+              <div className="p-3 rounded-lg bg-slate-950/50 border border-slate-800/80 space-y-1">
+                <div className="font-semibold text-white">Persona &amp; Provenance Bar</div>
+                <p className="text-slate-400">
+                  Top header switcher filters menus by role (<strong>My Footprint</strong>, <strong>FinOps</strong>, <strong>DevOps</strong>, <strong>Executive</strong>, <strong>All</strong>), while <strong>Data Origins</strong> toggles badges showing Live AWS vs Calculated vs Demo data.
+                </p>
+              </div>
+              <div className="p-3 rounded-lg bg-slate-950/50 border border-slate-800/80 space-y-1">
+                <div className="font-semibold text-white">Quick Jump &amp; Copilot Drawer</div>
+                <p className="text-slate-400">
+                  Press <code>⌘K</code> / <code>Ctrl+K</code> anywhere to open the <strong>Command Palette</strong> and jump to any screen. Use the <strong>Account Switcher</strong>, <strong>Sync Now</strong>, <strong>Demo Mode</strong> toggle, and the floating <strong>AI Copilot</strong> drawer from any page.
+                </p>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -1055,13 +1432,26 @@ export default function DocsPage() {
                     ))}
                   </div>
 
-                  <Link
-                    href={route.path.replace(/\[.*\]/, 'ec2')}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-400 hover:text-blue-300 group/btn"
-                  >
-                    <span>Open Route</span>
-                    <ArrowRight className="w-3.5 h-3.5 group-hover/btn:translate-x-0.5 transition-transform" />
-                  </Link>
+                  <div className="flex items-center gap-3">
+                    {route.previewImage && (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewRoute(route)}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-400 hover:text-emerald-300 px-2 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/20 hover:bg-emerald-500/20 transition-colors"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Preview</span>
+                      </button>
+                    )}
+
+                    <Link
+                      href={route.path.replace(/\[.*\]/, 'ec2')}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-blue-400 hover:text-blue-300 group/btn"
+                    >
+                      <span>Open Route</span>
+                      <ArrowRight className="w-3.5 h-3.5 group-hover/btn:translate-x-0.5 transition-transform" />
+                    </Link>
+                  </div>
                 </div>
               </div>
             );
@@ -1200,6 +1590,53 @@ export default function DocsPage() {
           </div>
         </div>
       </div>
+
+      {/* ── Screenshot Preview Modal ──────────────────────────────────────── */}
+      {previewRoute && previewRoute.previewImage && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setPreviewRoute(null)}
+        >
+          <div
+            className="max-w-5xl w-full rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-800 bg-slate-950/60">
+              <div className="flex items-center gap-2.5">
+                <Eye className="w-4 h-4 text-emerald-400" />
+                <span className="font-bold text-white text-sm">{previewRoute.name}</span>
+                <code className="text-xs font-mono text-cyan-400 bg-cyan-950/40 px-1.5 py-0.5 rounded border border-cyan-800/40">
+                  {previewRoute.path}
+                </code>
+              </div>
+              <div className="flex items-center gap-3">
+                <Link
+                  href={previewRoute.path}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-blue-400 hover:text-blue-300"
+                >
+                  <span>Open Live Screen</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setPreviewRoute(null)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                  aria-label="Close preview"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="p-4 bg-[#080d1a]">
+              <img
+                src={previewRoute.previewImage}
+                alt={`${previewRoute.name} screenshot`}
+                className="w-full h-auto rounded-lg border border-slate-800 shadow-lg"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
