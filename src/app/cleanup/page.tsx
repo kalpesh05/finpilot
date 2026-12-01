@@ -229,6 +229,22 @@ export default function CloudWasteCleanupPage() {
         </div>
       )}
 
+      {/* Sample Preview Banner when not connected to live AWS */}
+      {!loading && !(data as any)?.isLiveAws && (
+        <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <strong className="uppercase tracking-wider">Sample Preview Data:</strong>{' '}
+            No live AWS account is connected. Waste items and savings below are illustrative demo examples.
+          </div>
+          <a
+            href="/connect"
+            className="shrink-0 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 font-semibold text-amber-100 text-center"
+          >
+            Connect Live AWS &rarr;
+          </a>
+        </div>
+      )}
+
       {/* Top Stat KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Total Monthly Waste */}
@@ -316,7 +332,7 @@ export default function CloudWasteCleanupPage() {
             }`}
           >
             <Trash2 className="w-4 h-4" />
-            Waste Inventory ({data?.items.length ?? 12})
+            Waste Inventory ({loading && !data ? '—' : (data?.items.length ?? 0)})
           </button>
 
           <button

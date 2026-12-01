@@ -454,22 +454,11 @@ ${agencyName}`,
     }
     try {
       const htmlContent = buildDetailedAuditReportHtml(data, branding, reportViewMode);
-      const reportWin = window.open('', '_blank');
-      if (reportWin) {
-        reportWin.document.open();
-        reportWin.document.write(htmlContent);
-        reportWin.document.close();
-        reportWin.focus();
-        toast.success('Executive audit report opened in new tab. Click "Save as PDF" to download!', 'Report Opened');
-        return;
-      }
-      // Fallback when popup blockers prevent window.open: open in-page preview modal
       setPreviewModalHtml(htmlContent);
-      return;
     } catch (e) {
       console.error(e);
+      toast.error('Unable to render report preview.', 'Preview Error');
     }
-    toast.error('Unable to render report preview.', 'Preview Error');
   };
 
   const handlePrint = () => {

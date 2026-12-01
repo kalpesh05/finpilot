@@ -376,8 +376,8 @@ export default async function DashboardPage() {
           value={`$${totalMonthlySavings.toFixed(2)}/mo`}
           icon={<TrendingDown className="w-4 h-4" />}
           colorVariant="emerald"
-          dataOrigin={connection?.isDemoMode ? "simulated_mock" : "algorithmic"}
-          dataOriginLabel={connection?.isDemoMode ? "Demo Playbooks" : "Calculated ROI"}
+          dataOrigin={connection?.status === 'active' && !connection?.isDemoMode ? "algorithmic" : "simulated_mock"}
+          dataOriginLabel={connection?.status === 'active' && !connection?.isDemoMode ? "Calculated ROI" : "Demo Playbooks"}
           trend={{
             value: `${totalSpend30Days > 0 ? ((totalMonthlySavings / totalSpend30Days) * 100).toFixed(0) : '15'}% spend reduction`,
             direction: 'down',
@@ -392,8 +392,8 @@ export default async function DashboardPage() {
           value={`${quickWinsCount} Safe Quick Wins`}
           icon={<ShieldCheck className="w-4 h-4" />}
           colorVariant="indigo"
-          dataOrigin={connection?.isDemoMode ? "simulated_mock" : "real_aws"}
-          dataOriginLabel={connection?.isDemoMode ? "Demo" : "Live Scanned"}
+          dataOrigin={connection?.status === 'active' && !connection?.isDemoMode ? "real_aws" : "simulated_mock"}
+          dataOriginLabel={connection?.status === 'active' && !connection?.isDemoMode ? "Live Scanned" : "Demo / Preview"}
           subtext="Production tags locked · 100% reversible"
         />
       </div>

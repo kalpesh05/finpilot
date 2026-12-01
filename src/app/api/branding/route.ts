@@ -8,7 +8,15 @@ export async function GET() {
   try {
     const session = await getCurrentSession();
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized: Session required' }, { status: 401 });
+      return NextResponse.json({
+        success: true,
+        branding: {
+          companyName: 'FinPilot',
+          primaryColor: '#3b82f6',
+          reportDisclaimer:
+            'Free Cloud Savings & Architecture Audit Report — Fix it with your own team, or let FinPilot fix it for you.',
+        },
+      });
     }
 
     let branding = await db.brandingConfig.findUnique({
@@ -40,7 +48,15 @@ export async function POST(req: Request) {
   try {
     const session = await getCurrentSession();
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized: Session required' }, { status: 401 });
+      return NextResponse.json({
+        success: true,
+        branding: {
+          companyName: 'FinPilot',
+          primaryColor: '#3b82f6',
+          reportDisclaimer:
+            'Free Cloud Savings & Architecture Audit Report — Fix it with your own team, or let FinPilot fix it for you.',
+        },
+      });
     }
 
     if (!hasPermission(session.role, 'manage_users')) {
