@@ -827,6 +827,14 @@ export function buildDetailedAuditReportHtml(
     </div>
 
     <!-- EXECUTIVE SUMMARY VERDICT -->
+    ${
+      !data.isLiveAws
+        ? `<div style="background:#fffbeb;border:1.5px solid #f59e0b;border-radius:8px;padding:10px 14px;margin-bottom:12px;color:#92400e;font-size:11px;">
+            <strong>SAMPLE PREVIEW REPORT (NO LIVE AWS ACCOUNT CONNECTED):</strong> The spend figures, resource IDs, and savings estimates below are illustrative baseline data. Connect a read-only IAM role to generate a live audit for your AWS account.
+          </div>`
+        : ''
+    }
+
     <div class="exec-box avoid-break">
       <div class="exec-box-header">
         <span>Executive FinOps &amp; Architecture Verdict</span>

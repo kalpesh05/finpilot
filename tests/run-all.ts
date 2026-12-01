@@ -66,6 +66,7 @@ import { runSleepWakeSchedulerTests } from './sleep-wake-scheduler.test';
 import { runCircuitBreakerTests } from './circuit-breaker.test';
 import { runArchitectureAndReportsTests } from './architecture-and-reports.test';
 import { runVirtualArchitectPipelineTests } from './virtual-architect-pipeline.test';
+import { runProvenanceLineageTests } from './provenance-lineage.test';
 
 async function main() {
   const startTime = Date.now();
@@ -140,6 +141,7 @@ async function main() {
     await runArchitectureAndReportsTests();
     await runVirtualArchitectPipelineTests();
     await runCopilotManifestoSpecTests();
+    await runProvenanceLineageTests();
 
     const elapsed = Date.now() - startTime;
     console.log('\n=============================================================');

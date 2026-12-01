@@ -4,6 +4,12 @@ import { DevOpsInsight, generateDevOpsInsights, DevOpsEvaluationInput } from './
 import { EC2Client, DescribeInstancesCommand, DescribeVolumesCommand, DescribeAddressesCommand } from '@aws-sdk/client-ec2';
 import { fetchLiveRdsInstances, fetchLiveDynamoTables } from './rds-client';
 import { fetchLiveS3Buckets, fetchLiveLambdaFunctions, fetchLiveElastiCacheClusters } from './live-discovery';
+import {
+  ResourceProvenance,
+  fetchCloudTrailActorIndex,
+  resolveResourceProvenance,
+  CloudTrailActorMatch,
+} from './provenance-engine';
 
 export interface DiscoveredAwsResource {
   id: string;
@@ -21,6 +27,7 @@ export interface DiscoveredAwsResource {
   devopsInsightTitle?: string;
   haStatus?: 'multi_az' | 'single_az' | 'replicated' | 'global' | 'n_a';
   securityStatus?: 'hardened' | 'open_ingress' | 'imdsv1' | 'unencrypted' | 'ok';
+  provenance?: ResourceProvenance;
 }
 
 export interface ServiceOriginSummary {
@@ -469,7 +476,18 @@ export async function getAwsServiceOriginInventory(tenantId: string): Promise<Se
 
   const devopsInsights = generateDevOpsInsights(evalInput);
 
-  // Link DevOps insights to resources
+  // Link DevOps insights & Provenance to resources
+  const ctIndex =
+    !isDemo && auth?.creds
+      ? await fetchCloudTrailActorIndex(auth.creds, auth.region).catch(() => ({
+          creators: new Map<string, CloudTrailActorMatch>(),
+          lastUsers: new Map<string, CloudTrailActorMatch>(),
+        }))
+      : {
+          creators: new Map<string, CloudTrailActorMatch>(),
+          lastUsers: new Map<string, CloudTrailActorMatch>(),
+        };
+
   for (const res of discoveredResources) {
     const matchingInsight = devopsInsights.find(
       ins => ins.resourceId === res.id || ins.resourceId === res.name || ins.id.includes(res.id)
@@ -485,6 +503,13 @@ export async function getAwsServiceOriginInventory(tenantId: string): Promise<Se
         res.devopsStatus = 'at_risk';
       }
     }
+
+    res.provenance = resolveResourceProvenance(res, {
+      accountId,
+      isDemo,
+      creators: ctIndex.creators,
+      lastUsers: ctIndex.lastUsers,
+    });
   }
 
   // Aggregate summary by service

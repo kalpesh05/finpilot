@@ -95,6 +95,28 @@ async function scanRegionWaste(
     const ec2 = createRegionEc2Client(creds, region);
     const { DescribeSnapshotsCommand } = await import('@aws-sdk/client-ec2');
 
+    const fetchAllSnapshots = async () => {
+      const allSnaps: any[] = [];
+      let nextToken: string | undefined = undefined;
+      const MAX_SNAPSHOTS_PER_REGION = 1000;
+      do {
+        const res: any = await ec2
+          .send(
+            new DescribeSnapshotsCommand({
+              OwnerIds: ['self'],
+              MaxResults: 100,
+              NextToken: nextToken,
+            })
+          )
+          .catch(() => ({ Snapshots: [] }));
+        if (res.Snapshots) {
+          allSnaps.push(...res.Snapshots);
+        }
+        nextToken = allSnaps.length < MAX_SNAPSHOTS_PER_REGION ? res.NextToken : undefined;
+      } while (nextToken);
+      return { Snapshots: allSnaps };
+    };
+
     const [volsRes, addrsRes, instsRes, snapsRes] = await Promise.all([
       ec2.send(new DescribeVolumesCommand({})).catch(() => ({ Volumes: [] })),
       ec2.send(new DescribeAddressesCommand({})).catch(() => ({ Addresses: [] })),
@@ -103,12 +125,7 @@ async function scanRegionWaste(
           Filters: [{ Name: 'instance-state-name', Values: ['running', 'stopped'] }],
         })
       ).catch(() => ({ Reservations: [] })),
-      ec2.send(
-        new DescribeSnapshotsCommand({
-          OwnerIds: ['self'],
-          MaxResults: 50,
-        })
-      ).catch(() => ({ Snapshots: [] })),
+      fetchAllSnapshots(),
     ]);
 
     // 1. EBS Volumes in this region: Detached (100% waste) + Attached gp2/io1 (20%+ online gp3 upgrade savings)

@@ -98,6 +98,7 @@ interface VerifiedCompletedFixRow {
 interface ReportData {
   tenantName: string;
   isLiveAws?: boolean;
+  billingSourceStatus?: 'cost_explorer' | 'inventory_estimate' | 'demo_sample';
   accountId: string;
   accountName?: string;
   primaryRegion?: string;
@@ -336,6 +337,7 @@ ${agencyName}`,
             ? `${brandJson.branding.companyName} Cloud Footprint`
             : 'Connected AWS Organization',
           isLiveAws: Boolean(report.isLiveAws),
+          billingSourceStatus: report.billingSourceStatus,
           accountId: report.accountId || 'AWS Account',
           accountName: report.accountName || 'AWS Cloud Environment',
           primaryRegion: report.primaryRegion || 'us-east-1',
@@ -697,6 +699,17 @@ ${data.recommendations
               <ActionButton
                 variant="secondary"
                 size="sm"
+                onClick={() => {
+                  window.location.href = '/api/reports/lineage-export?format=csv';
+                }}
+                icon={<Download className="w-3.5 h-3.5 text-cyan-400" />}
+              >
+                Export Lineage CSV
+              </ActionButton>
+
+              <ActionButton
+                variant="secondary"
+                size="sm"
                 onClick={handleOpenReportTab}
                 icon={<ExternalLink className="w-3.5 h-3.5 text-indigo-400" />}
               >
@@ -1033,6 +1046,28 @@ ${data.recommendations
             </span>
           </div>
         </div>
+
+        {!data.isLiveAws && (
+          <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/40 text-amber-200 print:bg-amber-50 print:text-amber-900 print:border-amber-400 text-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 print-avoid-break">
+            <div>
+              <strong className="uppercase tracking-wider">Sample Preview Data:</strong>{' '}
+              No live AWS account is connected. Spend figures, resource IDs, and savings estimates below are illustrative baseline examples.
+            </div>
+            <Link
+              href="/connect"
+              className="print:hidden shrink-0 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 font-semibold text-amber-100 transition-all text-center"
+            >
+              Connect Live AWS &rarr;
+            </Link>
+          </div>
+        )}
+
+        {data.isLiveAws && data.billingSourceStatus === 'inventory_estimate' && (
+          <div className="p-3.5 rounded-xl bg-blue-500/10 border border-blue-500/30 text-blue-200 print:bg-blue-50 print:text-blue-900 print:border-blue-300 text-xs print-avoid-break">
+            <strong className="uppercase tracking-wider">Inventory-Based Spend Estimate:</strong>{' '}
+            AWS Cost Explorer returned 0 daily billing records (it may not be enabled yet or is still backfilling). Service spend is estimated from your live EC2/RDS/S3/Lambda resource inventory.
+          </div>
+        )}
 
         {/* Senior Architect Executive Briefing & 3-Phase Modernization Roadmap */}
         {data.architectBriefing && (

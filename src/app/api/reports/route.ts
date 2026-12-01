@@ -729,11 +729,18 @@ export async function GET() {
         ? Math.round(liveForecast.meanValue * 100) / 100
         : Math.round(currentMonthTotalSpend * 1.05 * 100) / 100;
 
+    const billingSourceStatus: 'cost_explorer' | 'inventory_estimate' | 'demo_sample' = !isLiveAws
+      ? 'demo_sample'
+      : snapshots.length > 0
+      ? 'cost_explorer'
+      : 'inventory_estimate';
+
     return NextResponse.json({
       success: true,
       report: {
         generatedAt: new Date().toISOString(),
         isLiveAws,
+        billingSourceStatus,
         accountId: awsAuth?.accountId || activeFootprint?.awsAccountId || 'Demo Preview Account',
         accountName: awsAuth?.accountName || activeFootprint?.awsAccountName || 'AWS Cloud Environment',
         primaryRegion: primaryReg,

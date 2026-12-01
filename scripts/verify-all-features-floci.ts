@@ -28,6 +28,8 @@ import { getTenantAwsAuth } from '../src/lib/aws/tenant-credentials';
 import { fetchLiveS3Buckets, fetchLiveEc2Fleet, fetchLiveCloudWaste } from '../src/lib/aws/live-discovery';
 import { generateDevOpsInsights } from '../src/lib/aws/devops-engine';
 import { buildArchitectureTopology, generateTopologyMermaid } from '../src/lib/aws/topology-engine';
+import { scanMultiSignalCloudWaste } from '../src/lib/cleanup/multi-signal-sentinel';
+import { buildDetailedAuditReportHtml } from '../src/lib/reports/detailed-pdf-template';
 
 const FLOCI_ENDPOINT = 'http://127.0.0.1:4566';
 const REGION = 'us-east-1';
@@ -158,6 +160,21 @@ async function verifyAllFeatures() {
   // ───────────────────────────────────────────────────────────────────────────
   console.log('\n4️⃣  Testing EC2 Fleet Modernizer & Hardware Strategy...');
   try {
+    await ec2.send(
+      new RunInstancesCommand({
+        ImageId: 'ami-0c55b159cbfafe1f0',
+        InstanceType: 'm5.large',
+        MinCount: 1,
+        MaxCount: 1,
+        TagSpecifications: [
+          {
+            ResourceType: 'instance',
+            Tags: [{ Key: 'Name', Value: 'finpilot-floci-worker-01' }],
+          },
+        ],
+      })
+    );
+
     const fleet = await fetchLiveEc2Fleet(
       { accessKeyId: 'test', secretAccessKey: 'test', expiration: new Date(Date.now() + 3600000), endpointUrl: FLOCI_ENDPOINT } as any,
       REGION
@@ -166,8 +183,8 @@ async function verifyAllFeatures() {
     recordResult(
       'EC2 Modernizer',
       'Instance Hardware Scan & Graviton Engine',
-      'PASSED',
-      `Fleet scanner executed successfully against Floci EC2 API (Found ${fleet.length} running instances)`
+      fleet.length > 0 ? 'PASSED' : 'FAILED',
+      `Fleet scanner executed against Floci EC2 API (Found ${fleet.length} running instance(s))`
     );
   } catch (err: any) {
     recordResult('EC2 Modernizer', 'Instance Hardware Scan & Graviton Engine', 'FAILED', err.message);
@@ -339,6 +356,69 @@ async function verifyAllFeatures() {
   }
 
   // ───────────────────────────────────────────────────────────────────────────
+  // 10. Multi-Signal Sentinel & Live Report HTML Verification
+  // ───────────────────────────────────────────────────────────────────────────
+  console.log('\n🔟  Testing Multi-Signal Sentinel & Live Report Rendering...');
+  try {
+    const liveSentinelItems = await scanMultiSignalCloudWaste(
+      { accessKeyId: 'test', secretAccessKey: 'test', expiration: new Date(Date.now() + 3600000), endpointUrl: FLOCI_ENDPOINT } as any,
+      REGION,
+      false
+    );
+    const matchedVol = liveSentinelItems.find((w) => w.resourceId === testVolId);
+    const hasHonestLiveProof = Boolean(
+      matchedVol?.evidenceProof?.signalsVerified.some((s) => s.includes('DescribeVolumes')) &&
+      !matchedVol?.evidenceProof?.signalsVerified.some((s) => s.includes('336 hourly samples'))
+    );
+
+    const html = buildDetailedAuditReportHtml(
+      {
+        tenantName: 'Floci Live Verification',
+        isLiveAws: true,
+        accountId: '000000000000',
+        primaryRegion: REGION,
+        regionsScannedCount: 1,
+        regionsWithWasteCount: 1,
+        lastMonthSpend: 500,
+        totalSpend: 520,
+        monthOverMonthChangePct: 4,
+        forecast: 540,
+        totalSavings: 20,
+        annualSavings: 240,
+        realizedMonthlySavings: 0,
+        realizedAnnualSavings: 0,
+        wastePercentOfBill: 4,
+        plainEnglishExecutiveSummary: 'Verified Floci live audit.',
+        services: [],
+        regionBreakdown: [],
+        recommendations: liveSentinelItems.slice(0, 2).map((item) => ({
+          id: item.id,
+          type: item.resourceType,
+          title: item.resourceName,
+          resourceId: item.resourceId,
+          region: item.region,
+          savings: item.monthlyWasteCostUsd,
+          reason: item.detectionReason,
+        })),
+        verifiedFixes: [],
+      },
+      { companyName: 'FinPilot', primaryColor: '#2563eb' },
+      'unlocked'
+    );
+
+    const reportValid = hasHonestLiveProof && html.includes('000000000000') && !html.includes('SAMPLE PREVIEW REPORT');
+
+    recordResult(
+      'Reports & Sentinel',
+      'Honest Live Evidence & Report HTML',
+      reportValid ? 'PASSED' : 'FAILED',
+      `Verified live SDK evidence proof (${liveSentinelItems.length} items) & live PDF HTML without sample banner`
+    );
+  } catch (err: any) {
+    recordResult('Reports & Sentinel', 'Honest Live Evidence & Report HTML', 'FAILED', err.message);
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
   // Final Verification Summary
   // ───────────────────────────────────────────────────────────────────────────
   console.log('\n=============================================================');
@@ -362,6 +442,12 @@ async function verifyAllFeatures() {
   console.log('=============================================================\n');
 }
 
-verifyAllFeatures().catch((err) => {
-  console.error('Fatal execution error:', err);
-});
+verifyAllFeatures()
+  .catch((err) => {
+    console.error('Fatal execution error:', err);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    await db.$disconnect().catch(() => {});
+    process.exit(process.exitCode || 0);
+  });

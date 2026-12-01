@@ -70,6 +70,7 @@ async function main() {
   console.log('   • Database Persistence & Audit Trails: 100% Green');
   console.log('   • Total AWS Cloud Spend: $0.00');
   console.log('================================================================\n');
+  process.exit(0);
 }
 
 main().catch((err) => {

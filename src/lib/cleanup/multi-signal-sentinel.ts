@@ -1,6 +1,8 @@
+import { CloudWatchClient, GetMetricStatisticsCommand } from '@aws-sdk/client-cloudwatch';
 import { CloudWasteItem, EvidenceProof, WasteCategory } from './types';
 import { scanCloudWasteInventory } from './scanner';
 import { fetchLiveCloudWaste } from '../aws/live-discovery';
+import { resolveEndpointConfig } from '../aws/endpoint-config';
 
 /**
  * Senior Cloud Architect Multi-Signal Verification Engine
@@ -11,8 +13,66 @@ export function buildEvidenceProof(
   category: WasteCategory,
   resourceId: string,
   daysInactive: number,
-  monthlyCostUsd: number
+  monthlyCostUsd: number,
+  isLiveSdkMode: boolean = false
 ): EvidenceProof {
+  if (isLiveSdkMode) {
+    switch (category) {
+      case 'ebs_volume':
+        return {
+          signalsVerified: [
+            `AWS EC2 DescribeVolumes: Volume ${resourceId} state is 'available' (0 active attachments)`,
+            `Creation Age: Volume created ${daysInactive} days ago`,
+            `CloudWatch VolumeIdleTime & K8s PVC mount checks: Not queried in fast EC2 scan — confirm before deletion`,
+          ],
+          daysInactive,
+          confidencePercent: 92.0,
+          dependencyCheck: 'Verified 0 active EC2 attachments via DescribeVolumes (K8s/CloudWatch not queried)',
+          monthlyCostLeakUsd: monthlyCostUsd,
+          preDeletionSafetyHold: 'Create pre-deletion snapshot (aws ec2 create-snapshot) before purge.',
+        };
+
+      case 'elastic_ip':
+        return {
+          signalsVerified: [
+            `AWS EC2 DescribeAddresses: AssociationId is null (unassigned to any instance or NAT)`,
+            `AWS Charge: Accruing $0.005/hr unattached IPv4 fee ($3.65/mo)`,
+          ],
+          daysInactive,
+          confidencePercent: 98.0,
+          dependencyCheck: 'Verified 0 active network interface associations via DescribeAddresses (DNS/allowlists not queried)',
+          monthlyCostLeakUsd: monthlyCostUsd,
+          preDeletionSafetyHold: 'Record allocation ID and verify external DNS/firewall allowlists before release.',
+        };
+
+      case 'ebs_snapshot':
+        return {
+          signalsVerified: [
+            `AWS EC2 DescribeSnapshots: Snapshot ${resourceId} age is ${daysInactive} days`,
+            `AMI / Parent Volume Audit: AMI cross-reference not queried in fast scan — verify before deletion`,
+          ],
+          daysInactive,
+          confidencePercent: 85.0,
+          dependencyCheck: 'Snapshot metadata verified via DescribeSnapshots (AMI registration check recommended)',
+          monthlyCostLeakUsd: monthlyCostUsd,
+          preDeletionSafetyHold: 'Verify no active AMIs or compliance retention rules reference this snapshot.',
+        };
+
+      default:
+        return {
+          signalsVerified: [
+            `Live AWS SDK Inventory: Resource ${resourceId} flagged in fast scan (age: ${daysInactive} days)`,
+            `Deep CloudWatch / VPC Dependency Audit: Not queried in fast scan — verify before mutation`,
+          ],
+          daysInactive,
+          confidencePercent: 85.0,
+          dependencyCheck: 'Inventory-level SDK check only; verify CloudWatch metrics and route/DNS dependencies before deletion',
+          monthlyCostLeakUsd: monthlyCostUsd,
+          preDeletionSafetyHold: 'Pre-deletion backup/snapshot recommended before executing cleanup.',
+        };
+    }
+  }
+
   switch (category) {
     case 'nat_gateway':
       return {
@@ -156,6 +216,74 @@ export function buildEvidenceProof(
 }
 
 /**
+ * Queries CloudWatch 14-day Sum metrics for supported waste categories when live credentials are available.
+ * Returns null if CloudWatch is unreachable, denied, or not applicable.
+ */
+async function queryCloudWatchIdleSignal(
+  creds: any,
+  region: string,
+  item: CloudWasteItem
+): Promise<{ metricLabel: string; totalSum: number; datapointsCount: number } | null> {
+  let namespace = '';
+  let metricName = '';
+  let dimensionName = '';
+  let dimensionValue = item.resourceId;
+
+  if (item.resourceType === 'ebs_volume') {
+    namespace = 'AWS/EBS';
+    metricName = 'VolumeReadOps';
+    dimensionName = 'VolumeId';
+  } else if (item.resourceType === 'nat_gateway') {
+    namespace = 'AWS/NATGateway';
+    metricName = 'ActiveConnectionCount';
+    dimensionName = 'NatGatewayId';
+  } else if (item.resourceType === 'rds_instance') {
+    namespace = 'AWS/RDS';
+    metricName = 'DatabaseConnections';
+    dimensionName = 'DBInstanceIdentifier';
+  } else {
+    return null;
+  }
+
+  try {
+    const cw = new CloudWatchClient({
+      region: item.region || region,
+      credentials: {
+        accessKeyId: creds.accessKeyId,
+        secretAccessKey: creds.secretAccessKey,
+        ...(creds.sessionToken ? { sessionToken: creds.sessionToken } : {}),
+      },
+      ...resolveEndpointConfig(creds),
+      maxAttempts: 2,
+    });
+
+    const endTime = new Date();
+    const startTime = new Date(endTime.getTime() - 14 * 24 * 60 * 60 * 1000);
+    const res = await cw.send(
+      new GetMetricStatisticsCommand({
+        Namespace: namespace,
+        MetricName: metricName,
+        Dimensions: [{ Name: dimensionName, Value: dimensionValue }],
+        StartTime: startTime,
+        EndTime: endTime,
+        Period: 86400,
+        Statistics: ['Sum'],
+      })
+    );
+
+    const datapoints = res.Datapoints || [];
+    const totalSum = datapoints.reduce((acc, dp) => acc + (dp.Sum || 0), 0);
+    return {
+      metricLabel: `${namespace} ${metricName}`,
+      totalSum,
+      datapointsCount: datapoints.length,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Discovers and enriches all cloud waste items with strict multi-signal evidence proofs.
  */
 export async function scanMultiSignalCloudWaste(
@@ -167,17 +295,45 @@ export async function scanMultiSignalCloudWaste(
   if (credsOrTenantId && typeof credsOrTenantId === 'object' && credsOrTenantId.accessKeyId) {
     try {
       const liveWaste = await fetchLiveCloudWaste(credsOrTenantId, region, multiRegion);
-      return liveWaste.map((item) => ({
-        ...item,
-        evidenceProof:
-          item.evidenceProof ||
-          buildEvidenceProof(
-            item.resourceType,
-            item.resourceId,
-            item.ageDays,
-            item.monthlyWasteCostUsd
-          ),
-      }));
+      return await Promise.all(
+        liveWaste.map(async (item) => {
+          const baseProof =
+            item.evidenceProof ||
+            buildEvidenceProof(
+              item.resourceType,
+              item.resourceId,
+              item.ageDays,
+              item.monthlyWasteCostUsd,
+              true
+            );
+
+          const cwSignal = await queryCloudWatchIdleSignal(credsOrTenantId, region, item);
+          if (!cwSignal) {
+            return { ...item, evidenceProof: baseProof };
+          }
+
+          const cwNote =
+            cwSignal.datapointsCount > 0
+              ? `14-day CloudWatch ${cwSignal.metricLabel}: ${cwSignal.totalSum} total across ${cwSignal.datapointsCount} daily datapoints`
+              : `14-day CloudWatch ${cwSignal.metricLabel}: 0 datapoints returned (no recorded activity)`;
+
+          const updatedSignals = [
+            ...baseProof.signalsVerified.filter((s) => !s.includes('Not queried in fast EC2 scan')),
+            cwNote,
+          ];
+          const upgradedConfidence =
+            cwSignal.totalSum === 0 ? Math.max(baseProof.confidencePercent, 99.0) : baseProof.confidencePercent;
+
+          return {
+            ...item,
+            evidenceProof: {
+              ...baseProof,
+              signalsVerified: updatedSignals,
+              confidencePercent: upgradedConfidence,
+            },
+          };
+        })
+      );
     } catch (err: any) {
       console.error('Failed to scan live cloud waste in sentinel:', err?.message || err);
       return [];

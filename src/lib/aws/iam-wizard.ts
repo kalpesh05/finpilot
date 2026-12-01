@@ -68,6 +68,10 @@ export const IAM_TIER_DEFINITIONS: Record<PermissionTier, IamTierDefinition> = {
       'opensearch:DescribeDomain',
       'ecs:DescribeServices',
       'ecs:DescribeTaskDefinition',
+      'cloudtrail:LookupEvents',
+      'iam:GenerateServiceLastAccessedDetails',
+      'iam:GetServiceLastAccessedDetails',
+      'ec2:DescribeVpcEndpoints',
     ],
   },
   SAFE_QUICK_WINS: {
@@ -92,6 +96,9 @@ export const IAM_TIER_DEFINITIONS: Record<PermissionTier, IamTierDefinition> = {
       'elasticache:Describe*',
       'opensearch:Describe*',
       'ecs:Describe*',
+      'cloudtrail:LookupEvents',
+      'iam:GenerateServiceLastAccessedDetails',
+      'iam:GetServiceLastAccessedDetails',
       // Guarded Write Permissions
       'ec2:ModifyVolume',
       'ec2:ReleaseAddress',

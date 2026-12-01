@@ -107,6 +107,23 @@ export default function ServiceOriginInventoryView({ inventory }: ServiceOriginI
     downloadAnchor.remove();
   };
 
+  // Export unified Cost + Owner + Endpoints Lineage CSV
+  const handleExportLineageCsv = () => {
+    const params = new URLSearchParams({
+      format: 'csv',
+      category: selectedCategory,
+      status: selectedStatus,
+      region: selectedRegion,
+      search: searchQuery,
+    });
+    const downloadAnchor = document.createElement('a');
+    downloadAnchor.setAttribute('href', `/api/reports/lineage-export?${params.toString()}`);
+    downloadAnchor.setAttribute('download', `finpilot-aws-lineage-${inventory.summary.accountIdentifier}.csv`);
+    document.body.appendChild(downloadAnchor);
+    downloadAnchor.click();
+    downloadAnchor.remove();
+  };
+
   const getServiceIcon = (serviceKey: string) => {
     switch (serviceKey) {
       case 'ec2':
@@ -223,6 +240,15 @@ export default function ServiceOriginInventoryView({ inventory }: ServiceOriginI
         </div>
 
         <div className="flex items-center space-x-2">
+          <button
+            onClick={handleExportLineageCsv}
+            className="px-3 py-1.5 rounded-lg bg-blue-600/15 border border-blue-500/30 hover:bg-blue-600/25 text-blue-300 hover:text-white text-xs font-semibold flex items-center space-x-1.5 transition-colors"
+            title="Export Cost + Creator + Last Used + Endpoints CSV"
+          >
+            <Download className="w-3.5 h-3.5 text-blue-400" />
+            <span>Export Lineage CSV</span>
+          </button>
+
           <button
             onClick={handleExportJson}
             className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 hover:border-slate-700 text-slate-300 hover:text-white text-xs font-medium flex items-center space-x-1.5 transition-colors"
@@ -355,7 +381,7 @@ export default function ServiceOriginInventoryView({ inventory }: ServiceOriginI
                         </div>
                       </div>
 
-                      {/* Middle: Configuration Specs */}
+                      {/* Middle: Configuration Specs & Provenance */}
                       <div className="text-xs text-slate-300 space-y-1 max-w-sm">
                         <div className="text-[11px] font-mono text-slate-400 truncate">
                           {Object.entries(res.specs)
@@ -363,6 +389,19 @@ export default function ServiceOriginInventoryView({ inventory }: ServiceOriginI
                             .map(([k, v]) => `${k}: ${v}`)
                             .join(' | ')}
                         </div>
+                        {res.provenance && (
+                          <div className="text-[10px] text-slate-400 truncate">
+                            <span className="text-slate-500">By:</span>{' '}
+                            <span className="text-cyan-300 font-medium">{res.provenance.createdBy}</span>
+                            {res.provenance.endpoints.length > 0 && (
+                              <>
+                                {' · '}
+                                <span className="text-slate-500">EP:</span>{' '}
+                                <span className="font-mono text-slate-300">{res.provenance.endpoints[0]}</span>
+                              </>
+                            )}
+                          </div>
+                        )}
                         <div className="flex items-center space-x-2 text-[10px]">
                           {res.haStatus === 'multi_az' && (
                             <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-medium">

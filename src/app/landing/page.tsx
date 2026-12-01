@@ -270,6 +270,13 @@ export default function LandingPage() {
               <span>Get Started Free</span>
             </Link>
             <Link
+              href="/reports"
+              className="w-full sm:w-auto px-6 py-3.5 rounded-xl text-sm font-semibold bg-slate-900 hover:bg-slate-800 text-cyan-300 border border-cyan-500/30 transition-all flex items-center justify-center space-x-2"
+            >
+              <span>Preview Sample Waste Report</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+            <Link
               href="/login"
               className="w-full sm:w-auto px-6 py-3.5 rounded-xl text-sm font-semibold bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-800 transition-all flex items-center justify-center space-x-2"
             >
@@ -639,8 +646,8 @@ export default function LandingPage() {
             <h2 className="text-3xl sm:text-4xl font-bold text-white tracking-tight">
               Predictable Pricing That Scales With Your Team
             </h2>
-            <p className="text-sm text-slate-400 max-w-xl mx-auto">
-              No hidden fees, no percentage-of-savings commissions. Choose the plan that fits your engineering scope.
+            <p className="text-sm text-slate-400 max-w-2xl mx-auto">
+              No hidden fees, no percentage-of-savings commissions. Every account includes a <strong className="text-emerald-400">$0 Free One-Time Multi-Region Waste Report</strong> (plus <code className="text-cyan-300">npx @finpilot/cli scan</code>) before you choose a continuous monitoring plan.
             </p>
 
             {/* Annual vs Monthly Toggle */}
