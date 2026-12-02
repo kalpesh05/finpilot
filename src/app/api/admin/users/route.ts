@@ -4,7 +4,7 @@ import {
   toggleAdminUserStatus,
   updateAdminUserRole,
 } from '@/lib/admin/admin-engine';
-import { getCurrentSession, hasPermission } from '@/lib/auth';
+import { getCurrentSession, isPlatformSuperadmin } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,7 +15,7 @@ export async function GET() {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    if (!hasPermission(session.role, 'manage_users')) {
+    if (!isPlatformSuperadmin(session)) {
       return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 });
     }
 
@@ -37,7 +37,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    if (!hasPermission(session.role, 'manage_users')) {
+    if (!isPlatformSuperadmin(session)) {
       return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 });
     }
 

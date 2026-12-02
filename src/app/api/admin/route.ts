@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getOrCreateDefaultTenant } from '@/lib/tenant';
 import { getAdminConsoleSummary } from '@/lib/admin/admin-engine';
-import { getCurrentSession, hasPermission } from '@/lib/auth';
+import { getCurrentSession, isPlatformSuperadmin } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,7 +12,7 @@ export async function GET(req: Request) {
       return NextResponse.json({ success: false, error: 'Unauthorized: Session required' }, { status: 401 });
     }
 
-    if (!hasPermission(session.role, 'manage_users')) {
+    if (!isPlatformSuperadmin(session)) {
       return NextResponse.json(
         { success: false, error: 'Forbidden: Superadmin privileges required to view admin telemetry and user activity.' },
         { status: 403 }

@@ -140,3 +140,26 @@ export function hasPermission(
       return false;
   }
 }
+
+/**
+ * Platform-level superadmin check for global /api/admin/* endpoints.
+ * Fail-closed in production unless PLATFORM_ADMIN_EMAILS explicitly includes session.email.
+ */
+export function isPlatformSuperadmin(session: AuthSession | null | undefined): boolean {
+  if (!session || !session.email) return false;
+  const allowlistRaw = process.env.PLATFORM_ADMIN_EMAILS || '';
+  const allowlist = allowlistRaw
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+
+  if (allowlist.length > 0) {
+    return allowlist.includes(session.email.toLowerCase());
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    return false;
+  }
+
+  return hasPermission(session.role, 'manage_users');
+}

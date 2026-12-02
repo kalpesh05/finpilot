@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getUserActivities, recordAdminUserActivity } from '@/lib/admin/admin-engine';
-import { getCurrentSession, hasPermission } from '@/lib/auth';
+import { getCurrentSession, isPlatformSuperadmin } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,7 +11,11 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    if (!hasPermission(session.role, 'manage_users')) {
+    if (!isPlatformSuperadmin(session)) {
+      return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 });
+    }
+
+    if (!isPlatformSuperadmin(session)) {
       return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 });
     }
 
@@ -63,6 +67,10 @@ export async function POST(req: Request) {
     const session = await getCurrentSession();
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    if (!isPlatformSuperadmin(session)) {
+      return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 });
     }
 
     const body = await req.json();
