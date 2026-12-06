@@ -1,5 +1,5 @@
 {
-  "name": "@finpilot/cli",
+  "name": "finpilot-aws-cli",
   "version": "1.0.0",
   "description": "Autonomous Cloud Waste Scanner & Instant FinOps Optimizer for AWS",
   "main": "./bin/finpilot.js",
@@ -31,7 +31,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/finpilot/finpilot.git",
+    "url": "https://github.com/kalpesh05/finpilot.git",
     "directory": "packages/cli"
   },
   "publishConfig": {

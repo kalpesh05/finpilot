@@ -7,7 +7,7 @@ import ServicesHubView from '@/components/ServicesHubView';
 import { getAwsServiceOriginInventory } from '@/lib/aws/service-inventory';
 import { Layers } from 'lucide-react';
 
-export const revalidate = 30;
+export const dynamic = 'force-dynamic';
 
 export default async function ServicesCatalogPage() {
   let tenantId = 'default-tenant';

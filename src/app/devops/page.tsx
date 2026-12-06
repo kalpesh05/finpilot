@@ -21,7 +21,7 @@ import { PageHeader } from '@/components/PageHeader';
 import { MetricCard } from '@/components/MetricCard';
 import { getAwsServiceOriginInventory } from '@/lib/aws/service-inventory';
 
-export const revalidate = 30;
+export const dynamic = 'force-dynamic';
 
 export default async function DevOpsHubPage() {
   let tenantId = 'default-tenant';

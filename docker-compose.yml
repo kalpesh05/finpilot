@@ -11,7 +11,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-finpilot_secure_pg_password_2026}
       POSTGRES_DB: ${POSTGRES_DB:-finpilot}
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5433}:5432"
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:
@@ -25,9 +25,7 @@ services:
   # FinPilot Next.js WebApp Service
   # ==========================================
   app:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    image: ${FINPILOT_IMAGE:-ghcr.io/kalpesh05/finpilot:latest}
     container_name: finpilot-app
     restart: unless-stopped
     depends_on:
@@ -45,21 +43,22 @@ services:
       - AWS_REGION=${AWS_REGION:-us-east-1}
       - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID:-}
       - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY:-}
-      - AWS_ENDPOINT_URL=${AWS_ENDPOINT_URL:-http://floci:4566}
+      - AWS_ENDPOINT_URL=${AWS_ENDPOINT_URL:-}
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 15s
+      start_period: 20s
 
   # ==========================================
-  # Floci Local Cloud Simulator Service
-  # Free, open-source local AWS emulator for testing
+  # Optional Local AWS Simulator (Demo/Testing Only)
+  # Start with: AWS_ENDPOINT_URL=http://floci:4566 docker compose --profile demo up -d
   # ==========================================
   floci:
     image: floci/floci:latest
     container_name: finpilot-floci
+    profiles: ["demo"]
     restart: unless-stopped
     ports:
       - "4566:4566"

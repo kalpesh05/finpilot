@@ -6,9 +6,9 @@
  * 100% Read-Only, Zero-Credential-Storage Local Cloud Auditor.
  * 
  * Usage:
- *   npx @finpilot/cli scan [--region <region>] [--json] [--profile <profile>]
- *   npx @finpilot/cli evaluate --plan <plan.json> [--budget <max_usd>]
- *   npx @finpilot/cli version
+ *   npx finpilot-aws-cli scan [--region <region>] [--json] [--profile <profile>] [--app-url <url>]
+ *   npx finpilot-aws-cli evaluate --plan <plan.json> [--budget <max_usd>]
+ *   npx finpilot-aws-cli version
  */
 
 const fs = require('fs');
@@ -54,7 +54,7 @@ function printHelp() {
 ${c.bold}${c.cyan}✈️  FinPilot CLI${c.reset} — Autonomous Cloud Waste Scanner (v${VERSION})
 
 ${c.bold}USAGE:${c.reset}
-  $ ${c.green}npx @finpilot/cli${c.reset} [command] [options]
+  $ ${c.green}npx finpilot-aws-cli${c.reset} [command] [options]
 
 ${c.bold}COMMANDS:${c.reset}
   ${c.yellow}scan${c.reset}               Scan AWS account for orphaned disks, gp2 volumes, idle EIPs, and stopped servers (default)
@@ -65,14 +65,16 @@ ${c.bold}COMMANDS:${c.reset}
 ${c.bold}OPTIONS:${c.reset}
   ${c.dim}--region <region>${c.reset}   Target AWS region (default: AWS_REGION or us-east-1)
   ${c.dim}--profile <name>${c.reset}    AWS credential profile to use
+  ${c.dim}--endpoint <url>${c.reset}    Optional custom AWS endpoint URL
+  ${c.dim}--app-url <url>${c.reset}     FinPilot web app URL for claim links (default: http://localhost:3000)
   ${c.dim}--json${c.reset}              Output raw JSON instead of styled terminal UI
   ${c.dim}--plan <path>${c.reset}       Path to terraform plan JSON file (for evaluate)
   ${c.dim}--budget <usd>${c.reset}      Max allowable monthly cost delta before failure (for evaluate)
 
 ${c.bold}EXAMPLES:${c.reset}
-  $ npx @finpilot/cli scan
-  $ npx @finpilot/cli scan --region eu-west-1 --json
-  $ npx @finpilot/cli evaluate --plan tfplan.json --budget 200
+  $ npx finpilot-aws-cli scan
+  $ npx finpilot-aws-cli scan --region eu-west-1 --json
+  $ npx finpilot-aws-cli evaluate --plan tfplan.json --budget 200
 `);
 }
 
@@ -96,7 +98,11 @@ async function runScan(opts) {
   let ec2Client;
   try {
     const { EC2Client, DescribeVolumesCommand, DescribeAddressesCommand, DescribeInstancesCommand } = require('@aws-sdk/client-ec2');
-    ec2Client = new EC2Client({ region });
+    const clientConfig = { region };
+    if (opts.endpoint) {
+      clientConfig.endpoint = opts.endpoint;
+    }
+    ec2Client = new EC2Client(clientConfig);
 
     const [volRes, addrRes, instRes] = await Promise.all([
       ec2Client.send(new DescribeVolumesCommand({})).catch(() => ({ Volumes: [] })),
@@ -132,8 +138,9 @@ async function runScan(opts) {
     const totalMonthlySavings = Math.round((orphanSavings + gp3Savings + eipSavings + stoppedEc2Leakage) * 100) / 100;
     const totalAnnualSavings = Math.round(totalMonthlySavings * 12 * 100) / 100;
 
+    const appBaseUrl = (opts['app-url'] || process.env.FINPILOT_APP_URL || 'http://localhost:3000').replace(/\/+$/, '');
     const claimToken = `clm_${Math.random().toString(36).substring(2, 10)}`;
-    const claimUrl = `https://app.finpilot.io/connect?claim=${claimToken}&savings=${Math.round(totalAnnualSavings)}&region=${region}`;
+    const claimUrl = `${appBaseUrl}/connect?claim=${claimToken}&savings=${Math.round(totalAnnualSavings)}&region=${region}`;
 
     if (isJson) {
       console.log(JSON.stringify({

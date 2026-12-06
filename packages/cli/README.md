@@ -1,71 +1,85 @@
-# @finpilot/cli ✈️
+# finpilot-aws-cli
 
 > **Autonomous Cloud Waste Scanner & Instant FinOps Optimizer for AWS**
 
-Scan your AWS infrastructure for orphaned disks, legacy gp2 volumes, idle Elastic IPs, and stopped EC2 instances in under 15 seconds. 
+Scan your AWS infrastructure for orphaned EBS disks, legacy `gp2` volumes, idle Elastic IPs, and stopped EC2 instances directly from your terminal—without installing Docker or running the full web platform.
 
-- 🔒 **100% Read-Only:** Zero credentials stored, zero modifying API calls.
-- ⚡ **Zero Install:** Run instantly via `npx`.
-- 💰 **Actionable Dollar Output:** Translates low-level AWS metadata directly into monthly dollar savings and 1-click Terraform GitOps PR links.
+- **100% Read-Only:** Zero credentials stored, zero mutating API calls.
+- **Zero Install:** Run instantly via `npx`.
+- **CI/CD Ready:** Evaluate Terraform plans against monthly budget limits.
 
----
-
-## ⚡ Instant Quickstart
-
-Run directly without installing:
-
-```bash
-npx @finpilot/cli scan
-```
-
-### Scan a Specific Region
-
-```bash
-npx @finpilot/cli scan --region eu-west-1
-```
-
-### Output Clean JSON (for CI/CD or Scripts)
-
-```bash
-npx @finpilot/cli scan --json
-```
+> Want the **full FinPilot web dashboard** (with PostgreSQL persistence, multi-account cost explorer, RDS/K8s/Serverless tuners, and AI copilot)? Run it locally with Docker using the root [docker-compose.yml](../../docker-compose.yml).
 
 ---
 
-## 🛡️ CI/CD Pre-Deployment Cost Guard
+## Prerequisites
 
-Prevent runaway infrastructure spend before merging Terraform Pull Requests:
+- **Node.js 18+**
+- **AWS Credentials** configured locally via any standard AWS method:
+  - `aws configure` (`~/.aws/credentials`), or
+  - `AWS_PROFILE=<name>`, or
+  - `AWS_ACCESS_KEY_ID` + `AWS_SECRET_ACCESS_KEY`
+
+---
+
+## Quickstart
+
+### 1. Scan Your AWS Account for Waste
 
 ```bash
-# 1. Generate Terraform plan JSON
+npx finpilot-aws-cli scan
+```
+
+Scan a specific region or AWS profile:
+
+```bash
+npx finpilot-aws-cli scan --region eu-west-1 --profile prod
+```
+
+Output clean JSON (for scripts or CI):
+
+```bash
+npx finpilot-aws-cli scan --json
+```
+
+Point remediation links to your local Docker FinPilot instance (default: `http://localhost:3000`):
+
+```bash
+npx finpilot-aws-cli scan --app-url http://localhost:3000
+```
+
+### 2. CI/CD Terraform Cost Guard
+
+Fail a CI pipeline if a Terraform plan increases monthly spend beyond your budget:
+
+```bash
 terraform plan -out=tfplan.binary
 terraform show -json tfplan.binary > tfplan.json
 
-# 2. Evaluate with FinPilot (fails with exit code 1 if delta > $200/mo)
-npx @finpilot/cli evaluate --plan tfplan.json --budget 200
+npx finpilot-aws-cli evaluate --plan tfplan.json --budget 200
 ```
 
 ---
 
-## 🔒 Security & Privacy Guarantee
+## Security & Privacy
 
-- **Never prompts for secret keys:** Automatically uses your existing local AWS configuration (`~/.aws/credentials`, `AWS_PROFILE`, or AWS IAM Identity Center/SSO).
-- **Read-Only:** Only invokes `DescribeVolumes`, `DescribeAddresses`, and `DescribeInstances`.
-- **Zero Data Transmission:** Raw AWS resource names and account IDs are processed in memory locally on your machine.
+- **Never prompts for secret keys:** Uses your local AWS SDK credential chain.
+- **Read-Only:** Only calls `DescribeVolumes`, `DescribeAddresses`, and `DescribeInstances`.
+- **Local Execution:** All AWS metadata stays on your machine.
 
 ---
 
-## 📦 Publishing to npm
-
-To publish this package to npm:
+## Publishing to npm
 
 ```bash
 cd packages/cli
+npm install
+npm test
 npm publish --access public
 ```
 
 ---
 
-## 📄 License
+## License
 
-MIT © [FinPilot](https://finpilot.io)
+MIT

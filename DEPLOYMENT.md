@@ -4,38 +4,38 @@ This guide covers deploying the **AWS Cost Analyzer & DevOps Decision Platform (
 
 ---
 
-## 1. Fast Track: Docker Compose (Any Linux VPS / Cloud VM)
+## 1. Fast Track: Run Locally on Any Machine with Docker (Zero Clone)
 
-The fastest way to deploy on any Ubuntu/Debian VPS (e.g. AWS EC2, DigitalOcean, Hetzner, Linode):
+Anyone can run the full **FinPilot Web Platform + PostgreSQL** locally without cloning the repository or installing Node.js:
 
 ### Prerequisites
-* Docker 24+ and Docker Compose v2 (`sudo apt install docker.io docker-compose-v2`)
+* **Docker Desktop** (macOS / Windows) or **Docker Engine + Compose v2** (Linux)
 
 ### Steps
-1. Clone the repository to the server:
+1. Download the `docker-compose.yml` file:
    ```bash
-   git clone https://github.com/your-org/aws-manager.git /opt/aws-manager
-   cd /opt/aws-manager
+   curl -O https://raw.githubusercontent.com/kalpesh05/finpilot/main/docker-compose.yml
    ```
 
-2. Copy the production environment template:
+2. Start PostgreSQL and the FinPilot Web App:
    ```bash
-   cp .env.production.example .env
-   # Generate your encryption key:
-   openssl rand -hex 32
-   # Paste into APP_ENCRYPTION_KEY in .env
+   docker compose up -d
    ```
+   *(On first boot, FinPilot automatically creates the PostgreSQL tables and starts on port `3000`.)*
 
-3. Build and launch in detached mode:
-   ```bash
-   docker compose up -d --build
-   ```
-
-4. Verify health status:
+3. Open **http://localhost:3000** in your browser, or verify health:
    ```bash
    curl http://localhost:3000/api/health
    # Expected: {"status":"healthy","uptimeSeconds":12,"database":"connected","version":"1.0.0"}
    ```
+
+> **Building from source (Developers):** If you cloned the repo and want to build the image locally instead of pulling from GHCR:
+> ```bash
+> docker build -t ghcr.io/kalpesh05/finpilot:latest .
+> docker compose up -d
+> ```
+>
+> **Prefer no Docker?** Use the lightweight npm CLI (`npx finpilot-aws-cli scan`) documented in [packages/cli/README.md](packages/cli/README.md).
 
 ---
 
