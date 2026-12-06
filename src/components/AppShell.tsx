@@ -83,6 +83,22 @@ export default function AppShell({
   }, []);
 
   const pathname = usePathname();
+
+  useEffect(() => {
+    if (!pathname) return;
+    fetch('/api/telemetry/track', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        type: 'usage',
+        route: pathname,
+        feature: pathname === '/' ? 'overview' : pathname.replace(/^\//, ''),
+        action: 'page_view',
+      }),
+      keepalive: true,
+    }).catch(() => {});
+  }, [pathname]);
+
   const isPublicPreviewRoute =
     !isAuthenticated &&
     (pathname === '/reports' || pathname === '/founding' || pathname === '/architecture');

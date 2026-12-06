@@ -21,6 +21,7 @@ const PUBLIC_PATHS = [
   '/api/topology',
   '/api/reports',
   '/api/branding',
+  '/api/telemetry/track',
   '/icon.svg',
   '/favicon.svg',
   '/favicon.ico',

@@ -10,6 +10,7 @@ import { fetchCostAndUsageByService, fetchCurrentMonthForecast } from '@/lib/aws
 import { fetchLiveS3Buckets, fetchLiveEc2Fleet, fetchLiveLambdaFunctions } from '@/lib/aws/live-discovery';
 import { fetchLiveRdsInstances } from '@/lib/aws/rds-client';
 import { generateCloudArchitectBriefing } from '@/lib/architect/architect-narrative';
+import { trackUsageEvent, logError } from '@/lib/telemetry';
 
 export const dynamic = 'force-dynamic';
 
@@ -735,6 +736,13 @@ export async function GET() {
       ? 'cost_explorer'
       : 'inventory_estimate';
 
+    void trackUsageEvent({
+      tenantId: tenant.id,
+      route: '/api/reports',
+      feature: 'reports',
+      action: isLiveAws ? 'live_audit_report' : 'sample_audit_report',
+    });
+
     return NextResponse.json({
       success: true,
       report: {
@@ -780,6 +788,13 @@ export async function GET() {
       },
     });
   } catch (error: any) {
+    void logError({
+      route: '/api/reports',
+      method: 'GET',
+      statusCode: 500,
+      message: error?.message || 'Reports API error',
+      stack: error?.stack,
+    });
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }

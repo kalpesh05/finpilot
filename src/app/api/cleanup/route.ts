@@ -10,6 +10,7 @@ import { withDataSourceMeta } from '@/lib/data-source/server-helper';
 import { CloudWasteItem } from '@/lib/cleanup/types';
 
 import { scanMultiSignalCloudWaste } from '@/lib/cleanup/multi-signal-sentinel';
+import { trackUsageEvent, logError } from '@/lib/telemetry';
 
 export const dynamic = 'force-dynamic';
 
@@ -57,6 +58,13 @@ export async function GET(req: Request) {
 
     const summary = getCleanupScanSummary(tenant.id, items);
 
+    void trackUsageEvent({
+      tenantId: tenant.id,
+      route: '/api/cleanup',
+      feature: 'cleanup',
+      action: isLiveAws ? 'live_waste_scan' : 'sample_waste_scan',
+    });
+
     const response = NextResponse.json({
       success: true,
       isLiveAws,
@@ -80,6 +88,13 @@ export async function GET(req: Request) {
     });
   } catch (error: any) {
     console.error('Error in GET /api/cleanup:', error);
+    void logError({
+      route: '/api/cleanup',
+      method: 'GET',
+      statusCode: 500,
+      message: error?.message || 'Cleanup API error',
+      stack: error?.stack,
+    });
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }

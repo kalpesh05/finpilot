@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { db } from '@/lib/db';
+import { trackUsageEvent, logError } from '@/lib/telemetry';
 import { hashPassword, createSessionToken, SESSION_COOKIE_NAME, UserRole } from '@/lib/auth';
 import { generateExternalId, encryptString, hashExternalId } from '@/lib/crypto';
 
@@ -115,6 +116,15 @@ export async function POST(req: Request) {
       maxAge: 30 * 24 * 3600, // 30 days
     });
 
+    void trackUsageEvent({
+      userId: user.id,
+      tenantId: tenant.id,
+      userEmail: user.email,
+      route: '/register',
+      feature: 'auth',
+      action: 'register',
+    });
+
     return NextResponse.json({
       success: true,
       message: 'Account successfully registered and authenticated.',
@@ -126,6 +136,13 @@ export async function POST(req: Request) {
     });
   } catch (error: any) {
     console.error('Registration error:', error);
+    void logError({
+      route: '/api/auth/register',
+      method: 'POST',
+      statusCode: 500,
+      message: error?.message || 'Registration error',
+      stack: error?.stack,
+    });
     return NextResponse.json(
       { error: error.message || 'An error occurred during account registration.' },
       { status: 500 }

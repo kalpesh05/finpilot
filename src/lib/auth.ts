@@ -89,7 +89,20 @@ export async function getOptionalSession(): Promise<AuthSession | null> {
  */
 export async function getCurrentSession(): Promise<AuthSession | null> {
   const session = await getOptionalSession();
-  if (session) return session;
+  if (session) {
+    try {
+      const dbUser = await db.user.findUnique({
+        where: { id: session.userId },
+        select: { isActive: true },
+      });
+      if (dbUser && !dbUser.isActive) {
+        return null;
+      }
+    } catch {
+      // Ignore transient DB lookup errors
+    }
+    return session;
+  }
 
   // In production, never impersonate or leak default admin
   if (process.env.NODE_ENV === 'production') {

@@ -561,3 +561,41 @@ model FocusBillingRecord {
 }
 
 
+
+// ==========================================
+// PLATFORM USAGE & ERROR TELEMETRY
+// ==========================================
+
+model UsageEvent {
+  id           String   @id @default(uuid())
+  userId       String?
+  tenantId     String?
+  userEmail    String?
+  route        String
+  feature      String
+  action       String   @default("view")
+  metadataJson String?
+  createdAt    DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([tenantId, createdAt])
+  @@index([route, createdAt])
+  @@index([feature, createdAt])
+}
+
+model ErrorLog {
+  id           String   @id @default(uuid())
+  userId       String?
+  tenantId     String?
+  userEmail    String?
+  route        String
+  method       String   @default("GET")
+  statusCode   Int      @default(500)
+  message      String
+  stackSnippet String?
+  createdAt    DateTime @default(now())
+
+  @@index([route, createdAt])
+  @@index([userId, createdAt])
+  @@index([createdAt])
+}
