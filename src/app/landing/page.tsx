@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import {
   Cloud,
@@ -35,6 +35,24 @@ export default function LandingPage() {
   const [monthlySpend, setMonthlySpend] = useState<number>(25000);
   const [isAnnual, setIsAnnual] = useState<boolean>(true);
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
+  const [pricingEnabled, setPricingEnabled] = useState<boolean>(false);
+  const [freeBetaMessage, setFreeBetaMessage] = useState<string>(
+    '100% Free Open Beta — Full FinOps & Cloud Audit Access ($0/mo)'
+  );
+
+  useEffect(() => {
+    fetch('/api/platform-config')
+      .then((res) => res.json())
+      .then((cfg) => {
+        if (typeof cfg?.pricingEnabled === 'boolean') {
+          setPricingEnabled(cfg.pricingEnabled);
+        }
+        if (typeof cfg?.freeBetaMessage === 'string' && cfg.freeBetaMessage) {
+          setFreeBetaMessage(cfg.freeBetaMessage);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // ROI Calculator Math
   const estimatedSavingsPercent = 0.28; // Industry standard 28% average waste
@@ -641,6 +659,50 @@ export default function LandingPage() {
       {/* PRICING MATRIX SECTION */}
       <section id="pricing" className="py-20 bg-slate-900/30 border-b border-slate-800/60">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          {!pricingEnabled ? (
+            <div className="max-w-3xl mx-auto rounded-3xl p-8 sm:p-10 bg-gradient-to-b from-emerald-950/40 via-slate-900 to-slate-950 border-2 border-emerald-500/50 shadow-2xl shadow-emerald-500/10 text-center space-y-6">
+              <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-bold uppercase tracking-wider">
+                <span>Open Beta &bull; $0 Forever Tier</span>
+              </div>
+              <h2 className="text-3xl sm:text-4xl font-bold text-white tracking-tight">
+                {freeBetaMessage}
+              </h2>
+              <p className="text-sm text-slate-300 max-w-xl mx-auto leading-relaxed">
+                No credit card, no percentage-of-savings fees, and no feature paywalls. Connect your read-only AWS account or run our local CLI (<code className="text-cyan-300">npx finpilot-aws-cli scan</code>) completely free.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left text-xs text-slate-200 max-w-2xl mx-auto pt-2">
+                {[
+                  'Full Multi-Region AWS Waste & Savings Report',
+                  'Cost Explorer & Anomaly Hunter (Z-Score)',
+                  'Shift-Left Terraform & IaC Cost Guard',
+                  'AI FinOps Copilot & 1-Click Safe Remediation',
+                  'Local Zero-Credential CLI (npx finpilot-aws-cli)',
+                  'Slack, Discord & Webhook Alerts Included',
+                ].map((feat, idx) => (
+                  <div key={idx} className="flex items-center space-x-2 bg-slate-950/60 border border-slate-800/80 rounded-xl px-3.5 py-2.5">
+                    <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>{feat}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
+                <Link
+                  href="/register"
+                  className="px-7 py-3.5 rounded-xl bg-gradient-to-r from-emerald-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-white text-sm font-bold shadow-lg shadow-emerald-500/20 flex items-center space-x-2 transition-all"
+                >
+                  <span>Start Free — No Card Required</span>
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+                <Link
+                  href="/reports"
+                  className="px-6 py-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 text-sm font-semibold transition-all"
+                >
+                  View Sample Audit Report
+                </Link>
+              </div>
+            </div>
+          ) : (
+          <>
           <div className="text-center space-y-3 mb-12">
             <span className="text-xs font-bold uppercase tracking-wider text-cyan-400">Transparent Subscription</span>
             <h2 className="text-3xl sm:text-4xl font-bold text-white tracking-tight">
@@ -732,6 +794,8 @@ export default function LandingPage() {
               </div>
             ))}
           </div>
+          </>
+          )}
         </div>
       </section>
 

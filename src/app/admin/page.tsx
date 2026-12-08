@@ -70,6 +70,10 @@ export default function AdminConsolePage() {
   const [activityUserFilter, setActivityUserFilter] = useState('all');
   const [activitySearch, setActivitySearch] = useState('');
 
+  // Platform feature flags
+  const [pricingEnabled, setPricingEnabled] = useState(false);
+  const [savingSettings, setSavingSettings] = useState(false);
+
   const toggleUserStatus = async (userId: string, currentStatus: boolean) => {
     try {
       setOperationInProgress(`user-status-${userId}`);
@@ -126,7 +130,40 @@ export default function AdminConsolePage() {
 
   useEffect(() => {
     fetchSummary();
+    fetch('/api/admin/settings')
+      .then((res) => res.json())
+      .then((cfg) => {
+        if (typeof cfg?.pricingEnabled === 'boolean') {
+          setPricingEnabled(cfg.pricingEnabled);
+        }
+      })
+      .catch(() => {});
   }, []);
+
+  const togglePricingMode = async () => {
+    try {
+      setSavingSettings(true);
+      const next = !pricingEnabled;
+      const res = await fetch('/api/admin/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pricingEnabled: next }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setPricingEnabled(Boolean(data.pricingEnabled));
+        setActionMessage(
+          `Pricing mode switched to ${data.pricingEnabled ? 'PAID TIERS ENABLED' : 'FREE OPEN BETA ($0/mo)'}`
+        );
+      } else {
+        setActionMessage(`Failed to update pricing setting: ${data.error || 'Unknown error'}`);
+      }
+    } catch (err: any) {
+      setActionMessage(`Error updating pricing setting: ${err.message}`);
+    } finally {
+      setSavingSettings(false);
+    }
+  };
 
   const fetchSummary = async () => {
     try {
@@ -979,6 +1016,43 @@ export default function AdminConsolePage() {
       {/* ── TAB 1: Runtime & Telemetry ──────────────────────────────────────── */}
       {activeTab === 'overview' && (
         <div className="mt-6 space-y-6">
+          {/* Monetization & Feature Flag Control */}
+          <div className="bg-[#0c1220] border border-slate-800/80 rounded-xl p-5 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+                <span>Monetization &amp; Pricing Gate</span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                    pricingEnabled
+                      ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                      : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                  }`}
+                >
+                  {pricingEnabled ? 'Paid Tiers Active' : 'Free Open Beta ($0)'}
+                </span>
+              </h3>
+              <p className="text-xs text-slate-400 mt-1">
+                Stored in <code className="text-cyan-300">PlatformSetting</code> (<code className="text-cyan-300">pricing_enabled</code>) so both this app and your external Admin Panel share the exact same toggle.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={savingSettings}
+              onClick={togglePricingMode}
+              className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all shrink-0 cursor-pointer disabled:opacity-50 ${
+                pricingEnabled
+                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                  : 'bg-amber-600 hover:bg-amber-500 text-white'
+              }`}
+            >
+              {savingSettings
+                ? 'Saving...'
+                : pricingEnabled
+                ? 'Switch Back to Free Beta ($0)'
+                : 'Enable Paid Pricing Tiers'}
+            </button>
+          </div>
+
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Process & System Info */}
             <div className="bg-[#0c1220] border border-slate-800/80 rounded-xl p-5 shadow-xl">

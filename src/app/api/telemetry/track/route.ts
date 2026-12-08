@@ -29,6 +29,7 @@ export async function POST(req: Request) {
         route: String(body.route),
         feature: String(body.feature || body.route),
         action: String(body.action || 'page_view'),
+        metadata: body?.metadata && typeof body.metadata === 'object' ? body.metadata : undefined,
       });
     }
 

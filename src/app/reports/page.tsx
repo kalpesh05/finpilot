@@ -27,6 +27,8 @@ import {
   Mail,
   Send,
   ExternalLink,
+  ThumbsUp,
+  ThumbsDown,
 } from 'lucide-react';
 import { PageHeader } from '@/components/PageHeader';
 import { ActionButton } from '@/components/ActionButton';
@@ -160,6 +162,54 @@ export default function ReportsPage() {
   const [emailBody, setEmailBody] = useState('');
   const [isSendingEmail, setIsSendingEmail] = useState(false);
   const [copiedPitchEmail, setCopiedPitchEmail] = useState(false);
+  const [feedbackRating, setFeedbackRating] = useState<'useful' | 'not_useful' | null>(null);
+  const [feedbackComment, setFeedbackComment] = useState('');
+  const [feedbackEmail, setFeedbackEmail] = useState('');
+  const [feedbackSubmitting, setFeedbackSubmitting] = useState(false);
+  const [feedbackSubmitted, setFeedbackSubmitted] = useState(false);
+
+  const trackReportAction = (action: string, metadata?: Record<string, unknown>) => {
+    fetch('/api/telemetry/track', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        type: 'usage',
+        route: '/reports',
+        feature: 'reports',
+        action,
+        metadata,
+      }),
+      keepalive: true,
+    }).catch(() => {});
+  };
+
+  const handleSubmitFeedback = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!feedbackRating) return;
+    setFeedbackSubmitting(true);
+    try {
+      const res = await fetch('/api/reports/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rating: feedbackRating,
+          comment: feedbackComment,
+          contactEmail: feedbackEmail,
+          billingSourceStatus: data?.billingSourceStatus,
+        }),
+      });
+      if (res.ok) {
+        setFeedbackSubmitted(true);
+        toast.success('Thank you! Your feedback helps us improve FinPilot.', 'Feedback Saved');
+      } else {
+        toast.error('Could not submit feedback right now.', 'Error');
+      }
+    } catch {
+      toast.error('Network error submitting feedback.', 'Error');
+    } finally {
+      setFeedbackSubmitting(false);
+    }
+  };
 
   const { toast } = useToast();
 
@@ -466,6 +516,7 @@ ${agencyName}`,
       toast.warning('Audit report data is still loading. Please wait a moment.', 'Report Loading');
       return;
     }
+    trackReportAction('pdf_export_clicked', { billingSourceStatus: data.billingSourceStatus });
 
     try {
       const htmlContent = buildDetailedAuditReportHtml(data, branding, reportViewMode);
@@ -539,6 +590,7 @@ ${agencyName}`,
 
   const handleDownloadCsv = () => {
     if (!data) return;
+    trackReportAction('csv_exported', { billingSourceStatus: data.billingSourceStatus });
     let csv = `${branding.companyName} - Free Cloud Analysis & Savings Report\n`;
     csv += `Tagline: "We give you the free analysis report — either fix it with your team, or let us fix it for you."\n`;
     csv += `Audit Date: ${new Date().toISOString().slice(0, 10)}\n\n`;
@@ -576,6 +628,7 @@ ${agencyName}`,
 
   const handleCopyTeamHandOff = async () => {
     if (!data) return;
+    trackReportAction('playbook_copied', { billingSourceStatus: data.billingSourceStatus });
     const text = `# 🚀 ${branding.companyName} — Cloud Waste & Cost Optimization Report
 > **"We give you the free analysis report — either fix it with your team, or let FinPilot fix it for you."**
 
@@ -1727,6 +1780,85 @@ ${data.recommendations
               </div>
             </div>
           </div>
+        </div>
+
+        {/* Value Feedback Card (captures product-market fit signal even on first report) */}
+        <div className="print:hidden p-5 rounded-2xl bg-slate-900/70 border border-slate-800 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h4 className="text-sm font-bold text-white">Was this audit report useful?</h4>
+              <p className="text-xs text-slate-400">
+                Tell us if the savings breakdown &amp; remediation steps were clear and worth connecting your AWS account.
+              </p>
+            </div>
+            {!feedbackSubmitted && (
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setFeedbackRating('useful')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
+                    feedbackRating === 'useful'
+                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50'
+                      : 'bg-slate-950 text-slate-300 border-slate-700 hover:border-slate-500'
+                  }`}
+                >
+                  <ThumbsUp className="w-3.5 h-3.5" />
+                  <span>Yes, useful</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFeedbackRating('not_useful')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
+                    feedbackRating === 'not_useful'
+                      ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
+                      : 'bg-slate-950 text-slate-300 border-slate-700 hover:border-slate-500'
+                  }`}
+                >
+                  <ThumbsDown className="w-3.5 h-3.5" />
+                  <span>Needs work</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {feedbackSubmitted ? (
+            <div className="flex items-center gap-2 text-xs text-emerald-400 font-medium pt-1">
+              <CheckCircle2 className="w-4 h-4" />
+              <span>Thanks for sharing your feedback!</span>
+            </div>
+          ) : feedbackRating ? (
+            <form onSubmit={handleSubmitFeedback} className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-800/80">
+              <input
+                type="text"
+                value={feedbackComment}
+                onChange={(e) => setFeedbackComment(e.target.value)}
+                placeholder={
+                  feedbackRating === 'useful'
+                    ? 'What stood out or what would you want automated next?'
+                    : 'What was missing or unclear?'
+                }
+                className="sm:col-span-2 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+              />
+              <div className="flex gap-2">
+                {!data.isLiveAws && (
+                  <input
+                    type="email"
+                    value={feedbackEmail}
+                    onChange={(e) => setFeedbackEmail(e.target.value)}
+                    placeholder="Email (optional)"
+                    className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                  />
+                )}
+                <button
+                  type="submit"
+                  disabled={feedbackSubmitting}
+                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold disabled:opacity-50 shrink-0"
+                >
+                  {feedbackSubmitting ? 'Saving...' : 'Send'}
+                </button>
+              </div>
+            </form>
+          ) : null}
         </div>
 
         {/* Signoff Footer with White-Label Disclaimer */}

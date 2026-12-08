@@ -28,6 +28,11 @@ export default function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [verificationToken, setVerificationToken] = useState<string | null>(null);
+  const [otpCode, setOtpCode] = useState('');
+  const [verifying, setVerifying] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -60,12 +65,68 @@ export default function RegisterPage() {
         return;
       }
 
+      if (data.requiresEmailVerification && data.verificationToken) {
+        setVerificationToken(data.verificationToken);
+        setInfoMessage(data.message || `We sent a 6-digit verification code to ${email}.`);
+        setLoading(false);
+        return;
+      }
+
       // Successful registration -> direct user straight to AWS onboarding wizard
       router.push('/connect');
       router.refresh();
     } catch (err: any) {
       setError(err.message || 'Network error occurred during registration.');
       setLoading(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!verificationToken) return;
+    setVerifying(true);
+    setError(null);
+
+    try {
+      const res = await fetch('/api/auth/verify-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: verificationToken, otp: otpCode.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setError(data.error || 'Invalid verification code.');
+        setVerifying(false);
+        return;
+      }
+      router.push('/connect');
+      router.refresh();
+    } catch (err: any) {
+      setError(err.message || 'Network error while verifying email.');
+      setVerifying(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    setResending(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/auth/verify-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'resend', email }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setError(data.error || 'Unable to resend code.');
+      } else {
+        setVerificationToken(data.verificationToken);
+        setInfoMessage(data.message || 'Sent a new 6-digit verification code.');
+      }
+    } catch {
+      setError('Network error while resending code.');
+    } finally {
+      setResending(false);
     }
   };
 
@@ -104,6 +165,60 @@ export default function RegisterPage() {
             </div>
           )}
 
+          {infoMessage && (
+            <div className="mb-6 p-3.5 bg-emerald-500/10 border border-emerald-500/30 rounded-xl flex items-start space-x-3 text-emerald-300 text-xs">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+              <span>{infoMessage}</span>
+            </div>
+          )}
+
+          {verificationToken ? (
+            <form onSubmit={handleVerifyOtp} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+                  6-Digit Email Verification Code
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  required
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="123456"
+                  className="w-full px-4 py-3 bg-slate-900/80 border border-slate-800 rounded-xl text-center text-lg tracking-[0.4em] font-mono text-white placeholder-slate-600 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all"
+                />
+                <p className="mt-2 text-xs text-slate-400">
+                  Sent to <span className="text-slate-200 font-medium">{email}</span>. Expires in 15 minutes.
+                </p>
+              </div>
+              <button
+                type="submit"
+                disabled={verifying || otpCode.length !== 6}
+                className="w-full flex items-center justify-center py-2.5 px-4 bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white font-semibold text-sm rounded-xl shadow-lg shadow-blue-500/20 transition-all disabled:opacity-50"
+              >
+                {verifying ? (
+                  <>
+                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                    Verifying Email...
+                  </>
+                ) : (
+                  <>
+                    <span>Verify &amp; Continue to AWS Setup</span>
+                    <ArrowRight className="w-4 h-4 ml-2" />
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                disabled={resending}
+                onClick={handleResendOtp}
+                className="w-full text-xs text-cyan-400 hover:text-cyan-300 py-1.5 disabled:opacity-50"
+              >
+                {resending ? 'Sending new code...' : 'Didn’t receive it? Resend 6-digit code'}
+              </button>
+            </form>
+          ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
@@ -201,6 +316,7 @@ export default function RegisterPage() {
               </button>
             </div>
           </form>
+          )}
 
           {/* Value Props checklist */}
           <div className="mt-6 pt-5 border-t border-slate-800/80 space-y-2">

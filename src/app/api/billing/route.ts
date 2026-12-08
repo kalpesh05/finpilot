@@ -1,16 +1,22 @@
 import { NextResponse } from 'next/server';
 import { getOrCreateDefaultTenant } from '@/lib/tenant';
 import { getTenantBillingOverview, upgradeTenantPlan } from '@/lib/billing/stripe-gateway';
+import { getPlatformConfig } from '@/lib/platform-settings';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
     const tenant = await getOrCreateDefaultTenant();
-    const overview = await getTenantBillingOverview(tenant.id);
+    const [overview, platformConfig] = await Promise.all([
+      getTenantBillingOverview(tenant.id),
+      getPlatformConfig(),
+    ]);
 
     return NextResponse.json({
       success: true,
+      pricingEnabled: platformConfig.pricingEnabled,
+      freeBetaMessage: platformConfig.freeBetaMessage,
       ...overview,
     });
   } catch (error: any) {

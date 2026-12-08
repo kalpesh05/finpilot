@@ -11,6 +11,7 @@ import { fetchLiveS3Buckets, fetchLiveEc2Fleet, fetchLiveLambdaFunctions } from 
 import { fetchLiveRdsInstances } from '@/lib/aws/rds-client';
 import { generateCloudArchitectBriefing } from '@/lib/architect/architect-narrative';
 import { trackUsageEvent, logError } from '@/lib/telemetry';
+import { getOptionalSession } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,6 +55,7 @@ export interface VerifiedCompletedFixRow {
 
 export async function GET() {
   try {
+    const session = await getOptionalSession();
     const tenant = (await getOrCreateDefaultTenant()) || { id: 'preview-tenant-id', name: 'Demo Cloud Environment' };
     const awsAuth = tenant?.id ? await getTenantAwsAuth(tenant.id).catch(() => null) : null;
     const isLiveAws = Boolean(awsAuth && !awsAuth.isDemoMode && awsAuth.creds);
@@ -737,10 +739,13 @@ export async function GET() {
       : 'inventory_estimate';
 
     void trackUsageEvent({
+      userId: session?.userId,
       tenantId: tenant.id,
+      userEmail: session?.email,
       route: '/api/reports',
       feature: 'reports',
       action: isLiveAws ? 'live_audit_report' : 'sample_audit_report',
+      metadata: { billingSourceStatus },
     });
 
     return NextResponse.json({

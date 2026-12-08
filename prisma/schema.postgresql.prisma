@@ -54,16 +54,18 @@ model BrandingConfig {
 }
 
 model User {
-  id           String   @id @default(uuid())
-  tenantId     String
-  email        String   @unique
-  name         String?
-  passwordHash String?
-  role         String   @default("admin") // admin, finops_lead, viewer
-  isActive     Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @default(now()) @updatedAt
-  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  id              String    @id @default(uuid())
+  tenantId        String
+  email           String    @unique
+  name            String?
+  passwordHash    String?
+  role            String    @default("admin") // admin, finops_lead, viewer
+  isActive        Boolean   @default(true)
+  emailVerified   Boolean   @default(false)
+  emailVerifiedAt DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @default(now()) @updatedAt
+  tenant          Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([tenantId])
 }
@@ -598,4 +600,27 @@ model ErrorLog {
   @@index([route, createdAt])
   @@index([userId, createdAt])
   @@index([createdAt])
+}
+
+model ReportFeedback {
+  id                  String   @id @default(uuid())
+  userId              String?
+  tenantId            String?
+  userEmail           String?
+  contactEmail        String?
+  rating              String   // useful | not_useful
+  comment             String?
+  billingSourceStatus String?  // cost_explorer | inventory_estimate | demo_sample
+  createdAt           DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+  @@index([rating, createdAt])
+}
+
+model PlatformSetting {
+  key         String   @id
+  value       String
+  description String?
+  updatedBy   String?
+  updatedAt   DateTime @default(now()) @updatedAt
 }

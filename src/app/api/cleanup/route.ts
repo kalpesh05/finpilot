@@ -11,6 +11,7 @@ import { CloudWasteItem } from '@/lib/cleanup/types';
 
 import { scanMultiSignalCloudWaste } from '@/lib/cleanup/multi-signal-sentinel';
 import { trackUsageEvent, logError } from '@/lib/telemetry';
+import { getOptionalSession } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -58,8 +59,11 @@ export async function GET(req: Request) {
 
     const summary = getCleanupScanSummary(tenant.id, items);
 
+    const session = await getOptionalSession();
     void trackUsageEvent({
+      userId: session?.userId,
       tenantId: tenant.id,
+      userEmail: session?.email,
       route: '/api/cleanup',
       feature: 'cleanup',
       action: isLiveAws ? 'live_waste_scan' : 'sample_waste_scan',

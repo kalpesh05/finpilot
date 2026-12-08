@@ -4,6 +4,8 @@ import { db } from '@/lib/db';
 import { trackUsageEvent, logError } from '@/lib/telemetry';
 import { hashPassword, createSessionToken, SESSION_COOKIE_NAME, UserRole } from '@/lib/auth';
 import { generateExternalId, encryptString, hashExternalId } from '@/lib/crypto';
+import { createEmailVerificationChallenge, isDisposableEmail, sendVerificationOtpEmail } from '@/lib/email';
+import { getPlatformConfig } from '@/lib/platform-settings';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,6 +29,12 @@ export async function POST(req: Request) {
       : `${name.trim()}'s Organization`;
 
     const normalizedEmail = email.toLowerCase().trim();
+    if (isDisposableEmail(normalizedEmail)) {
+      return NextResponse.json(
+        { error: 'Please use a real work or personal email address. Disposable or example domains are not allowed.' },
+        { status: 400 }
+      );
+    }
 
     // 2. Check for duplicate account
     const existingUser = await db.user.findUnique({
@@ -48,6 +56,7 @@ export async function POST(req: Request) {
     const externalIdHash = hashExternalId(plaintextExternalId);
 
     // 5. Create Tenant, Owner User, and Pending AWS Connection atomically
+    const platformConfig = await getPlatformConfig();
     const tenant = await db.tenant.create({
       data: {
         name: orgName,
@@ -71,15 +80,25 @@ export async function POST(req: Request) {
           },
         },
         subscription: {
-          create: {
-            planId: 'starter',
-            status: 'active',
-            priceMonthlyUsd: 99.0,
-            maxConnectedAccounts: 3,
-            maxSpendMonitoredUsd: 25000.0,
-            maxSeats: 3,
-            currentPeriodEnd: new Date(Date.now() + 30 * 24 * 3600 * 1000), // 30-day active period
-          },
+          create: platformConfig.pricingEnabled
+            ? {
+                planId: 'starter',
+                status: 'active',
+                priceMonthlyUsd: 99.0,
+                maxConnectedAccounts: 3,
+                maxSpendMonitoredUsd: 25000.0,
+                maxSeats: 3,
+                currentPeriodEnd: new Date(Date.now() + 30 * 24 * 3600 * 1000),
+              }
+            : {
+                planId: 'free_beta',
+                status: 'active',
+                priceMonthlyUsd: 0.0,
+                maxConnectedAccounts: 10,
+                maxSpendMonitoredUsd: 250000.0,
+                maxSeats: 10,
+                currentPeriodEnd: new Date(Date.now() + 365 * 24 * 3600 * 1000),
+              },
         },
         branding: {
           create: {
@@ -96,7 +115,31 @@ export async function POST(req: Request) {
 
     const user = tenant.users[0];
 
-    // 6. Create Encrypted AES-256-GCM Session Token
+    // 6. Send Email Verification OTP when an email provider is configured
+    const challenge = createEmailVerificationChallenge(user.id, user.email);
+    const emailDelivery = await sendVerificationOtpEmail(user.email, user.name || name.trim(), challenge.otp);
+
+    void trackUsageEvent({
+      userId: user.id,
+      tenantId: tenant.id,
+      userEmail: user.email,
+      route: '/register',
+      feature: 'auth',
+      action: emailDelivery.sent ? 'register_pending_verification' : 'register',
+      metadata: { emailDeliveryMode: emailDelivery.mode },
+    });
+
+    if (emailDelivery.sent) {
+      return NextResponse.json({
+        success: true,
+        requiresEmailVerification: true,
+        verificationToken: challenge.token,
+        email: user.email,
+        message: 'We sent a 6-digit verification code to your email. Enter it to activate your account.',
+      });
+    }
+
+    // 7. Fallback when no email provider is configured: Create session immediately
     const sessionPayload = {
       userId: user.id,
       email: user.email,
@@ -107,7 +150,6 @@ export async function POST(req: Request) {
 
     const sessionToken = createSessionToken(sessionPayload);
 
-    // 7. Store session in secure, HTTP-only cookie
     cookies().set(SESSION_COOKIE_NAME, sessionToken, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
@@ -116,17 +158,9 @@ export async function POST(req: Request) {
       maxAge: 30 * 24 * 3600, // 30 days
     });
 
-    void trackUsageEvent({
-      userId: user.id,
-      tenantId: tenant.id,
-      userEmail: user.email,
-      route: '/register',
-      feature: 'auth',
-      action: 'register',
-    });
-
     return NextResponse.json({
       success: true,
+      requiresEmailVerification: false,
       message: 'Account successfully registered and authenticated.',
       user: sessionPayload,
       tenant: {
