@@ -588,6 +588,15 @@ ${agencyName}`,
     return `${id.slice(0, 6)}•••••••• (Unlock Full DIY Pack)`;
   };
 
+  const toBulletPoints = (text: string): string[] => {
+    if (!text) return [];
+    const parts = text
+      .split(/(?:\.\s+|;\s+|,\s+plus\s+)/i)
+      .map((s) => s.trim().replace(/\.$/, ''))
+      .filter((s) => s.length > 0);
+    return parts.slice(0, 3);
+  };
+
   const handleDownloadCsv = () => {
     if (!data) return;
     trackReportAction('csv_exported', { billingSourceStatus: data.billingSourceStatus });
@@ -1212,6 +1221,45 @@ ${data.recommendations
           </div>
         </div>
 
+        {/* Before vs. After Optimization Comparison */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 p-4 rounded-2xl bg-slate-950/80 print:bg-gray-50 border border-slate-800 print:border-gray-300 print-avoid-break">
+          <div className="p-3.5 rounded-xl bg-rose-950/15 print:bg-red-50 border border-rose-500/20 print:border-red-200">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-rose-400 print:text-red-700 block">
+              Before Optimization (Current)
+            </span>
+            <div className="mt-1 text-2xl font-extrabold font-mono text-white print:text-black">
+              ${data.totalSpend.toLocaleString()}/mo
+            </div>
+            <span className="text-[11px] text-slate-400 print:text-gray-600">
+              ${(data.totalSpend * 12).toLocaleString()}/yr baseline run-rate
+            </span>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-blue-950/20 print:bg-blue-50 border border-blue-500/25 print:border-blue-200">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-blue-300 print:text-blue-700 block">
+              After Fixes (Target Bill)
+            </span>
+            <div className="mt-1 text-2xl font-extrabold font-mono text-blue-300 print:text-blue-700">
+              ${Math.max(0, Math.round((data.totalSpend - data.totalSavings) * 100) / 100).toLocaleString()}/mo
+            </div>
+            <span className="text-[11px] text-slate-400 print:text-gray-600">
+              ${Math.max(0, Math.round((data.totalSpend - data.totalSavings) * 12 * 100) / 100).toLocaleString()}/yr post-fix run-rate
+            </span>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-emerald-950/20 print:bg-emerald-50 border border-emerald-500/30 print:border-emerald-200">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 print:text-emerald-700 block">
+              Net Reduction
+            </span>
+            <div className="mt-1 text-2xl font-extrabold font-mono text-emerald-400 print:text-emerald-700">
+              -{data.wastePercentOfBill}% (-${data.totalSavings.toLocaleString()}/mo)
+            </div>
+            <span className="text-[11px] text-emerald-300/80 print:text-emerald-700">
+              +${data.annualSavings.toLocaleString()}/yr retained cashflow
+            </span>
+          </div>
+        </div>
+
         {/* SECTION 1: Consolidated Service Spend Table + Service-by-Service Root Cause & Remediation */}
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 print:border-gray-300 pb-2">
@@ -1299,9 +1347,13 @@ ${data.recommendations
             </table>
           </div>
 
-          {/* Service-by-Service Root Cause & Remediation Deep-Dive Cards */}
+          {/* Service-by-Service Root Cause & Remediation Deep-Dive Cards (Concise Bullet Summary) */}
           <div className="space-y-3">
-            {data.services.map((svc, idx) => (
+            {data.services.map((svc, idx) => {
+              const postFix = Math.max(0, Math.round((svc.currentMonthSpend - svc.potentialSavingsUsd) * 100) / 100);
+              const diagnosisBullets = toBulletPoints(svc.plainEnglishDiagnosis);
+              const remedyBullets = toBulletPoints(svc.plainEnglishRemedy);
+              return (
               <div
                 key={svc.name}
                 className="p-4 rounded-xl bg-slate-950/70 print:bg-gray-50 border border-slate-800 print:border-gray-200 space-y-3 print-avoid-break"
@@ -1309,7 +1361,7 @@ ${data.recommendations
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800/80 print:border-gray-200 pb-2.5">
                   <div className="flex items-center gap-2">
                     <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 border border-blue-500/30 print:text-blue-800">
-                      Service #{idx + 1}
+                      #{idx + 1}
                     </span>
                     <span className="font-bold text-sm text-white print:text-black">{svc.name}</span>
                     <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 print:bg-gray-200 text-slate-300 print:text-gray-700">
@@ -1317,49 +1369,48 @@ ${data.recommendations
                     </span>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-4 text-xs font-mono">
+                  <div className="flex flex-wrap items-center gap-3 text-xs font-mono">
                     <div>
-                      <span className="text-slate-500 font-sans">Last Month: </span>
-                      <span className="text-slate-300 print:text-gray-700">${svc.lastMonthSpend.toLocaleString()}</span>
+                      <span className="text-slate-500 font-sans">Before: </span>
+                      <span className="text-white print:text-black font-bold">${svc.currentMonthSpend.toLocaleString()}/mo</span>
                     </div>
+                    <span className="text-slate-600">&rarr;</span>
                     <div>
-                      <span className="text-slate-500 font-sans">This Month: </span>
-                      <span className="text-white print:text-black font-bold">${svc.currentMonthSpend.toLocaleString()}</span>
-                      <span
-                        className={`ml-1 text-[10px] ${
-                          svc.monthOverMonthDeltaPct > 0 ? 'text-rose-400' : 'text-emerald-400'
-                        }`}
-                      >
-                        ({svc.monthOverMonthDeltaPct >= 0 ? `+${svc.monthOverMonthDeltaPct}%` : `${svc.monthOverMonthDeltaPct}%`})
-                      </span>
+                      <span className="text-slate-500 font-sans">After: </span>
+                      <span className="text-blue-300 print:text-blue-700 font-bold">${postFix.toLocaleString()}/mo</span>
                     </div>
                     <div className="px-2.5 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 print:text-emerald-700 font-bold">
-                      Save +${svc.potentialSavingsUsd.toLocaleString()}/mo (${(svc.potentialSavingsUsd * 12).toLocaleString()}/yr)
+                      Save +${svc.potentialSavingsUsd.toLocaleString()}/mo
                     </div>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                  <div className="p-3 rounded-lg bg-rose-950/15 print:bg-red-50 border border-rose-500/20 print:border-red-200 space-y-1">
+                  <div className="p-3 rounded-lg bg-rose-950/15 print:bg-red-50 border border-rose-500/20 print:border-red-200 space-y-1.5">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-rose-400 print:text-red-700 block">
-                      🔍 Root Cause &amp; Where Money Is Being Wasted:
+                      Key Waste Drivers
                     </span>
-                    <p className="text-slate-300 print:text-gray-800 leading-relaxed">
-                      {svc.plainEnglishDiagnosis}
-                    </p>
+                    <ul className="list-disc pl-4 space-y-1 text-slate-300 print:text-gray-800">
+                      {diagnosisBullets.map((b, bIdx) => (
+                        <li key={bIdx}>{b}</li>
+                      ))}
+                    </ul>
                   </div>
 
-                  <div className="p-3 rounded-lg bg-emerald-950/15 print:bg-emerald-50 border border-emerald-500/20 print:border-emerald-200 space-y-1">
+                  <div className="p-3 rounded-lg bg-emerald-950/15 print:bg-emerald-50 border border-emerald-500/20 print:border-emerald-200 space-y-1.5">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 print:text-emerald-700 block">
-                      💡 Zero-Downtime Engineering Remediation Plan:
+                      Recommended Actions
                     </span>
-                    <p className="text-slate-300 print:text-gray-800 leading-relaxed">
-                      {svc.plainEnglishRemedy}
-                    </p>
+                    <ul className="list-disc pl-4 space-y-1 text-slate-300 print:text-gray-800">
+                      {remedyBullets.map((b, bIdx) => (
+                        <li key={bIdx}>{b}</li>
+                      ))}
+                    </ul>
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
 

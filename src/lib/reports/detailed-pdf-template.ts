@@ -103,6 +103,18 @@ function escapeHtml(str: string | undefined | null): string {
     .replace(/'/g, '&#039;');
 }
 
+function toBulletListHtml(text: string | undefined | null): string {
+  if (!text) return '';
+  const items = String(text)
+    .split(/(?:\.\s+|;\s+|,\s+plus\s+)/i)
+    .map((s) => s.trim().replace(/\.$/, ''))
+    .filter((s) => s.length > 0)
+    .slice(0, 3);
+  return `<ul style="margin:4px 0 0 16px;padding:0;line-height:1.45;">${items
+    .map((item) => `<li>${escapeHtml(item)}</li>`)
+    .join('')}</ul>`;
+}
+
 export function buildDetailedAuditReportHtml(
   data: DetailedPdfReportData,
   branding: DetailedPdfBranding,
@@ -160,20 +172,19 @@ export function buildDetailedAuditReportHtml(
               <span class="mono-pill">${escapeHtml(svc.primaryRegion)}</span>
             </div>
             <div class="finding-metrics">
-              <span>Last Mo: <strong>$${svc.lastMonthSpend.toLocaleString()}</strong></span>
-              <span>This Mo: <strong>$${svc.currentMonthSpend.toLocaleString()}</strong> (${svc.monthOverMonthDeltaPct >= 0 ? '+' : ''}${svc.monthOverMonthDeltaPct}%)</span>
-              <span>Optimized Target: <strong>$${postFixSpend.toLocaleString()}/mo</strong></span>
-              <span class="badge badge-green">Recoverable: +$${svc.potentialSavingsUsd.toLocaleString()}/mo ($${(svc.potentialSavingsUsd * 12).toLocaleString()}/yr)</span>
+              <span>Before: <strong>$${svc.currentMonthSpend.toLocaleString()}/mo</strong></span>
+              <span>After: <strong>$${postFixSpend.toLocaleString()}/mo</strong></span>
+              <span class="badge badge-green">Save: +$${svc.potentialSavingsUsd.toLocaleString()}/mo</span>
             </div>
           </div>
           <div class="two-col">
             <div class="col-box box-red">
-              <div class="box-label text-red">ROOT CAUSE &amp; WASTAGE DIAGNOSIS</div>
-              <p>${escapeHtml(svc.plainEnglishDiagnosis)}</p>
+              <div class="box-label text-red">KEY WASTE DRIVERS</div>
+              ${toBulletListHtml(svc.plainEnglishDiagnosis)}
             </div>
             <div class="col-box box-green">
-              <div class="box-label text-green">ZERO-DOWNTIME REMEDIATION PLAN</div>
-              <p>${escapeHtml(svc.plainEnglishRemedy)}</p>
+              <div class="box-label text-green">RECOMMENDED ACTIONS</div>
+              ${toBulletListHtml(svc.plainEnglishRemedy)}
             </div>
           </div>
         </div>
