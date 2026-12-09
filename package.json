@@ -24,6 +24,8 @@
   },
   "dependencies": {
     "@aws-sdk/client-auto-scaling": "^3.967.0",
+    "@aws-sdk/client-bedrock": "^3.1186.0",
+    "@aws-sdk/client-bedrock-runtime": "^3.1186.0",
     "@aws-sdk/client-budgets": "^3.654.0",
     "@aws-sdk/client-cloudtrail": "^3.967.0",
     "@aws-sdk/client-cloudwatch": "^3.967.0",
@@ -38,6 +40,7 @@
     "@aws-sdk/client-opensearch": "^3.967.0",
     "@aws-sdk/client-rds": "^3.967.0",
     "@aws-sdk/client-s3": "^3.967.0",
+    "@aws-sdk/client-sagemaker": "^3.1186.0",
     "@aws-sdk/client-sts": "^3.654.0",
     "@aws-sdk/client-support": "^3.654.0",
     "@prisma/client": "^5.20.0",

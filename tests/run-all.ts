@@ -67,6 +67,7 @@ import { runCircuitBreakerTests } from './circuit-breaker.test';
 import { runArchitectureAndReportsTests } from './architecture-and-reports.test';
 import { runVirtualArchitectPipelineTests } from './virtual-architect-pipeline.test';
 import { runProvenanceLineageTests } from './provenance-lineage.test';
+import { runAiFinOpsTests } from './ai-finops.test';
 
 async function main() {
   const startTime = Date.now();
@@ -118,6 +119,7 @@ async function main() {
     await runDataSourceRegistryTests();
     await runPhase1EaseOfUseTests();
     await runPhase2SafetyTierTests();
+    await runAiFinOpsTests();
     await runPhase3DeterministicCopilotTests();
     await runEc2ModernizerTests();
     await runElastiCacheTunerTests();

@@ -565,6 +565,76 @@ export const SERVICE_STRATEGIES: Record<string, ServiceStrategyDefinition> = {
       },
     ],
   },
+
+  bedrock: {
+    serviceKey: 'bedrock',
+    serviceName: 'Amazon Bedrock',
+    category: 'AI & Machine Learning',
+    iconName: 'Bot',
+    description: 'Fully managed foundation model inference, prompt caching, batch inference, and guardrails.',
+    commonCostDrivers: [
+      { usageType: 'InputTokenCount / OutputTokenCount', description: 'Per-token charges that vary up to 200x between frontier and economy models.', impact: 'high' },
+      { usageType: 'ProvisionedModelThroughput', description: 'Hourly Model Unit commitments billed regardless of actual token utilization.', impact: 'high' },
+      { usageType: 'Guardrails / KnowledgeBases', description: 'Per-text-unit guardrail evaluation and vector retrieval charges.', impact: 'medium' },
+    ],
+    strategies: [
+      {
+        tier: 'immediate',
+        title: 'Set CloudWatch Token-Velocity Alarms Before Monthly Overspend',
+        description: 'Cost Explorer lags by up to 24 hours. Monitoring AWS/Bedrock InputTokenCount and OutputTokenCount on 5-minute CloudWatch intervals catches runaway agent loops and prompt-injection floods before they burn thousands of dollars.',
+        savingsPotential: 'Caps runaway token bills within 5 minutes',
+        risk: 'Zero Downtime',
+        cliCommand: `aws cloudwatch put-metric-alarm --alarm-name "bedrock-input-token-spike" --namespace "AWS/Bedrock" --metric-name "InputTokenCount" --statistic Sum --period 300 --threshold 2000000 --comparison-operator GreaterThanThreshold --evaluation-periods 1`,
+        terraformCode: `resource "aws_cloudwatch_metric_alarm" "bedrock_tokens" {\n  alarm_name          = "bedrock-input-token-spike"\n  comparison_operator = "GreaterThanThreshold"\n  evaluation_periods  = 1\n  metric_name         = "InputTokenCount"\n  namespace           = "AWS/Bedrock"\n  period              = 300\n  statistic           = "Sum"\n  threshold           = 2000000\n}`,
+        consoleGuide: `1. Open CloudWatch Console > Alarms > Create alarm.\n2. Select Metric > AWS/Bedrock > InputTokenCount.\n3. Set Period to 5 minutes and Statistic to Sum.\n4. Attach SNS topic for Slack/PagerDuty alerts.`,
+      },
+      {
+        tier: 'architecture',
+        title: 'Route Classification & Extraction to Haiku / Nova Lite and Enable Prompt Caching',
+        description: 'Routing simple classification, extraction, and short Q&A traffic from frontier models (Opus/Sonnet) to Claude 3.5 Haiku or Amazon Nova Lite reduces token spend by 70-95%. Combining with Prompt Caching cuts repeated system-prompt input fees by up to 90%.',
+        savingsPotential: '50% - 90% on Bedrock token spend',
+        risk: 'Low Risk',
+        consoleGuide: `1. Evaluate candidate models on sample production prompts in FinPilot AI Monitor.\n2. Route low-complexity intents to Haiku/Nova Lite.\n3. Add cachePoint blocks to shared system prompts and RAG prefixes.`,
+      },
+      {
+        tier: 'governance',
+        title: 'Shift Async Workloads to Bedrock Batch Inference',
+        description: 'Bedrock Batch Inference processes S3 JSONL prompt batches at a 50% discount compared to real-time InvokeModel/Converse calls.',
+        savingsPotential: '50% discount on async workloads',
+        risk: 'Low Risk',
+        cliCommand: `aws bedrock create-model-invocation-job --job-name "nightly-eval-batch" --role-arn <ROLE_ARN> --model-id anthropic.claude-3-5-sonnet-20241022-v2:0 --input-data-config '{"s3InputDataConfig":{"s3Uri":"s3://<BUCKET>/in.jsonl"}}' --output-data-config '{"s3OutputDataConfig":{"s3Uri":"s3://<BUCKET>/out/"}}'`,
+      },
+    ],
+  },
+
+  sagemaker: {
+    serviceKey: 'sagemaker',
+    serviceName: 'Amazon SageMaker',
+    category: 'AI & Machine Learning',
+    iconName: 'Cpu',
+    description: 'Managed ML training, real-time GPU inference endpoints, and serverless inference.',
+    commonCostDrivers: [
+      { usageType: 'ml.g5 / ml.p4d Endpoint Hours', description: '24/7 GPU instance charges even when Invocations = 0.', impact: 'high' },
+      { usageType: 'Studio / Notebook Instances', description: 'Forgotten dev GPU notebooks left running overnight.', impact: 'medium' },
+    ],
+    strategies: [
+      {
+        tier: 'immediate',
+        title: 'Delete or Scale-to-Zero Idle SageMaker GPU Endpoints',
+        description: 'Real-time SageMaker GPU endpoints (e.g., ml.g5.12xlarge at $7.09/hr) bill continuously even with zero traffic. Delete unused dev endpoints or configure Application Auto Scaling with min-capacity 0.',
+        savingsPotential: '80% - 100% on idle GPU endpoints',
+        risk: 'Low Risk',
+        cliCommand: `aws sagemaker delete-endpoint --endpoint-name <ENDPOINT_NAME>`,
+      },
+      {
+        tier: 'architecture',
+        title: 'Migrate Spiky Endpoints to SageMaker Serverless Inference',
+        description: 'For intermittent inference traffic with cold-start tolerance, SageMaker Serverless Inference bills strictly per millisecond of compute + memory instead of 24/7 GPU instances.',
+        savingsPotential: '60% - 85% for low-duty-cycle models',
+        risk: 'Requires Planning',
+      },
+    ],
+  },
 };
 
 /**
@@ -572,6 +642,8 @@ export const SERVICE_STRATEGIES: Record<string, ServiceStrategyDefinition> = {
  */
 export function getServiceStrategyKey(rawServiceName: string): string {
   const lower = rawServiceName.toLowerCase();
+  if (lower.includes('bedrock')) return 'bedrock';
+  if (lower.includes('sagemaker')) return 'sagemaker';
   if (lower.includes('eventbridge') || lower.includes('cloudwatch events') || lower.includes('events')) return 'eventbridge';
   if (lower.includes('cloudfront')) return 'cloudfront';
   if (lower.includes('route 53') || lower.includes('route53')) return 'route53';

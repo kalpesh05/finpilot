@@ -115,6 +115,7 @@ const ADVANCED_NAV_SECTIONS: NavSection[] = [
       { href: '/elasticache-tuner', label: 'ElastiCache Tuner', icon: HardDrive, badge: 'Redis', badgeColor: 'emerald' },
       { href: '/opensearch-tuner', label: 'OpenSearch Tuner', icon: Search, badge: 'Warm', badgeColor: 'amber' },
       { href: '/serverless-tuner', label: 'Serverless Tuner', icon: Zap, badge: 'Lambda', badgeColor: 'indigo' },
+      { href: '/ai-finops', label: 'AI Monitor & Eval', icon: Sparkles, badge: 'Bedrock', badgeColor: 'indigo' },
     ],
   },
   {
