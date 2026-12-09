@@ -31,8 +31,12 @@ jobs:
           npm test
 
       - name: Publish to npm
-        if: ${{ secrets.NPM_TOKEN != '' }}
         working-directory: packages/cli
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --access public --provenance
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "NPM_TOKEN repository secret is not set."
+            exit 1
+          fi
+          npm publish --access public --provenance
