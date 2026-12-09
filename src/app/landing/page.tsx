@@ -709,7 +709,7 @@ export default function LandingPage() {
               Predictable Pricing That Scales With Your Team
             </h2>
             <p className="text-sm text-slate-400 max-w-2xl mx-auto">
-              No hidden fees, no percentage-of-savings commissions. Every account includes a <strong className="text-emerald-400">$0 Free One-Time Multi-Region Waste Report</strong> (plus <code className="text-cyan-300">npx @finpilot/cli scan</code>) before you choose a continuous monitoring plan.
+              No hidden fees, no percentage-of-savings commissions. Every account includes a <strong className="text-emerald-400">$0 Free One-Time Multi-Region Waste Report</strong> (plus <code className="text-cyan-300">npx finpilot-aws-cli scan</code>) before you choose a continuous monitoring plan.
             </p>
 
             {/* Annual vs Monthly Toggle */}
