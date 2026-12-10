@@ -1,6 +1,6 @@
 {
   "name": "finpilot-aws-cli",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Autonomous Cloud Waste Scanner & Instant FinOps Optimizer for AWS",
   "main": "./bin/finpilot.js",
   "bin": {

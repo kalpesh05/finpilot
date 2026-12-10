@@ -14,7 +14,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 
 // ANSI color helpers
 const c = {
@@ -66,7 +66,7 @@ ${c.bold}OPTIONS:${c.reset}
   ${c.dim}--region <region>${c.reset}   Target AWS region (default: AWS_REGION or us-east-1)
   ${c.dim}--profile <name>${c.reset}    AWS credential profile to use
   ${c.dim}--endpoint <url>${c.reset}    Optional custom AWS endpoint URL
-  ${c.dim}--app-url <url>${c.reset}     FinPilot web app URL for claim links (default: http://localhost:3000)
+  ${c.dim}--app-url <url>${c.reset}     FinPilot web app URL for claim links (default: https://finpilot-blush.vercel.app)
   ${c.dim}--json${c.reset}              Output raw JSON instead of styled terminal UI
   ${c.dim}--plan <path>${c.reset}       Path to terraform plan JSON file (for evaluate)
   ${c.dim}--budget <usd>${c.reset}      Max allowable monthly cost delta before failure (for evaluate)
@@ -105,9 +105,9 @@ async function runScan(opts) {
     ec2Client = new EC2Client(clientConfig);
 
     const [volRes, addrRes, instRes] = await Promise.all([
-      ec2Client.send(new DescribeVolumesCommand({})).catch(() => ({ Volumes: [] })),
-      ec2Client.send(new DescribeAddressesCommand({})).catch(() => ({ Addresses: [] })),
-      ec2Client.send(new DescribeInstancesCommand({})).catch(() => ({ Reservations: [] })),
+      ec2Client.send(new DescribeVolumesCommand({})),
+      ec2Client.send(new DescribeAddressesCommand({})),
+      ec2Client.send(new DescribeInstancesCommand({})),
     ]);
 
     const volumes = volRes.Volumes || [];
@@ -138,7 +138,7 @@ async function runScan(opts) {
     const totalMonthlySavings = Math.round((orphanSavings + gp3Savings + eipSavings + stoppedEc2Leakage) * 100) / 100;
     const totalAnnualSavings = Math.round(totalMonthlySavings * 12 * 100) / 100;
 
-    const appBaseUrl = (opts['app-url'] || process.env.FINPILOT_APP_URL || 'http://localhost:3000').replace(/\/+$/, '');
+    const appBaseUrl = (opts['app-url'] || process.env.FINPILOT_APP_URL || 'https://finpilot-blush.vercel.app').replace(/\/+$/, '');
     const claimToken = `clm_${Math.random().toString(36).substring(2, 10)}`;
     const claimUrl = `${appBaseUrl}/connect?claim=${claimToken}&savings=${Math.round(totalAnnualSavings)}&region=${region}`;
 
@@ -180,16 +180,26 @@ async function runScan(opts) {
       return;
     }
 
+    const formatIds = (ids) => {
+      if (!ids || ids.length === 0) return '';
+      const preview = ids.slice(0, 5).join(', ');
+      return ids.length > 5 ? `${preview}, +${ids.length - 5} more` : preview;
+    };
+
     console.log(`\n${c.bold}----------------------------------------------------------------${c.reset}`);
     console.log(` ${c.bold}📊 DISCOVERED CLOUD WASTE & MODERNIZATION OPPORTUNITIES${c.reset}`);
     console.log(`${c.bold}----------------------------------------------------------------${c.reset}`);
-    console.log(`  • Unattached Orphan Volumes : ${c.bold}${orphanVolumes.length}${c.reset} volume(s) (${orphanGb} GB)  ${c.green}+\\$${orphanSavings.toFixed(2)}/mo${c.reset}`);
-    console.log(`  • Legacy EBS gp2 Volumes    : ${c.bold}${gp2Volumes.length}${c.reset} volume(s) (${gp2Gb} GB)  ${c.green}+\\$${gp3Savings.toFixed(2)}/mo${c.reset} (gp3 upgrade)`);
-    console.log(`  • Idle Elastic IPs          : ${c.bold}${idleEips.length}${c.reset} unassociated IP(s)       ${c.green}+\\$${eipSavings.toFixed(2)}/mo${c.reset}`);
-    console.log(`  • Stopped EC2 Storage Idle  : ${c.bold}${stoppedInstances.length}${c.reset} stopped instance(s)     ${c.green}+\\$${stoppedEc2Leakage.toFixed(2)}/mo${c.reset}`);
+    console.log(`  • Unattached Orphan Volumes : ${c.bold}${orphanVolumes.length}${c.reset} volume(s) (${orphanGb} GB)  ${c.green}+$${orphanSavings.toFixed(2)}/mo${c.reset}`);
+    if (orphanVolumes.length > 0) console.log(`    ${c.dim}IDs: ${formatIds(orphanVolumes.map((v) => v.VolumeId))}${c.reset}`);
+    console.log(`  • Legacy EBS gp2 Volumes    : ${c.bold}${gp2Volumes.length}${c.reset} volume(s) (${gp2Gb} GB)  ${c.green}+$${gp3Savings.toFixed(2)}/mo${c.reset} (gp3 upgrade)`);
+    if (gp2Volumes.length > 0) console.log(`    ${c.dim}IDs: ${formatIds(gp2Volumes.map((v) => v.VolumeId))}${c.reset}`);
+    console.log(`  • Idle Elastic IPs          : ${c.bold}${idleEips.length}${c.reset} unassociated IP(s)       ${c.green}+$${eipSavings.toFixed(2)}/mo${c.reset}`);
+    if (idleEips.length > 0) console.log(`    ${c.dim}IDs: ${formatIds(idleEips.map((a) => a.AllocationId))}${c.reset}`);
+    console.log(`  • Stopped EC2 Storage Idle  : ${c.bold}${stoppedInstances.length}${c.reset} stopped instance(s)     ${c.green}+$${stoppedEc2Leakage.toFixed(2)}/mo${c.reset}`);
+    if (stoppedInstances.length > 0) console.log(`    ${c.dim}IDs: ${formatIds(stoppedInstances.map((i) => i.InstanceId))}${c.reset}`);
     console.log(`----------------------------------------------------------------`);
-    console.log(` ${c.bold}💰 TOTAL REALIZABLE SAVINGS  : ${c.green}${c.bold}+\\$${totalMonthlySavings.toFixed(2)} / month${c.reset}`);
-    console.log(` ${c.bold}🚀 ANNUAL RUN-RATE IMPACT    : ${c.green}${c.bold}+\\$${totalAnnualSavings.toFixed(2)} / year${c.reset}`);
+    console.log(` ${c.bold}💰 TOTAL REALIZABLE SAVINGS  : ${c.green}${c.bold}+$${totalMonthlySavings.toFixed(2)} / month${c.reset}`);
+    console.log(` ${c.bold}🚀 ANNUAL RUN-RATE IMPACT    : ${c.green}${c.bold}+$${totalAnnualSavings.toFixed(2)} / year${c.reset}`);
     console.log(`----------------------------------------------------------------\n`);
 
     console.log(`${c.bold}💡 1-CLICK RESOLUTION & TERRAFORM PATCHES:${c.reset}`);
@@ -259,13 +269,13 @@ async function runEvaluate(opts) {
   console.log(`  Resources Created : ${c.bold}${createdCount}${c.reset}`);
   console.log(`  Resources Updated : ${c.bold}${updatedCount}${c.reset}`);
   console.log(`  Resources Deleted : ${c.bold}${deletedCount}${c.reset}`);
-  console.log(`  Monthly Delta     : ${deltaColor}${c.bold}${deltaUsd >= 0 ? '+' : ''}\\$${deltaUsd.toFixed(2)}/mo${c.reset}`);
-  console.log(`  Budget Ceiling    : \\$${budgetLimit.toFixed(2)}/mo`);
+  console.log(`  Monthly Delta     : ${deltaColor}${c.bold}${deltaUsd >= 0 ? '+' : ''}$${deltaUsd.toFixed(2)}/mo${c.reset}`);
+  console.log(`  Budget Ceiling    : $${budgetLimit.toFixed(2)}/mo`);
   console.log(`  Status            : ${passed ? c.green + 'PASSED' : c.red + 'BLOCKED (Exceeds Policy)'}${c.reset}`);
   console.log(`================================================================\n`);
 
   if (!passed) {
-    console.error(`${c.red}${icon} FinOps Policy Gate Failed:${c.reset} PR increases monthly cloud spend by \\$${deltaUsd.toFixed(2)}/mo, exceeding the \\$${budgetLimit.toFixed(2)}/mo team limit.`);
+    console.error(`${c.red}${icon} FinOps Policy Gate Failed:${c.reset} PR increases monthly cloud spend by $${deltaUsd.toFixed(2)}/mo, exceeding the $${budgetLimit.toFixed(2)}/mo team limit.`);
     process.exit(1);
   }
 }
