@@ -14,7 +14,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const VERSION = '1.0.1';
+const VERSION = '1.0.2';
 
 // ANSI color helpers
 const c = {
