@@ -10,8 +10,10 @@
 
 Scan your AWS infrastructure for orphaned EBS volumes, legacy `gp2` disks, idle Elastic IPs, and stopped EC2 instances directly from your terminal—or gate CI/CD pull requests on Terraform cost deltas—without installing Docker or running the full web platform.
 
+- **100% Free & Open-Source (MIT):** No paywalls, no hidden trial limits—CLI and self-hosted Docker are free.
 - **100% Read-Only:** Zero credentials stored, zero mutating AWS API calls.
-- **Minimal & Auditable:** Single runtime dependency (`@aws-sdk/client-ec2`) and ~330 lines of plain Node.js.
+- **Try Offline First (`--demo`):** Preview realistic output in 1 second with zero AWS credentials.
+- **Minimal & Auditable:** Single runtime dependency (`@aws-sdk/client-ec2`) in plain Node.js.
 - **Zero Install:** Run instantly via `npx`, or install globally as `finpilot`.
 - **CI/CD Ready:** Evaluate Terraform plan JSON files against monthly budget ceilings.
 
@@ -31,7 +33,13 @@ Scan your AWS infrastructure for orphaned EBS volumes, legacy `gp2` disks, idle 
 
 ## Installation
 
-Run without installing:
+Run without installing (try `--demo` first with zero AWS credentials):
+
+```bash
+npx finpilot-aws-cli scan --demo
+```
+
+Or scan your real AWS account:
 
 ```bash
 npx finpilot-aws-cli scan
@@ -63,10 +71,12 @@ Running `npx finpilot-aws-cli` with no command defaults to `scan`.
 
 | Option | Commands | Default | Description |
 | :--- | :--- | :--- | :--- |
+| `--demo` | `scan` | `false` | Run offline with realistic sample AWS data (no AWS credentials needed). |
 | `--region <region>` | `scan` | `AWS_REGION`, `AWS_DEFAULT_REGION`, or `us-east-1` | Target AWS region. |
 | `--profile <name>` | `scan` | — | AWS credential profile to use (sets `AWS_PROFILE`). |
 | `--endpoint <url>` | `scan` | — | Custom AWS endpoint URL (useful for LocalStack or Floci). |
-| `--app-url <url>` | `scan` | `FINPILOT_APP_URL` or `https://finpilot-blush.vercel.app` | FinPilot web app URL used to generate remediation claim links. |
+| `--app-url <url>` | `scan` | `FINPILOT_APP_URL` or `https://finpilot-blush.vercel.app` | FinPilot web app URL used to generate optional UI links. |
+| `--no-links` | `scan` | `false` | Omit web app links from terminal and JSON output. |
 | `--json` | `scan` | `false` | Output machine-readable JSON instead of styled terminal output. |
 | `--plan <path>` | `evaluate` | *(Required)* | Path to a Terraform plan JSON file. |
 | `--budget <usd>` | `evaluate` | `200` | Maximum allowable monthly cost increase (USD) before failing. |
@@ -78,14 +88,17 @@ Running `npx finpilot-aws-cli` with no command defaults to `scan`.
 ### 1. Scan Your AWS Account for Waste
 
 ```bash
+# Try offline demo mode (zero AWS credentials required)
+npx finpilot-aws-cli scan --demo
+
 # Scan default region (us-east-1 or AWS_REGION)
 npx finpilot-aws-cli scan
 
 # Scan a specific region and AWS profile
 npx finpilot-aws-cli scan --region eu-west-1 --profile prod
 
-# Output clean JSON for scripts or CI
-npx finpilot-aws-cli scan --json
+# Output clean JSON for scripts or CI (without web links)
+npx finpilot-aws-cli scan --json --no-links
 
 # Point remediation links to a local FinPilot web instance
 npx finpilot-aws-cli scan --app-url http://localhost:3000
@@ -125,13 +138,15 @@ npx finpilot-aws-cli scan --endpoint http://localhost:4566 --region us-east-1
 | **Unattached Orphan EBS Volumes** | EBS volumes with no attachments | `$0.10 / GB-month` |
 | **Legacy `gp2` EBS Volumes** | Volumes using `gp2` (`gp2` → `gp3` upgrade) | `$0.02 / GB-month` |
 | **Idle Elastic IPs** | Elastic IPs with no `AssociationId` | `$3.65 / month` per IP (`$0.005/hr`) |
-| **Stopped EC2 Instances** | Instances in `stopped` state (storage leakage) | `$15.00 / month` per instance |
+| **Stopped EC2 Instances** | Attached EBS storage on `stopped` instances | `$0.08 / GB-month` (actual attached EBS GB) |
+| **Old EBS Snapshots (>90 days)** | Self-owned snapshots older than 90 days | `$0.05 / GB-month` |
 
 #### JSON Output Format (`--json`)
 
 ```json
 {
-  "version": "1.0.3",
+  "version": "1.0.4",
+  "demo": false,
   "region": "us-east-1",
   "scannedAt": "2026-01-01T00:00:00.000Z",
   "summary": {
@@ -159,8 +174,15 @@ npx finpilot-aws-cli scan --endpoint http://localhost:4566 --region us-east-1
     },
     "stoppedInstances": {
       "count": 1,
-      "monthlySavingsUsd": 15,
+      "attachedEbsGb": 300,
+      "monthlySavingsUsd": 24,
       "instanceIds": ["i-0123456789abcdef0"]
+    },
+    "oldEbsSnapshots": {
+      "count": 2,
+      "totalGb": 750,
+      "monthlySavingsUsd": 37.5,
+      "snapshotIds": ["snap-0123456789abcdef0", "snap-0abcdef1234567890"]
     }
   }
 }
@@ -219,7 +241,7 @@ npx finpilot-aws-cli evaluate --plan tfplan.json --budget 200
 
 Why it's safe to run against production AWS accounts:
 
-- **100% Read-Only:** Only calls `ec2:DescribeVolumes`, `ec2:DescribeAddresses`, and `ec2:DescribeInstances`.
+- **100% Read-Only:** Only calls `ec2:DescribeVolumes`, `ec2:DescribeAddresses`, `ec2:DescribeInstances`, and `ec2:DescribeSnapshots`.
 - **Single Dependency:** Only depends on `@aws-sdk/client-ec2`—no hidden transitive bloat.
 - **Zero Telemetry:** No analytics, no phone-home calls, and no credential prompts. Uses your local AWS SDK credential chain and keeps all metadata on your machine.
 
@@ -234,7 +256,8 @@ Minimal read-only IAM policy for `scan`:
       "Action": [
         "ec2:DescribeVolumes",
         "ec2:DescribeAddresses",
-        "ec2:DescribeInstances"
+        "ec2:DescribeInstances",
+        "ec2:DescribeSnapshots"
       ],
       "Resource": "*"
     }

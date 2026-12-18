@@ -6,7 +6,7 @@
  * 100% Read-Only, Zero-Credential-Storage Local Cloud Auditor.
  * 
  * Usage:
- *   npx finpilot-aws-cli scan [--region <region>] [--json] [--profile <profile>] [--app-url <url>]
+ *   npx finpilot-aws-cli scan [--demo] [--region <region>] [--json] [--profile <profile>] [--app-url <url>] [--no-links]
  *   npx finpilot-aws-cli evaluate --plan <plan.json> [--budget <max_usd>]
  *   npx finpilot-aws-cli version
  */
@@ -14,7 +14,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const VERSION = '1.0.3';
+const VERSION = '1.0.4';
 
 // ANSI color helpers
 const c = {
@@ -63,24 +63,52 @@ ${c.bold}COMMANDS:${c.reset}
   ${c.yellow}help${c.reset}               Show this help message
 
 ${c.bold}OPTIONS:${c.reset}
+  ${c.dim}--demo${c.reset}              Run offline with sample AWS data (no AWS credentials needed)
   ${c.dim}--region <region>${c.reset}   Target AWS region (default: AWS_REGION or us-east-1)
   ${c.dim}--profile <name>${c.reset}    AWS credential profile to use
   ${c.dim}--endpoint <url>${c.reset}    Optional custom AWS endpoint URL
-  ${c.dim}--app-url <url>${c.reset}     FinPilot web app URL for claim links (default: https://finpilot-blush.vercel.app)
+  ${c.dim}--app-url <url>${c.reset}     FinPilot web app URL for optional UI links (default: https://finpilot-blush.vercel.app)
+  ${c.dim}--no-links${c.reset}          Omit web app links from terminal output
   ${c.dim}--json${c.reset}              Output raw JSON instead of styled terminal UI
   ${c.dim}--plan <path>${c.reset}       Path to terraform plan JSON file (for evaluate)
   ${c.dim}--budget <usd>${c.reset}      Max allowable monthly cost delta before failure (for evaluate)
 
 ${c.bold}EXAMPLES:${c.reset}
+  $ npx finpilot-aws-cli scan --demo
   $ npx finpilot-aws-cli scan
   $ npx finpilot-aws-cli scan --region eu-west-1 --json
   $ npx finpilot-aws-cli evaluate --plan tfplan.json --budget 200
 `);
 }
 
+function getDemoData() {
+  const fourMonthsAgo = new Date(Date.now() - 120 * 24 * 60 * 60 * 1000);
+  return {
+    volumes: [
+      { VolumeId: 'vol-0a1b2c3d4e5f00001', Size: 150, VolumeType: 'gp2', Attachments: [] },
+      { VolumeId: 'vol-0a1b2c3d4e5f00002', Size: 200, VolumeType: 'gp2', Attachments: [{ InstanceId: 'i-0demo000000000001' }] },
+      { VolumeId: 'vol-0a1b2c3d4e5f00003', Size: 300, VolumeType: 'gp3', Attachments: [{ InstanceId: 'i-0demo000000000002' }] },
+    ],
+    addresses: [
+      { AllocationId: 'eipalloc-0demo000000000001', AssociationId: null },
+      { AllocationId: 'eipalloc-0demo000000000002', AssociationId: null },
+    ],
+    instances: [
+      { InstanceId: 'i-0demo000000000001', State: { Name: 'running' } },
+      { InstanceId: 'i-0demo000000000002', State: { Name: 'stopped' } },
+    ],
+    snapshots: [
+      { SnapshotId: 'snap-0demo000000000001', VolumeSize: 500, StartTime: fourMonthsAgo },
+      { SnapshotId: 'snap-0demo000000000002', VolumeSize: 250, StartTime: fourMonthsAgo },
+    ],
+  };
+}
+
 async function runScan(opts) {
   const region = opts.region || process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || 'us-east-1';
   const isJson = !!opts.json;
+  const isDemo = !!opts.demo;
+  const showLinks = !opts['no-links'];
 
   if (opts.profile) {
     process.env.AWS_PROFILE = opts.profile;
@@ -90,52 +118,87 @@ async function runScan(opts) {
     console.log(`\n${c.bold}${c.cyan}================================================================${c.reset}`);
     console.log(`${c.bold}${c.cyan} ✈️  FinPilot — Autonomous Cloud Waste Scanner (v${VERSION})${c.reset}`);
     console.log(`${c.bold}${c.cyan}================================================================${c.reset}`);
+    if (isDemo) {
+      console.log(`${c.yellow}🧪 Mode     : DEMO (Offline sample AWS data — no credentials used)${c.reset}`);
+    }
     console.log(`${c.dim}🔍 Region   :${c.reset} ${region}`);
     console.log(`${c.dim}🔒 Security :${c.reset} ${c.green}100% Read-Only Telemetry (Zero mutating commands)${c.reset}\n`);
-    console.log(`${c.dim}⏳ Auditing AWS compute, storage, and networking layers...${c.reset}`);
+    console.log(`${c.dim}⏳ Auditing AWS compute, storage, snapshots, and networking layers...${c.reset}`);
   }
 
-  let ec2Client;
   try {
-    const { EC2Client, DescribeVolumesCommand, DescribeAddressesCommand, DescribeInstancesCommand } = require('@aws-sdk/client-ec2');
-    const clientConfig = { region };
-    if (opts.endpoint) {
-      clientConfig.endpoint = opts.endpoint;
+    let volumes = [];
+    let addresses = [];
+    let instances = [];
+    let snapshots = [];
+
+    if (isDemo) {
+      const demo = getDemoData();
+      volumes = demo.volumes;
+      addresses = demo.addresses;
+      instances = demo.instances;
+      snapshots = demo.snapshots;
+    } else {
+      const {
+        EC2Client,
+        DescribeVolumesCommand,
+        DescribeAddressesCommand,
+        DescribeInstancesCommand,
+        DescribeSnapshotsCommand,
+      } = require('@aws-sdk/client-ec2');
+      const clientConfig = { region };
+      if (opts.endpoint) {
+        clientConfig.endpoint = opts.endpoint;
+      }
+      const ec2Client = new EC2Client(clientConfig);
+
+      const [volRes, addrRes, instRes, snapRes] = await Promise.all([
+        ec2Client.send(new DescribeVolumesCommand({})),
+        ec2Client.send(new DescribeAddressesCommand({})),
+        ec2Client.send(new DescribeInstancesCommand({})),
+        ec2Client.send(new DescribeSnapshotsCommand({ OwnerIds: ['self'] })),
+      ]);
+
+      volumes = volRes.Volumes || [];
+      addresses = addrRes.Addresses || [];
+      instances = (instRes.Reservations || []).flatMap((r) => r.Instances || []);
+      snapshots = snapRes.Snapshots || [];
     }
-    ec2Client = new EC2Client(clientConfig);
 
-    const [volRes, addrRes, instRes] = await Promise.all([
-      ec2Client.send(new DescribeVolumesCommand({})),
-      ec2Client.send(new DescribeAddressesCommand({})),
-      ec2Client.send(new DescribeInstancesCommand({})),
-    ]);
-
-    const volumes = volRes.Volumes || [];
     const orphanVolumes = volumes.filter((v) => !v.Attachments || v.Attachments.length === 0);
     const gp2Volumes = volumes.filter((v) => v.VolumeType === 'gp2');
-
-    const addresses = addrRes.Addresses || [];
     const idleEips = addresses.filter((a) => !a.AssociationId);
-
-    const instances = (instRes.Reservations || []).flatMap((r) => r.Instances || []);
     const stoppedInstances = instances.filter((i) => i.State && i.State.Name === 'stopped');
+
+    const ninetyDaysAgoMs = Date.now() - 90 * 24 * 60 * 60 * 1000;
+    const oldSnapshots = snapshots.filter((s) => s.StartTime && new Date(s.StartTime).getTime() < ninetyDaysAgoMs);
 
     // Financial estimations
     // Orphan EBS: ~$0.10/GB-month
     const orphanGb = orphanVolumes.reduce((acc, v) => acc + (v.Size || 0), 0);
-    const orphanSavings = orphanGb * 0.10;
+    const orphanSavings = Math.round(orphanGb * 0.10 * 100) / 100;
 
-    // gp2 -> gp3: 20% savings + 3000 baseline IOPS
+    // gp2 -> gp3: $0.02/GB-month ($0.10 - $0.08)
     const gp2Gb = gp2Volumes.reduce((acc, v) => acc + (v.Size || 0), 0);
-    const gp3Savings = gp2Gb * 0.02; // $0.10 - $0.08 = $0.02/GB
+    const gp3Savings = Math.round(gp2Gb * 0.02 * 100) / 100;
 
     // Idle EIP: $0.005/hr = $3.65/mo per idle EIP
-    const eipSavings = idleEips.length * 3.65;
+    const eipSavings = Math.round(idleEips.length * 3.65 * 100) / 100;
 
-    // Stopped EC2 storage leakage (~$15.00/mo)
-    const stoppedEc2Leakage = stoppedInstances.length * 15.0;
+    // Stopped EC2 attached EBS storage cost (~$0.08/GB-month)
+    const stoppedIds = new Set(stoppedInstances.map((i) => i.InstanceId));
+    const stoppedEbsVolumes = volumes.filter(
+      (v) => v.Attachments && v.Attachments.some((a) => stoppedIds.has(a.InstanceId))
+    );
+    const stoppedEbsGb = stoppedEbsVolumes.reduce((acc, v) => acc + (v.Size || 0), 0);
+    const stoppedEc2Leakage = Math.round(stoppedEbsGb * 0.08 * 100) / 100;
 
-    const totalMonthlySavings = Math.round((orphanSavings + gp3Savings + eipSavings + stoppedEc2Leakage) * 100) / 100;
+    // Old EBS Snapshots (>90 days): ~$0.05/GB-month
+    const oldSnapshotGb = oldSnapshots.reduce((acc, s) => acc + (s.VolumeSize || 0), 0);
+    const oldSnapshotSavings = Math.round(oldSnapshotGb * 0.05 * 100) / 100;
+
+    const totalMonthlySavings =
+      Math.round((orphanSavings + gp3Savings + eipSavings + stoppedEc2Leakage + oldSnapshotSavings) * 100) / 100;
     const totalAnnualSavings = Math.round(totalMonthlySavings * 12 * 100) / 100;
 
     const appBaseUrl = (opts['app-url'] || process.env.FINPILOT_APP_URL || 'https://finpilot-blush.vercel.app').replace(/\/+$/, '');
@@ -145,12 +208,13 @@ async function runScan(opts) {
     if (isJson) {
       console.log(JSON.stringify({
         version: VERSION,
+        demo: isDemo,
         region,
         scannedAt: new Date().toISOString(),
         summary: {
           totalMonthlySavingsUsd: totalMonthlySavings,
           totalAnnualSavingsUsd: totalAnnualSavings,
-          claimUrl,
+          ...(showLinks ? { claimUrl } : {}),
         },
         findings: {
           orphanEbsVolumes: {
@@ -172,8 +236,15 @@ async function runScan(opts) {
           },
           stoppedInstances: {
             count: stoppedInstances.length,
+            attachedEbsGb: stoppedEbsGb,
             monthlySavingsUsd: stoppedEc2Leakage,
             instanceIds: stoppedInstances.map((i) => i.InstanceId),
+          },
+          oldEbsSnapshots: {
+            count: oldSnapshots.length,
+            totalGb: oldSnapshotGb,
+            monthlySavingsUsd: oldSnapshotSavings,
+            snapshotIds: oldSnapshots.map((s) => s.SnapshotId),
           },
         },
       }, null, 2));
@@ -195,16 +266,21 @@ async function runScan(opts) {
     if (gp2Volumes.length > 0) console.log(`    ${c.dim}IDs: ${formatIds(gp2Volumes.map((v) => v.VolumeId))}${c.reset}`);
     console.log(`  • Idle Elastic IPs          : ${c.bold}${idleEips.length}${c.reset} unassociated IP(s)       ${c.green}+$${eipSavings.toFixed(2)}/mo${c.reset}`);
     if (idleEips.length > 0) console.log(`    ${c.dim}IDs: ${formatIds(idleEips.map((a) => a.AllocationId))}${c.reset}`);
-    console.log(`  • Stopped EC2 Storage Idle  : ${c.bold}${stoppedInstances.length}${c.reset} stopped instance(s)     ${c.green}+$${stoppedEc2Leakage.toFixed(2)}/mo${c.reset}`);
+    console.log(`  • Stopped EC2 Storage Idle  : ${c.bold}${stoppedInstances.length}${c.reset} instance(s) (${stoppedEbsGb} GB EBS) ${c.green}+$${stoppedEc2Leakage.toFixed(2)}/mo${c.reset}`);
     if (stoppedInstances.length > 0) console.log(`    ${c.dim}IDs: ${formatIds(stoppedInstances.map((i) => i.InstanceId))}${c.reset}`);
+    console.log(`  • Old EBS Snapshots (>90d)  : ${c.bold}${oldSnapshots.length}${c.reset} snapshot(s) (${oldSnapshotGb} GB) ${c.green}+$${oldSnapshotSavings.toFixed(2)}/mo${c.reset}`);
+    if (oldSnapshots.length > 0) console.log(`    ${c.dim}IDs: ${formatIds(oldSnapshots.map((s) => s.SnapshotId))}${c.reset}`);
     console.log(`----------------------------------------------------------------`);
     console.log(` ${c.bold}💰 TOTAL REALIZABLE SAVINGS  : ${c.green}${c.bold}+$${totalMonthlySavings.toFixed(2)} / month${c.reset}`);
     console.log(` ${c.bold}🚀 ANNUAL RUN-RATE IMPACT    : ${c.green}${c.bold}+$${totalAnnualSavings.toFixed(2)} / year${c.reset}`);
     console.log(`----------------------------------------------------------------\n`);
 
-    console.log(`${c.bold}💡 1-CLICK RESOLUTION & TERRAFORM PATCHES:${c.reset}`);
-    console.log(`  Generate production-ready Pull Requests with 30-day rollback guarantees:`);
-    console.log(`  👉 ${c.cyan}${c.bold}${claimUrl}${c.reset}\n`);
+    if (showLinks) {
+      console.log(`${c.bold}💡 NEXT STEPS (100% Free & Open-Source):${c.reset}`);
+      console.log(`  • Explore in FinPilot Web UI (or self-host via Docker):`);
+      console.log(`    ${c.cyan}${claimUrl}${c.reset}`);
+      console.log(`  • ${c.dim}Tip: Pass --no-links to omit this URL in CI/terminal logs.${c.reset}\n`);
+    }
 
   } catch (err) {
     if (isJson) {

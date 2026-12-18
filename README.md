@@ -211,10 +211,10 @@ FinPilot includes a custom **Hierarchical Modular AI Architecture** (`src/ai-sys
 
 ### Option 0: Zero-Install CLI (`npx finpilot-aws-cli`)
 
-Scan your AWS account in 10 seconds without cloning or running Docker:
+Try it offline in 1 second with **zero AWS credentials** (`--demo`), or scan your live AWS account:
 
 ```bash
-npx finpilot-aws-cli scan
+npx finpilot-aws-cli scan --demo
 ```
 
 See [packages/cli/README.md](packages/cli/README.md) or [finpilot-aws-cli on npm](https://www.npmjs.com/package/finpilot-aws-cli) for `--region`, `--profile`, `--json`, and Terraform `evaluate` CI/CD cost-guard options.

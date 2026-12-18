@@ -1,6 +1,6 @@
 {
   "name": "finpilot-aws-cli",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Read-only AWS cost & cloud waste CLI for EC2, EBS, Elastic IPs, and Terraform plan budget checks",
   "main": "./bin/finpilot.js",
   "bin": {
@@ -28,6 +28,7 @@
     "cost-guard",
     "ec2",
     "ebs",
+    "ebs-snapshots",
     "elastic-ip",
     "terraform",
     "tfplan",
