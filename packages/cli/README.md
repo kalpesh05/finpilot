@@ -111,23 +111,24 @@ npx finpilot-aws-cli scan --endpoint http://localhost:4566 --region us-east-1
 
 ```text
 ================================================================
- ✈️  FinPilot — Autonomous Cloud Waste Scanner (v1.0.3)
+ ✈️  FinPilot — Autonomous Cloud Waste Scanner (v1.0.4)
 ================================================================
 🔍 Region   : us-east-1
 🔒 Security : 100% Read-Only Telemetry (Zero mutating commands)
 
-⏳ Auditing AWS compute, storage, and networking layers...
+⏳ Auditing AWS compute, storage, snapshots, and networking layers...
 
 ----------------------------------------------------------------
  📊 DISCOVERED CLOUD WASTE & MODERNIZATION OPPORTUNITIES
 ----------------------------------------------------------------
-  • Unattached Orphan Volumes : 2 volume(s) (150 GB)  +$15.00/mo
-  • Legacy EBS gp2 Volumes    : 3 volume(s) (300 GB)  +$6.00/mo (gp3 upgrade)
-  • Idle Elastic IPs          : 1 unassociated IP(s)  +$3.65/mo
-  • Stopped EC2 Storage Idle  : 1 stopped instance(s) +$15.00/mo
+  • Unattached Orphan Volumes : 1 volume(s) (150 GB)  +$15.00/mo
+  • Legacy EBS gp2 Volumes    : 2 volume(s) (350 GB)  +$7.00/mo (gp3 upgrade)
+  • Idle Elastic IPs          : 2 unassociated IP(s)  +$7.30/mo
+  • Stopped EC2 Storage Idle  : 1 instance(s) (300 GB EBS) +$24.00/mo
+  • Old EBS Snapshots (>90d)  : 2 snapshot(s) (750 GB) +$37.50/mo
 ----------------------------------------------------------------
- 💰 TOTAL REALIZABLE SAVINGS  : +$39.65 / month
- 🚀 ANNUAL RUN-RATE IMPACT    : +$475.80 / year
+ 💰 TOTAL REALIZABLE SAVINGS  : +$90.80 / month
+ 🚀 ANNUAL RUN-RATE IMPACT    : +$1089.60 / year
 ----------------------------------------------------------------
 ```
 
