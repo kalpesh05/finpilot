@@ -1,19 +1,11 @@
 name: 'FinPilot CI/CD Cost Guard'
-description: 'Autonomous FinOps gate that analyzes Terraform plans, calculates monthly AWS spend deltas, and blocks runaway infrastructure PRs.'
+description: 'Zero-credential FinOps gate that evaluates Terraform plans locally, calculates monthly AWS cost deltas, and comments on PRs.'
 author: 'FinPilot'
 branding:
   icon: 'dollar-sign'
   color: 'blue'
 
 inputs:
-  api_endpoint:
-    description: 'FinPilot API server URL (e.g., https://app.finpilot.io or your self-hosted endpoint)'
-    required: false
-    default: 'https://app.finpilot.io'
-  tenant_id:
-    description: 'Your FinPilot Tenant ID'
-    required: false
-    default: 'default-tenant'
   plan_json_path:
     description: 'Path to Terraform plan JSON file (generated via terraform show -json plan.binary)'
     required: true
@@ -22,59 +14,93 @@ inputs:
     required: false
     default: '200'
   github_token:
-    description: 'GitHub token for posting sticky comments to the PR (secrets.GITHUB_TOKEN)'
+    description: 'GitHub token for posting a cost summary comment on the PR (secrets.GITHUB_TOKEN)'
     required: false
+  api_endpoint:
+    description: 'Optional FinPilot web app URL to link in PR comments (default: https://finpilot-blush.vercel.app)'
+    required: false
+    default: 'https://finpilot-blush.vercel.app'
+  tenant_id:
+    description: 'Optional FinPilot Tenant ID (only used if syncing results to a FinPilot server)'
+    required: false
+    default: ''
 
 outputs:
   monthly_cost_delta:
     description: 'Total estimated change in monthly cloud spend in USD'
-  projected_monthly_spend:
-    description: 'Total projected monthly AWS spend in USD'
   status:
-    description: 'Outcome status: passed, warning, or blocked'
+    description: 'Outcome status: passed or blocked'
 
 runs:
   using: 'composite'
   steps:
-    - name: Evaluate Terraform Plan with FinPilot
+    - name: Evaluate Terraform Plan Locally with FinPilot CLI
       shell: bash
       env:
         PLAN_PATH: ${{ inputs.plan_json_path }}
-        API_URL: ${{ inputs.api_endpoint }}
-        TENANT_ID: ${{ inputs.tenant_id }}
         BUDGET_LIMIT: ${{ inputs.budget_limit_usd }}
         GH_TOKEN: ${{ inputs.github_token }}
+        APP_URL: ${{ inputs.api_endpoint }}
       run: |
-        echo "✈️ FinPilot: Inspecting infrastructure plan in $PLAN_PATH..."
+        echo "✈️ FinPilot: Evaluating Terraform plan in $PLAN_PATH locally (zero external API calls)..."
         if [ ! -f "$PLAN_PATH" ]; then
           echo "::error::Plan file not found: $PLAN_PATH"
           exit 1
         fi
 
-        RESPONSE=$(curl -s -X POST "$API_URL/api/cicd/cost-guard" \
-          -H "Content-Type: application/json" \
-          -d @- <<EOF
-        {
-          "tenantId": "$TENANT_ID",
-          "budgetIncreaseLimitUsd": $BUDGET_LIMIT,
-          "projectName": "$GITHUB_REPOSITORY",
-          "gitBranch": "$GITHUB_HEAD_REF",
-          "gitCommitSha": "$GITHUB_SHA",
-          "planJson": $(cat "$PLAN_PATH")
-        }
-        EOF
-        )
+        set +e
+        RAW_OUTPUT=$(npx --yes finpilot-aws-cli evaluate --plan "$PLAN_PATH" --budget "$BUDGET_LIMIT" 2>&1)
+        CLI_EXIT=$?
+        set -e
 
-        PASSED=$(echo "$RESPONSE" | grep -o '"passed":[^,]*' | cut -d':' -f2 | tr -d ' ')
-        DELTA=$(echo "$RESPONSE" | grep -o '"monthlyCostDelta":[^,]*' | cut -d':' -f2 | tr -d ' ')
-        STATUS=$(echo "$RESPONSE" | grep -o '"status":"[^"]*' | cut -d'"' -f4)
+        CLEAN_OUTPUT=$(printf '%s\n' "$RAW_OUTPUT" | sed -E 's/\x1B\[[0-9;]*[mK]//g')
+        printf '%s\n' "$CLEAN_OUTPUT"
 
-        echo "monthly_cost_delta=$DELTA" >> $GITHUB_OUTPUT
-        echo "status=$STATUS" >> $GITHUB_OUTPUT
+        DELTA=$(printf '%s\n' "$CLEAN_OUTPUT" | awk -F':' '/Monthly Delta/ {gsub(/[^0-9.+-]/, "", $2); print $2}' | head -n1)
+        CREATED=$(printf '%s\n' "$CLEAN_OUTPUT" | awk -F':' '/Resources Created/ {gsub(/[^0-9]/, "", $2); print $2}' | head -n1)
+        UPDATED=$(printf '%s\n' "$CLEAN_OUTPUT" | awk -F':' '/Resources Updated/ {gsub(/[^0-9]/, "", $2); print $2}' | head -n1)
+        DELETED=$(printf '%s\n' "$CLEAN_OUTPUT" | awk -F':' '/Resources Deleted/ {gsub(/[^0-9]/, "", $2); print $2}' | head -n1)
 
-        echo "✈️ FinPilot Status: $STATUS | Cost Delta: \$$DELTA/mo"
+        if [ "$CLI_EXIT" -eq 0 ]; then
+          STATUS="passed"
+          BADGE="✅ PASSED"
+        else
+          STATUS="blocked"
+          BADGE="🛑 BLOCKED (Exceeds \$${BUDGET_LIMIT}/mo)"
+        fi
 
-        if [ "$PASSED" != "true" ]; then
-          echo "::error::FinOps Policy Violation: PR exceeds allowable monthly budget limit (\$$BUDGET_LIMIT/mo). Build blocked."
+        echo "monthly_cost_delta=${DELTA:-0}" >> "$GITHUB_OUTPUT"
+        echo "status=$STATUS" >> "$GITHUB_OUTPUT"
+
+        if [ -n "$GH_TOKEN" ] && [ -f "$GITHUB_EVENT_PATH" ]; then
+          PR_NUMBER=$(node -e "const e=require(process.env.GITHUB_EVENT_PATH); console.log((e.pull_request && e.pull_request.number) || '');")
+          if [ -n "$PR_NUMBER" ]; then
+            COMMENT_BODY=$(BADGE="$BADGE" DELTA_VAL="${DELTA:-0}" CREATED="$CREATED" UPDATED="$UPDATED" DELETED="$DELETED" node -e '
+              const body = [
+                "### ✈️ FinPilot Terraform Cost Guard",
+                "",
+                "| Metric | Value |",
+                "| :--- | :--- |",
+                `| **Status** | ${process.env.BADGE} |`,
+                `| **Estimated Monthly Delta** | \`$${process.env.DELTA_VAL}/mo\` |`,
+                `| **Budget Ceiling** | \`$${process.env.BUDGET_LIMIT}/mo\` |`,
+                `| **Resources** | +${process.env.CREATED || 0} created / ~${process.env.UPDATED || 0} updated / -${process.env.DELETED || 0} deleted |`,
+                "",
+                `<sub>Evaluated locally by [finpilot-aws-cli](https://www.npmjs.com/package/finpilot-aws-cli) · [FinPilot Web UI](${process.env.APP_URL})</sub>`
+              ].join("\n");
+              console.log(JSON.stringify({ body }));
+            ')
+
+            curl -s -S -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+              -d "$COMMENT_BODY" > /dev/null
+            echo "💬 Posted FinPilot cost summary comment to PR #$PR_NUMBER"
+          fi
+        fi
+
+        if [ "$CLI_EXIT" -ne 0 ]; then
+          echo "::error::FinOps Policy Violation: PR exceeds allowable monthly budget limit (\$$BUDGET_LIMIT/mo)."
           exit 1
         fi
