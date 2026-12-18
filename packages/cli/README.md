@@ -1,10 +1,17 @@
 # finpilot-aws-cli
 
-> **Autonomous Cloud Waste Scanner & Instant FinOps Optimizer for AWS**
+[![npm version](https://img.shields.io/npm/v/finpilot-aws-cli.svg)](https://www.npmjs.com/package/finpilot-aws-cli)
+[![npm downloads](https://img.shields.io/npm/dm/finpilot-aws-cli.svg)](https://www.npmjs.com/package/finpilot-aws-cli)
+[![node](https://img.shields.io/node/v/finpilot-aws-cli.svg)](https://nodejs.org)
+[![license: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](./LICENSE)
+[![100% Read-Only](https://img.shields.io/badge/AWS-100%25%20Read--Only-brightgreen.svg)](#security--privacy)
+
+> **Read-Only AWS Cloud Waste Scanner & Terraform Cost Guard CLI**
 
 Scan your AWS infrastructure for orphaned EBS volumes, legacy `gp2` disks, idle Elastic IPs, and stopped EC2 instances directly from your terminal—or gate CI/CD pull requests on Terraform cost deltas—without installing Docker or running the full web platform.
 
 - **100% Read-Only:** Zero credentials stored, zero mutating AWS API calls.
+- **Minimal & Auditable:** Single runtime dependency (`@aws-sdk/client-ec2`) and ~330 lines of plain Node.js.
 - **Zero Install:** Run instantly via `npx`, or install globally as `finpilot`.
 - **CI/CD Ready:** Evaluate Terraform plan JSON files against monthly budget ceilings.
 
@@ -87,6 +94,30 @@ npx finpilot-aws-cli scan --app-url http://localhost:3000
 npx finpilot-aws-cli scan --endpoint http://localhost:4566 --region us-east-1
 ```
 
+#### Sample Terminal Output
+
+```text
+================================================================
+ ✈️  FinPilot — Autonomous Cloud Waste Scanner (v1.0.3)
+================================================================
+🔍 Region   : us-east-1
+🔒 Security : 100% Read-Only Telemetry (Zero mutating commands)
+
+⏳ Auditing AWS compute, storage, and networking layers...
+
+----------------------------------------------------------------
+ 📊 DISCOVERED CLOUD WASTE & MODERNIZATION OPPORTUNITIES
+----------------------------------------------------------------
+  • Unattached Orphan Volumes : 2 volume(s) (150 GB)  +$15.00/mo
+  • Legacy EBS gp2 Volumes    : 3 volume(s) (300 GB)  +$6.00/mo (gp3 upgrade)
+  • Idle Elastic IPs          : 1 unassociated IP(s)  +$3.65/mo
+  • Stopped EC2 Storage Idle  : 1 stopped instance(s) +$15.00/mo
+----------------------------------------------------------------
+ 💰 TOTAL REALIZABLE SAVINGS  : +$39.65 / month
+ 🚀 ANNUAL RUN-RATE IMPACT    : +$475.80 / year
+----------------------------------------------------------------
+```
+
 #### What `scan` Detects & How Savings Are Estimated
 
 | Finding | Detection Rule | Estimated Monthly Savings |
@@ -100,7 +131,7 @@ npx finpilot-aws-cli scan --endpoint http://localhost:4566 --region us-east-1
 
 ```json
 {
-  "version": "1.0.2",
+  "version": "1.0.3",
   "region": "us-east-1",
   "scannedAt": "2026-01-01T00:00:00.000Z",
   "summary": {
@@ -150,6 +181,15 @@ terraform show -json tfplan.binary > tfplan.json
 npx finpilot-aws-cli evaluate --plan tfplan.json --budget 200
 ```
 
+#### GitHub Actions Example
+
+```yaml
+- name: Terraform Plan Cost Guard
+  run: |
+    terraform show -json tfplan.binary > tfplan.json
+    npx finpilot-aws-cli evaluate --plan tfplan.json --budget 200
+```
+
 #### How `evaluate` Works
 
 - Inspects `resource_changes` in the Terraform plan JSON (`create` adds cost, `delete` subtracts cost).
@@ -177,9 +217,11 @@ npx finpilot-aws-cli evaluate --plan tfplan.json --budget 200
 
 ## Security & Privacy
 
-- **Never prompts for secret keys:** Uses your local AWS SDK credential chain.
+Why it's safe to run against production AWS accounts:
+
 - **100% Read-Only:** Only calls `ec2:DescribeVolumes`, `ec2:DescribeAddresses`, and `ec2:DescribeInstances`.
-- **Local Execution:** All AWS metadata stays on your machine.
+- **Single Dependency:** Only depends on `@aws-sdk/client-ec2`—no hidden transitive bloat.
+- **Zero Telemetry:** No analytics, no phone-home calls, and no credential prompts. Uses your local AWS SDK credential chain and keeps all metadata on your machine.
 
 Minimal read-only IAM policy for `scan`:
 

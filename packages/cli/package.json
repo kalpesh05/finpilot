@@ -1,10 +1,10 @@
 {
   "name": "finpilot-aws-cli",
-  "version": "1.0.2",
-  "description": "Autonomous Cloud Waste Scanner & Instant FinOps Optimizer for AWS",
+  "version": "1.0.3",
+  "description": "Read-only AWS cost & cloud waste CLI for EC2, EBS, Elastic IPs, and Terraform plan budget checks",
   "main": "./bin/finpilot.js",
   "bin": {
-    "finpilot": "./bin/finpilot.js"
+    "finpilot": "bin/finpilot.js"
   },
   "preferGlobal": true,
   "files": [
@@ -20,18 +20,32 @@
   "keywords": [
     "finops",
     "aws",
+    "aws-cost",
+    "aws-cli",
     "cloud-cost",
+    "cloud-waste",
     "cost-optimization",
-    "cloudwatch",
+    "cost-guard",
+    "ec2",
+    "ebs",
+    "elastic-ip",
     "terraform",
+    "tfplan",
+    "iac",
     "gitops",
+    "devops",
+    "read-only",
     "cli"
   ],
+  "homepage": "https://github.com/kalpesh05/finpilot/tree/main/packages/cli#readme",
+  "bugs": {
+    "url": "https://github.com/kalpesh05/finpilot/issues"
+  },
   "author": "FinPilot Team <hello@finpilot.io>",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/kalpesh05/finpilot.git",
+    "url": "git+https://github.com/kalpesh05/finpilot.git",
     "directory": "packages/cli"
   },
   "publishConfig": {

@@ -9,6 +9,7 @@
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind-3.4-38B2AC?style=for-the-badge&logo=tailwind-css)
 ![Docker Ready](https://img.shields.io/badge/Docker-Ready-2496ED?style=for-the-badge&logo=docker)
 ![Tests: 55 Suites Passing](https://img.shields.io/badge/Tests-55_Suites_Passing-success?style=for-the-badge&logo=github-actions)
+[![npm version](https://img.shields.io/npm/v/finpilot-aws-cli?style=for-the-badge&logo=npm)](https://www.npmjs.com/package/finpilot-aws-cli)
 ![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge)
 
 **The Enterprise-Ready Cloud Cost Optimization, Multi-Cloud TCO, Architecture Topology & Autonomous DevOps Suite.**
@@ -207,6 +208,16 @@ FinPilot includes a custom **Hierarchical Modular AI Architecture** (`src/ai-sys
 ---
 
 ## ⏱️ 60-Second Quickstart
+
+### Option 0: Zero-Install CLI (`npx finpilot-aws-cli`)
+
+Scan your AWS account in 10 seconds without cloning or running Docker:
+
+```bash
+npx finpilot-aws-cli scan
+```
+
+See [packages/cli/README.md](packages/cli/README.md) or [finpilot-aws-cli on npm](https://www.npmjs.com/package/finpilot-aws-cli) for `--region`, `--profile`, `--json`, and Terraform `evaluate` CI/CD cost-guard options.
 
 ### Option 1: Docker Compose (Recommended)
 
